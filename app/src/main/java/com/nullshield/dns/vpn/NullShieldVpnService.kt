@@ -1,8 +1,6 @@
 package com.nullshield.dns.vpn
 
 import android.app.Notification
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -32,7 +30,6 @@ import com.nullshield.dns.engine.DnsCodec
 import com.nullshield.dns.engine.DnsUpstreamResolver
 import com.nullshield.dns.engine.IpPacketCodec
 import com.nullshield.dns.engine.ParsedUdpDnsPacket
-import com.nullshield.dns.ui.MainActivity
 import com.nullshield.dns.widget.NullShieldWidgetProvider
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -71,8 +68,6 @@ class NullShieldVpnService : VpnService() {
     @Volatile
     private var pauseUntilMs: Long = 0L
 
-    @Volatile
-    private var lastNotifUpdateMs: Long = 0L
 
     @Volatile
     private var lastWidgetUpdateMs: Long = 0L
@@ -87,7 +82,6 @@ class NullShieldVpnService : VpnService() {
         if (running.get()) {
             pauseUntilMs = 0L
             RuntimeState.setVpnStatus(VpnStatus.ACTIVE, 0L)
-            updateNotification(force = true)
             refreshTileAndWidget(force = true)
         }
     }
@@ -113,7 +107,6 @@ class NullShieldVpnService : VpnService() {
                     mainHandler.postDelayed(resumeRunnable, mins * 60_000L)
                     RuntimeState.setVpnStatus(VpnStatus.PAUSED, until)
                     app.activityLog.persistStatsAsync()
-                    updateNotification(force = true)
                     refreshTileAndWidget(force = true)
                 }
                 return START_STICKY
@@ -123,7 +116,6 @@ class NullShieldVpnService : VpnService() {
                     mainHandler.removeCallbacks(resumeRunnable)
                     pauseUntilMs = 0L
                     RuntimeState.setVpnStatus(VpnStatus.ACTIVE, 0L)
-                    updateNotification(force = true)
                     refreshTileAndWidget(force = true)
                 }
                 return START_STICKY
@@ -230,7 +222,6 @@ class NullShieldVpnService : VpnService() {
         }
 
         RuntimeState.refreshSystemNetworkFlags(this)
-        updateNotification(force = true)
         refreshTileAndWidget(force = true)
 
         val reader = Thread({ runTunLoop(pfd) }, "NullShield-TUN-Reader")
@@ -314,7 +305,6 @@ class NullShieldVpnService : VpnService() {
                 appPackage = appPkg,
                 appLabel = appLabel
             )
-            updateNotification(force = false)
             refreshTileAndWidget(force = false)
             return
         }
@@ -352,7 +342,6 @@ class NullShieldVpnService : VpnService() {
                 appPackage = appPkg,
                 appLabel = appLabel
             )
-            updateNotification(force = false)
             refreshTileAndWidget(force = false)
             return
         }
@@ -469,7 +458,6 @@ class NullShieldVpnService : VpnService() {
                         appPackage = appPkg,
                         appLabel = appLabel
                     )
-                    updateNotification(force = false)
                     refreshTileAndWidget(force = false)
                     return
                 }
@@ -629,13 +617,11 @@ class NullShieldVpnService : VpnService() {
         }
         lastNetworkHandle = handle
         RuntimeState.refreshSystemNetworkFlags(this, caps)
-        updateNotification(force = false)
     }
 
     private fun handleNetworkLost() {
         upstreamResolver?.resetConnections()
         RuntimeState.refreshSystemNetworkFlags(this)
-        updateNotification(force = false)
     }
 
     private fun unregisterNetworkMonitor() {
@@ -647,82 +633,22 @@ class NullShieldVpnService : VpnService() {
         }
     }
 
-    private fun updateNotification(force: Boolean) {
-        val now = System.currentTimeMillis()
-        if (!force && now - lastNotifUpdateMs < 10_000L) return
-        lastNotifUpdateMs = now
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        nm.notify(NOTIF_ID, buildNotification())
-    }
-
     private fun buildNotification(): Notification {
-        val blocked = app.activityLog.getBlockedToday()
-        val runtime = RuntimeState.current
-        val isPaused = pauseUntilMs > System.currentTimeMillis()
-
-        val title = when {
-            runtime.captivePortalDetected && app.configStore.current.autoPauseCaptivePortal ->
-                "NullShield · Captive Portal Bypass"
-            runtime.trustedWifiBypass && app.configStore.current.trustedWifiEnabled ->
-                "NullShield · Trusted Wi-Fi (${runtime.currentWifiSsid})"
-            isPaused -> {
-                val minsLeft = ((pauseUntilMs - System.currentTimeMillis()) / 60_000L) + 1
-                "NullShield · Paused (${minsLeft}m left)"
-            }
-            else -> "NullShield · Protected"
-        }
-
-        val text = "$blocked blocked today"
-
-        val openIntent = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-
-        val builder = NotificationCompat.Builder(this, NullShieldApp.CHANNEL_VPN_STATUS)
-            .setSmallIcon(R.drawable.ic_tile_shield)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setContentIntent(openIntent)
+        // Minimal silent foreground stub with transparent icon and no status text or actions.
+        // On Android 13+, omitting POST_NOTIFICATIONS suppresses the card completely while keeping VPN alive.
+        return NotificationCompat.Builder(this, NullShieldApp.CHANNEL_VPN_STATUS)
+            .setSmallIcon(R.drawable.ic_notif_transparent)
+            .setContentTitle("")
+            .setContentText("")
             .setOngoing(true)
             .setSilent(true)
             .setShowWhen(false)
+            .setLocalOnly(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-
-        if (isPaused) {
-            val resumePi = PendingIntent.getService(
-                this,
-                1,
-                Intent(this, NullShieldVpnService::class.java).setAction(ACTION_RESUME),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
-            builder.addAction(0, "Resume", resumePi)
-        } else {
-            val pausePi = PendingIntent.getService(
-                this,
-                2,
-                Intent(this, NullShieldVpnService::class.java)
-                    .setAction(ACTION_PAUSE)
-                    .putExtra(EXTRA_PAUSE_MINUTES, 15),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
-            builder.addAction(0, "Pause 15m", pausePi)
-        }
-
-        val stopPi = PendingIntent.getService(
-            this,
-            3,
-            Intent(this, NullShieldVpnService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        builder.addAction(0, "Stop", stopPi)
-
-        return builder.build()
+            .build()
     }
 
     private fun refreshTileAndWidget(force: Boolean) {

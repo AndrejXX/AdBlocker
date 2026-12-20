@@ -701,11 +701,11 @@ class SettingsFragment : Fragment() {
         val chEnabled = ch == null || ch.importance != NotificationManager.IMPORTANCE_NONE
 
         if (!appEnabled || !chEnabled) {
-            binding.tvNotifStatusDesc.text = "Hidden from status bar & notification shade · VPN stays active"
+            binding.tvNotifStatusDesc.text = "Completely hidden (no icon, no status) · VPN stays active"
             binding.tvNotifStatusBadge.text = "HIDDEN"
             binding.tvNotifStatusBadge.setTextColor(accent.primaryHex)
         } else {
-            binding.tvNotifStatusDesc.text = "Minimal silent mode · Tap to turn notifications completely OFF"
+            binding.tvNotifStatusDesc.text = "Icon & status stripped · Tap to disable OS notification stub"
             binding.tvNotifStatusBadge.text = "HIDE"
             binding.tvNotifStatusBadge.setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_primary))
         }
