@@ -17,7 +17,9 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.nullshield.dns.NullShieldApp
@@ -38,8 +40,10 @@ class LogsFragment : Fragment() {
     private enum class LogFilter { ALL, BLOCKED, ALLOWED }
 
     private data class DisplayRow(
+        val key: String,
         val entry: DnsLogEntry,
-        val groupCount: Int = 1
+        val groupCount: Int,
+        val isGrouped: Boolean
     )
 
     private var _binding: FragmentLogsBinding? = null
@@ -234,7 +238,7 @@ class LogsFragment : Fragment() {
         lastFilteredRaw = filtered
 
         val rows: List<DisplayRow> = if (!groupedMode) {
-            filtered.map { DisplayRow(it, 1) }
+            filtered.map { DisplayRow(key = "live:${it.id}", entry = it, groupCount = 1, isGrouped = false) }
         } else {
             val map = LinkedHashMap<String, Pair<DnsLogEntry, Int>>()
             for (e in filtered) {
@@ -246,12 +250,12 @@ class LogsFragment : Fragment() {
                     map[key] = Pair(prev.first, prev.second + 1)
                 }
             }
-            map.values
-                .sortedByDescending { it.second }
-                .map { DisplayRow(it.first, it.second) }
+            map.entries
+                .sortedByDescending { it.value.second }
+                .map { DisplayRow(key = "grp:${it.key}", entry = it.value.first, groupCount = it.value.second, isGrouped = true) }
         }
 
-        adapter.submit(rows, groupedMode)
+        adapter.submitList(rows)
         binding.tvEmptyActivity.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
     }
 
@@ -367,27 +371,17 @@ class LogsFragment : Fragment() {
         private val iconResolver: (String) -> Drawable?,
         private val onQuickAction: (DnsLogEntry) -> Unit,
         private val onRowClick: (DnsLogEntry) -> Unit
-    ) : RecyclerView.Adapter<LogAdapter.VH>() {
+    ) : ListAdapter<DisplayRow, LogAdapter.VH>(DIFF) {
 
-        private var items: List<DisplayRow> = emptyList()
-        private var isGrouped: Boolean = false
         private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
-
-        fun submit(newItems: List<DisplayRow>, grouped: Boolean) {
-            items = newItems
-            isGrouped = grouped
-            notifyDataSetChanged()
-        }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
             val b = ItemLogEntryBinding.inflate(LayoutInflater.from(parent.context), parent, false)
             return VH(b)
         }
 
-        override fun getItemCount(): Int = items.size
-
         override fun onBindViewHolder(holder: VH, position: Int) {
-            val row = items[position]
+            val row = getItem(position)
             val entry = row.entry
             val ctx = holder.binding.root.context
             holder.binding.tvLogDomain.text = entry.domain
@@ -395,7 +389,7 @@ class LogsFragment : Fragment() {
             val appPart = if (entry.appLabel.isNotBlank()) " · ${entry.appLabel}" else ""
             holder.binding.tvLogMeta.text = "$ts$appPart · ${entry.queryType} · ${entry.latencyMs}ms · ${entry.reason.name}"
 
-            if (isGrouped && row.groupCount > 1) {
+            if (row.isGrouped && row.groupCount > 1) {
                 holder.binding.tvLogGroupCount.text = "×${row.groupCount}"
                 holder.binding.tvLogGroupCount.visibility = View.VISIBLE
             } else {
@@ -427,5 +421,12 @@ class LogsFragment : Fragment() {
         }
 
         class VH(val binding: ItemLogEntryBinding) : RecyclerView.ViewHolder(binding.root)
+
+        companion object {
+            private val DIFF = object : DiffUtil.ItemCallback<DisplayRow>() {
+                override fun areItemsTheSame(a: DisplayRow, b: DisplayRow): Boolean = a.key == b.key
+                override fun areContentsTheSame(a: DisplayRow, b: DisplayRow): Boolean = a == b
+            }
+        }
     }
 }

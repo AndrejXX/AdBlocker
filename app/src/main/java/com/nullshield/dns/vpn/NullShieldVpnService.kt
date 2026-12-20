@@ -23,6 +23,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
+import com.nullshield.dns.data.BlockMode
 import com.nullshield.dns.data.DnsAction
 import com.nullshield.dns.data.DnsReason
 import com.nullshield.dns.data.UpstreamPresets
@@ -37,8 +38,10 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 class NullShieldVpnService : VpnService() {
@@ -109,7 +112,7 @@ class NullShieldVpnService : VpnService() {
                     mainHandler.removeCallbacks(resumeRunnable)
                     mainHandler.postDelayed(resumeRunnable, mins * 60_000L)
                     RuntimeState.setVpnStatus(VpnStatus.PAUSED, until)
-                    app.activityLog.persistStatsNow()
+                    app.activityLog.persistStatsAsync()
                     updateNotification(force = true)
                     refreshTileAndWidget(force = true)
                 }
@@ -207,7 +210,15 @@ class NullShieldVpnService : VpnService() {
         vpnInterface = pfd
         tunOutputStream = FileOutputStream(pfd.fileDescriptor)
         upstreamResolver = DnsUpstreamResolver(protectDatagram = { sock -> protect(sock) })
-        workerPool = Executors.newFixedThreadPool(16)
+        workerPool = ThreadPoolExecutor(
+            2,
+            12,
+            30L,
+            TimeUnit.SECONDS,
+            ArrayBlockingQueue(128),
+            { r -> Thread(r, "NullShield-DNS-Worker").apply { isDaemon = true } },
+            ThreadPoolExecutor.DiscardOldestPolicy()
+        ).apply { allowCoreThreadTimeOut(true) }
         running.set(true)
 
         val now = System.currentTimeMillis()
@@ -329,7 +340,7 @@ class NullShieldVpnService : VpnService() {
             return
         }
 
-        // 3. Domain Filtering (Whitelist -> Blacklist -> Quick Block -> External DB)
+        // 3. Domain Filtering (Temp Allow -> Whitelist -> Blacklist -> Anti-DoH -> Quick Block -> Schedule -> External DB)
         val decision = app.domainEngine.evaluate(query.domain)
         if (decision.action == DnsAction.BLOCKED) {
             val blockedResp = DnsCodec.buildBlockedResponse(query, packet.dnsPayload, config.blockMode)
@@ -350,21 +361,93 @@ class NullShieldVpnService : VpnService() {
             return
         }
 
-        // 4. Local TTL-aware LRU DNS Cache
-        val cached = app.dnsCache.get(query.domain, query.qtype, query.txId)
-        if (cached != null) {
-            writeBackToTun(packet, cached, activePfd)
+        val explicitlyAllowed = decision.reason == DnsReason.USER_WHITELIST || decision.reason == DnsReason.TEMP_ALLOW
+
+        // 3b. Block HTTPS (65) / SVCB (64) records with instant NOERROR NODATA + SOA
+        if (config.blockHttpsSvcb && !explicitlyAllowed && (query.qtype == 65 || query.qtype == 64)) {
+            val nodataResp = DnsCodec.buildBlockedResponse(query, packet.dnsPayload, BlockMode.ZERO_IP)
+            writeBackToTun(packet, nodataResp, activePfd)
             val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
             app.activityLog.record(
                 domain = query.domain,
                 queryType = query.qtypeName,
+                action = DnsAction.BLOCKED,
+                reason = DnsReason.HTTPS_SVCB_BLOCK,
+                latencyMs = elapsedMs,
+                fromCache = false,
+                appPackage = appPkg,
+                appLabel = appLabel
+            )
+            return
+        }
+
+        // 3c. SafeSearch & YouTube Restricted Mode (DNS-level rewrite)
+        if (!explicitlyAllowed) {
+            val safeRewrite = app.domainEngine.lookupSafeSearchRewrite(query.domain)
+            if (safeRewrite != null) {
+                val ssResp = DnsCodec.buildRewriteResponse(query, packet.dnsPayload, safeRewrite.second)
+                writeBackToTun(packet, ssResp, activePfd)
+                val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+                app.activityLog.record(
+                    domain = query.domain,
+                    queryType = query.qtypeName,
+                    action = DnsAction.ALLOWED,
+                    reason = DnsReason.SAFESEARCH,
+                    latencyMs = elapsedMs,
+                    fromCache = false,
+                    appPackage = appPkg,
+                    appLabel = appLabel
+                )
+                return
+            }
+        }
+
+        // 4. Local TTL-aware LRU DNS Cache (with Stale-While-Revalidate support)
+        val cacheHit = app.dnsCache.getWithSwr(query.domain, query.qtype, query.txId, config.swrCacheEnabled)
+        if (cacheHit != null) {
+            writeBackToTun(packet, cacheHit.responseBytes, activePfd)
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            val logReason = when {
+                explicitlyAllowed -> decision.reason
+                cacheHit.isStale -> DnsReason.CACHE_STALE
+                else -> DnsReason.CACHE
+            }
+            app.activityLog.record(
+                domain = query.domain,
+                queryType = query.qtypeName,
                 action = DnsAction.ALLOWED,
-                reason = if (decision.reason == DnsReason.USER_WHITELIST || decision.reason == DnsReason.TEMP_ALLOW) decision.reason else DnsReason.CACHE,
+                reason = logReason,
                 latencyMs = elapsedMs,
                 fromCache = true,
                 appPackage = appPkg,
                 appLabel = appLabel
             )
+
+            // Silent background revalidation when serving a stale SWR entry
+            if (cacheHit.shouldRevalidate) {
+                val payloadCopy = packet.dnsPayload.copyOf()
+                val domainCopy = query.domain
+                val qtypeCopy = query.qtype
+                val pool = workerPool
+                try {
+                    pool?.execute {
+                        try {
+                            val cfgNow = app.configStore.current
+                            val primary = UpstreamPresets.resolve(cfgNow)
+                            val fallback = UpstreamPresets.resolveFallback(cfgNow)
+                            val refreshed = upstreamResolver?.resolveWithFallback(payloadCopy, primary, fallback)
+                            if (refreshed != null) {
+                                app.dnsCache.put(domainCopy, qtypeCopy, refreshed.response)
+                            }
+                        } catch (_: Exception) {
+                        } finally {
+                            app.dnsCache.markRefreshComplete(domainCopy, qtypeCopy)
+                        }
+                    }
+                } catch (_: Exception) {
+                    app.dnsCache.markRefreshComplete(domainCopy, qtypeCopy)
+                }
+            }
             return
         }
 
@@ -377,11 +460,8 @@ class NullShieldVpnService : VpnService() {
         if (resolution != null) {
             val upstreamResp = resolution.response
 
-            // 6. CNAME Cloaking Protection (skip if user explicitly whitelisted the queried domain)
-            if (config.cnameCloakingEnabled &&
-                decision.reason != DnsReason.USER_WHITELIST &&
-                decision.reason != DnsReason.TEMP_ALLOW
-            ) {
+            // 6. CNAME Cloaking Protection
+            if (config.cnameCloakingEnabled && !explicitlyAllowed) {
                 val cnames = DnsCodec.extractCnameTargets(upstreamResp)
                 val cloaked = cnames.any { cname ->
                     app.domainEngine.evaluate(cname).action == DnsAction.BLOCKED
@@ -474,7 +554,7 @@ class NullShieldVpnService : VpnService() {
         mainHandler.removeCallbacks(resumeRunnable)
         pauseUntilMs = 0L
         closeTunnelResources()
-        app.activityLog.persistStatsNow()
+        app.activityLog.persistStatsAsync()
         RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L)
         refreshTileAndWidget(force = true)
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -493,6 +573,10 @@ class NullShieldVpnService : VpnService() {
         val pfd = vpnInterface
         vpnInterface = null
         synchronized(tunWriteLock) {
+            try {
+                tunOutputStream?.close()
+            } catch (_: Exception) {
+            }
             tunOutputStream = null
         }
         try {
@@ -512,7 +596,7 @@ class NullShieldVpnService : VpnService() {
         unregisterNetworkMonitor()
         mainHandler.removeCallbacks(resumeRunnable)
         closeTunnelResources()
-        app.activityLog.persistStatsNow()
+        app.activityLog.persistStatsAsync()
         RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L)
         refreshTileAndWidget(force = true)
         super.onDestroy()
@@ -551,7 +635,6 @@ class NullShieldVpnService : VpnService() {
     private fun handleNetworkChange(network: Network, caps: NetworkCapabilities?) {
         val handle = network.networkHandle
         if (lastNetworkHandle != -1L && lastNetworkHandle != handle) {
-            // Instant reset of pooled DoT/TLS sockets when switching Wi-Fi <-> 4G/5G
             upstreamResolver?.resetConnections()
         }
         lastNetworkHandle = handle

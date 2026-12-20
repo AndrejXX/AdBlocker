@@ -31,12 +31,11 @@ class ConfigStore(private val context: Context) {
         }
     }
 
-    fun addWhitelist(rawDomain: String, includeSubdomains: Boolean): Boolean {
-        val normalized = normalizeDomain(rawDomain) ?: return false
+    fun addWhitelist(rawInput: String, includeSubdomains: Boolean): Boolean {
+        val rule = parseUserRule(rawInput, includeSubdomains) ?: return false
         update { cfg ->
-            val newWhitelist = cfg.userWhitelist.filterNot { it.domain == normalized } +
-                DomainRule(normalized, includeSubdomains, System.currentTimeMillis())
-            val newBlacklist = cfg.userBlacklist.filterNot { it.domain == normalized }
+            val newWhitelist = cfg.userWhitelist.filterNot { it.domain == rule.domain && it.matchType == rule.matchType } + rule
+            val newBlacklist = cfg.userBlacklist.filterNot { it.domain == rule.domain && it.matchType == rule.matchType }
             cfg.copy(
                 userWhitelist = newWhitelist.sortedBy { it.domain },
                 userBlacklist = newBlacklist
@@ -46,18 +45,16 @@ class ConfigStore(private val context: Context) {
     }
 
     fun removeWhitelist(domain: String) {
-        val normalized = domain.lowercase(Locale.ROOT)
         update { cfg ->
-            cfg.copy(userWhitelist = cfg.userWhitelist.filterNot { it.domain == normalized })
+            cfg.copy(userWhitelist = cfg.userWhitelist.filterNot { it.domain.equals(domain, ignoreCase = true) })
         }
     }
 
-    fun addBlacklist(rawDomain: String, includeSubdomains: Boolean): Boolean {
-        val normalized = normalizeDomain(rawDomain) ?: return false
+    fun addBlacklist(rawInput: String, includeSubdomains: Boolean): Boolean {
+        val rule = parseUserRule(rawInput, includeSubdomains) ?: return false
         update { cfg ->
-            val newBlacklist = cfg.userBlacklist.filterNot { it.domain == normalized } +
-                DomainRule(normalized, includeSubdomains, System.currentTimeMillis())
-            val newWhitelist = cfg.userWhitelist.filterNot { it.domain == normalized }
+            val newBlacklist = cfg.userBlacklist.filterNot { it.domain == rule.domain && it.matchType == rule.matchType } + rule
+            val newWhitelist = cfg.userWhitelist.filterNot { it.domain == rule.domain && it.matchType == rule.matchType }
             cfg.copy(
                 userBlacklist = newBlacklist.sortedBy { it.domain },
                 userWhitelist = newWhitelist
@@ -67,9 +64,8 @@ class ConfigStore(private val context: Context) {
     }
 
     fun removeBlacklist(domain: String) {
-        val normalized = domain.lowercase(Locale.ROOT)
         update { cfg ->
-            cfg.copy(userBlacklist = cfg.userBlacklist.filterNot { it.domain == normalized })
+            cfg.copy(userBlacklist = cfg.userBlacklist.filterNot { it.domain.equals(domain, ignoreCase = true) })
         }
     }
 
@@ -143,10 +139,6 @@ class ConfigStore(private val context: Context) {
             packageName in cfg.blockedPackages -> AppDnsPolicy.BLOCK_ALL
             else -> AppDnsPolicy.FILTER
         }
-    }
-
-    fun setAppExcluded(packageName: String, excluded: Boolean) {
-        setAppPolicy(packageName, if (excluded) AppDnsPolicy.BYPASS else AppDnsPolicy.FILTER)
     }
 
     fun addOrUpdateCustomDnsProfile(
@@ -274,49 +266,44 @@ class ConfigStore(private val context: Context) {
         return buildString {
             appendLine(header)
             for (rule in rules) {
-                if (rule.includeSubdomains) {
-                    appendLine("*.${rule.domain}")
-                } else {
-                    appendLine(rule.domain)
+                when (rule.matchType) {
+                    RuleMatchType.EXACT -> appendLine(rule.domain)
+                    RuleMatchType.SUBDOMAIN -> appendLine("*.${rule.domain}")
+                    RuleMatchType.WILDCARD -> appendLine(rule.domain)
+                    RuleMatchType.REGEX -> appendLine("/${rule.domain}/")
                 }
             }
         }
     }
 
     fun importDomainsTxt(rawText: String, isWhitelist: Boolean): Int {
-        val parsed = LinkedHashMap<String, Boolean>()
+        val parsed = LinkedHashMap<String, DomainRule>()
         rawText.lineSequence().forEach { line ->
             val trimmed = line.substringBefore("#").substringBefore("!").trim()
             if (trimmed.isEmpty()) return@forEach
             val includeSub = trimmed.startsWith("*.") || trimmed.startsWith("||")
-            val candidate = trimmed
-                .removePrefix("*.")
-                .removePrefix("||")
-                .removePrefix("@@||")
-                .substringBefore("^")
-                .substringBefore("$")
-            val normalized = normalizeDomain(candidate) ?: return@forEach
-            parsed[normalized] = includeSub
+            val candidate = if (trimmed.startsWith("||") || trimmed.startsWith("@@||")) {
+                trimmed.removePrefix("@@||").removePrefix("||").substringBefore("^").substringBefore("$")
+            } else {
+                trimmed
+            }
+            val rule = parseUserRule(candidate, includeSub) ?: return@forEach
+            parsed["${rule.matchType.name}:${rule.domain}"] = rule
         }
         if (parsed.isEmpty()) return 0
-        val now = System.currentTimeMillis()
         update { cfg ->
             if (isWhitelist) {
-                val map = cfg.userWhitelist.associateBy { it.domain }.toMutableMap()
-                for ((dom, sub) in parsed) {
-                    map[dom] = DomainRule(dom, sub, now)
-                }
-                val newBlack = cfg.userBlacklist.filterNot { it.domain in parsed.keys }
+                val map = cfg.userWhitelist.associateBy { "${it.matchType.name}:${it.domain}" }.toMutableMap()
+                map.putAll(parsed)
+                val newBlack = cfg.userBlacklist.filterNot { "${it.matchType.name}:${it.domain}" in parsed.keys }
                 cfg.copy(
                     userWhitelist = map.values.sortedBy { it.domain },
                     userBlacklist = newBlack
                 )
             } else {
-                val map = cfg.userBlacklist.associateBy { it.domain }.toMutableMap()
-                for ((dom, sub) in parsed) {
-                    map[dom] = DomainRule(dom, sub, now)
-                }
-                val newWhite = cfg.userWhitelist.filterNot { it.domain in parsed.keys }
+                val map = cfg.userBlacklist.associateBy { "${it.matchType.name}:${it.domain}" }.toMutableMap()
+                map.putAll(parsed)
+                val newWhite = cfg.userWhitelist.filterNot { "${it.matchType.name}:${it.domain}" in parsed.keys }
                 cfg.copy(
                     userBlacklist = map.values.sortedBy { it.domain },
                     userWhitelist = newWhite
@@ -350,18 +337,22 @@ class ConfigStore(private val context: Context) {
 
     private fun toJson(cfg: AppConfig): JSONObject {
         val obj = JSONObject()
-        obj.put("schemaVersion", 5)
+        obj.put("schemaVersion", 7)
         obj.put("profile", cfg.profile.name)
         obj.put("accentColor", cfg.accentColor.name)
         obj.put("upstreamId", cfg.upstreamId)
         obj.put("fallbackUpstreamId", cfg.fallbackUpstreamId)
-        obj.put("customUpstreamProtocol", cfg.customUpstreamProtocol.name)
-        obj.put("customUpstreamEndpoint", cfg.customUpstreamEndpoint)
-        obj.put("customUpstreamHost", cfg.customUpstreamHost)
-        obj.put("customUpstreamPort", cfg.customUpstreamPort)
         obj.put("blockMode", cfg.blockMode.name)
+        obj.put("swrCacheEnabled", cfg.swrCacheEnabled)
+        obj.put("blockHttpsSvcb", cfg.blockHttpsSvcb)
         obj.put("cnameCloakingEnabled", cfg.cnameCloakingEnabled)
         obj.put("antiDohBypassEnabled", cfg.antiDohBypassEnabled)
+        obj.put("safeSearchEnabled", cfg.safeSearchEnabled)
+        obj.put("youtubeRestrictedEnabled", cfg.youtubeRestrictedEnabled)
+        obj.put("scheduleEnabled", cfg.scheduleEnabled)
+        obj.put("scheduleStartMinutes", cfg.scheduleStartMinutes)
+        obj.put("scheduleEndMinutes", cfg.scheduleEndMinutes)
+        obj.put("appLockEnabled", cfg.appLockEnabled)
         obj.put("ipv6Enabled", cfg.ipv6Enabled)
         obj.put("autoStartOnBoot", cfg.autoStartOnBoot)
         obj.put("syncWifiOnly", cfg.syncWifiOnly)
@@ -375,6 +366,10 @@ class ConfigStore(private val context: Context) {
         obj.put("updateRepo", cfg.updateRepo)
         obj.put("lastGlobalSyncMs", cfg.lastGlobalSyncMs)
         obj.put("compiledRuleCount", cfg.compiledRuleCount)
+
+        val schedArr = JSONArray()
+        cfg.scheduleServiceIds.sorted().forEach { schedArr.put(it) }
+        obj.put("scheduleServiceIds", schedArr)
 
         val customDnsArr = JSONArray()
         cfg.customDnsProfiles.forEach { p ->
@@ -445,6 +440,7 @@ class ConfigStore(private val context: Context) {
             val ro = JSONObject()
             ro.put("domain", r.domain)
             ro.put("includeSubdomains", r.includeSubdomains)
+            ro.put("matchType", r.matchType.name)
             ro.put("addedAtMs", r.addedAtMs)
             arr.put(ro)
         }
@@ -506,31 +502,35 @@ class ConfigStore(private val context: Context) {
         }
 
         var upstreamId = obj.optString("upstreamId", "cloudflare_doh")
-        val legacyProto = runCatching { DnsProtocol.valueOf(obj.optString("customUpstreamProtocol", "DOH")) }.getOrDefault(DnsProtocol.DOH)
-        val legacyEndpoint = obj.optString("customUpstreamEndpoint", "https://cloudflare-dns.com/dns-query")
-        val legacyHost = obj.optString("customUpstreamHost", "")
-        val legacyPort = obj.optInt("customUpstreamPort", 853)
-
-        // Seamless migration of legacy single custom upstream into saved customDnsProfiles
-        if (upstreamId == UpstreamPresets.CUSTOM_ID && customProfiles.isEmpty() && legacyEndpoint.isNotBlank()) {
-            val migratedId = "custom_migrated"
-            customProfiles.add(
-                CustomDnsProfile(
-                    id = migratedId,
-                    name = "Custom ${legacyProto.name}",
-                    protocol = legacyProto,
-                    endpoint = legacyEndpoint,
-                    tlsHost = legacyHost,
-                    port = legacyPort
+        // One-way migration for older v1.0-v1.3 JSON backups that used single "custom" upstream
+        if (upstreamId == "custom" && customProfiles.isEmpty()) {
+            val legacyEndpoint = obj.optString("customUpstreamEndpoint", "").trim()
+            if (legacyEndpoint.isNotBlank()) {
+                val legacyProto = runCatching {
+                    DnsProtocol.valueOf(obj.optString("customUpstreamProtocol", "DOH"))
+                }.getOrDefault(DnsProtocol.DOH)
+                val migratedId = "custom_migrated"
+                customProfiles.add(
+                    CustomDnsProfile(
+                        id = migratedId,
+                        name = "Custom ${legacyProto.name}",
+                        protocol = legacyProto,
+                        endpoint = legacyEndpoint,
+                        tlsHost = obj.optString("customUpstreamHost", ""),
+                        port = obj.optInt("customUpstreamPort", 853)
+                    )
                 )
-            )
-            upstreamId = migratedId
+                upstreamId = migratedId
+            } else {
+                upstreamId = "cloudflare_doh"
+            }
         }
 
         val excluded = readStringSet(obj.optJSONArray("excludedPackages"))
         val blocked = readStringSet(obj.optJSONArray("blockedPackages")) - excluded
         val trustedSsids = readStringSet(obj.optJSONArray("trustedWifiSsids"))
         val quickBlockIds = readStringSet(obj.optJSONArray("quickBlockIds"))
+        val scheduleServiceIds = readStringSet(obj.optJSONArray("scheduleServiceIds"))
 
         val rewrites = mutableListOf<DnsRewriteRule>()
         val rwArr = obj.optJSONArray("dnsRewrites")
@@ -548,14 +548,19 @@ class ConfigStore(private val context: Context) {
             accentColor = runCatching { AccentColor.valueOf(obj.optString("accentColor", "GREEN")) }.getOrDefault(AccentColor.GREEN),
             upstreamId = upstreamId,
             fallbackUpstreamId = obj.optString("fallbackUpstreamId", "cloudflare_udp"),
-            customUpstreamProtocol = legacyProto,
-            customUpstreamEndpoint = legacyEndpoint,
-            customUpstreamHost = legacyHost,
-            customUpstreamPort = legacyPort,
             customDnsProfiles = customProfiles.sortedBy { it.name.lowercase(Locale.ROOT) },
             blockMode = runCatching { BlockMode.valueOf(obj.optString("blockMode", "ZERO_IP")) }.getOrDefault(BlockMode.ZERO_IP),
+            swrCacheEnabled = obj.optBoolean("swrCacheEnabled", true),
+            blockHttpsSvcb = obj.optBoolean("blockHttpsSvcb", false),
             cnameCloakingEnabled = obj.optBoolean("cnameCloakingEnabled", true),
             antiDohBypassEnabled = obj.optBoolean("antiDohBypassEnabled", false),
+            safeSearchEnabled = obj.optBoolean("safeSearchEnabled", false),
+            youtubeRestrictedEnabled = obj.optBoolean("youtubeRestrictedEnabled", false),
+            scheduleEnabled = obj.optBoolean("scheduleEnabled", false),
+            scheduleStartMinutes = obj.optInt("scheduleStartMinutes", 22 * 60).coerceIn(0, 1439),
+            scheduleEndMinutes = obj.optInt("scheduleEndMinutes", 7 * 60).coerceIn(0, 1439),
+            scheduleServiceIds = scheduleServiceIds,
+            appLockEnabled = obj.optBoolean("appLockEnabled", false),
             ipv6Enabled = obj.optBoolean("ipv6Enabled", true),
             autoStartOnBoot = obj.optBoolean("autoStartOnBoot", true),
             syncWifiOnly = obj.optBoolean("syncWifiOnly", true),
@@ -595,19 +600,87 @@ class ConfigStore(private val context: Context) {
         val list = mutableListOf<DomainRule>()
         for (i in 0 until arr.length()) {
             val ro = arr.optJSONObject(i) ?: continue
-            val dom = normalizeDomain(ro.optString("domain")) ?: continue
-            list.add(
-                DomainRule(
-                    domain = dom,
-                    includeSubdomains = ro.optBoolean("includeSubdomains", true),
-                    addedAtMs = ro.optLong("addedAtMs", System.currentTimeMillis())
-                )
-            )
+            val rawDom = ro.optString("domain", "").trim()
+            if (rawDom.isEmpty()) continue
+            val incSub = ro.optBoolean("includeSubdomains", true)
+            val mType = if (ro.has("matchType")) {
+                runCatching { RuleMatchType.valueOf(ro.optString("matchType")) }.getOrElse {
+                    if (incSub) RuleMatchType.SUBDOMAIN else RuleMatchType.EXACT
+                }
+            } else {
+                if (incSub) RuleMatchType.SUBDOMAIN else RuleMatchType.EXACT
+            }
+            val added = ro.optLong("addedAtMs", System.currentTimeMillis())
+            when (mType) {
+                RuleMatchType.REGEX -> {
+                    if (runCatching { Regex(rawDom, RegexOption.IGNORE_CASE) }.isSuccess) {
+                        list.add(DomainRule(rawDom, false, RuleMatchType.REGEX, added))
+                    }
+                }
+                RuleMatchType.WILDCARD -> {
+                    if (rawDom.contains('*') && rawDom.length in 2..253) {
+                        list.add(DomainRule(rawDom.lowercase(Locale.ROOT), false, RuleMatchType.WILDCARD, added))
+                    }
+                }
+                RuleMatchType.EXACT, RuleMatchType.SUBDOMAIN -> {
+                    val dom = normalizeDomain(rawDom) ?: continue
+                    list.add(DomainRule(dom, mType == RuleMatchType.SUBDOMAIN, mType, added))
+                }
+            }
         }
         return list.sortedBy { it.domain }
     }
 
     companion object {
+        private val IPV4_REGEX = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
+
+        fun parseUserRule(raw: String, includeSubdomains: Boolean): DomainRule? {
+            val s = raw.trim()
+            if (s.isEmpty() || s.length > 253) return null
+
+            val regexBody = when {
+                s.startsWith("/") && s.endsWith("/") && s.length > 2 -> s.substring(1, s.length - 1).trim()
+                s.startsWith("regex:", ignoreCase = true) -> s.substring(6).trim()
+                else -> null
+            }
+            if (regexBody != null) {
+                if (regexBody.isEmpty()) return null
+                return if (runCatching { Regex(regexBody, RegexOption.IGNORE_CASE) }.isSuccess) {
+                    DomainRule(
+                        domain = regexBody,
+                        includeSubdomains = false,
+                        matchType = RuleMatchType.REGEX,
+                        addedAtMs = System.currentTimeMillis()
+                    )
+                } else {
+                    null
+                }
+            }
+
+            val lower = s.lowercase(Locale.ROOT)
+            if (lower.startsWith("*.") && !lower.substring(2).contains('*')) {
+                val dom = normalizeDomain(lower.substring(2)) ?: return null
+                return DomainRule(dom, includeSubdomains = true, matchType = RuleMatchType.SUBDOMAIN)
+            }
+
+            if (lower.contains('*')) {
+                val clean = lower.trim()
+                if (clean.length < 2 || clean.all { it == '*' || it == '.' }) return null
+                val validChars = clean.all { c ->
+                    (c in 'a'..'z') || (c in '0'..'9') || c == '.' || c == '-' || c == '_' || c == '*'
+                }
+                if (!validChars) return null
+                return DomainRule(clean, includeSubdomains = false, matchType = RuleMatchType.WILDCARD)
+            }
+
+            val dom = normalizeDomain(lower) ?: return null
+            return DomainRule(
+                domain = dom,
+                includeSubdomains = includeSubdomains,
+                matchType = if (includeSubdomains) RuleMatchType.SUBDOMAIN else RuleMatchType.EXACT
+            )
+        }
+
         fun normalizeDomain(raw: String): String? {
             var s = raw.trim().lowercase(Locale.ROOT)
             if (s.isEmpty()) return null
@@ -627,7 +700,7 @@ class ConfigStore(private val context: Context) {
         fun normalizeIpLiteral(raw: String): String? {
             val s = raw.trim()
             if (s.isEmpty()) return null
-            val looksIpv4 = s.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}$"))
+            val looksIpv4 = IPV4_REGEX.matches(s)
             val looksIpv6 = s.contains(':') && s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }
             if (!looksIpv4 && !looksIpv6) return null
             return try {

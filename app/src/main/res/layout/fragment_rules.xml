@@ -34,7 +34,12 @@
             android:textColor="@color/ba_blue"
             android:textSize="11sp"
             app:cornerRadius="10dp"
-            app:strokeColor="@color/ba_outline" />
+            app:strokeColor="@color/ba_outline"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false" />
     </LinearLayout>
 
     <HorizontalScrollView
@@ -94,7 +99,7 @@
         </com.google.android.material.chip.ChipGroup>
     </HorizontalScrollView>
 
-    <!-- Domain Rules Panel (Whitelist / Blacklist) -->
+    <!-- Domain Rules Panel (Whitelist / Blacklist + Wildcard / Regex) -->
     <LinearLayout
         android:id="@+id/panelDomainRules"
         android:layout_width="match_parent"
@@ -131,20 +136,37 @@
                     android:textColorHint="@color/ba_text_tertiary"
                     android:textSize="13sp" />
 
+                <ImageView
+                    android:id="@+id/helpDomainRules"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="Domain, wildcard, and regex help"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:src="@drawable/ic_help_circle" />
+
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnAddDomain"
                     android:layout_width="wrap_content"
                     android:layout_height="42dp"
-                    android:layout_marginStart="8dp"
-                    android:minWidth="64dp"
+                    android:layout_marginStart="6dp"
+                    android:minWidth="60dp"
                     android:minHeight="0dp"
-                    android:paddingHorizontal="14dp"
+                    android:paddingHorizontal="12dp"
                     android:text="@string/add_rule"
                     android:textColor="@color/ba_bg"
                     android:textSize="12sp"
                     android:textStyle="bold"
                     app:backgroundTint="@color/ba_green"
-                    app:cornerRadius="10dp" />
+                    app:cornerRadius="10dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false" />
             </LinearLayout>
 
             <com.google.android.material.materialswitch.MaterialSwitch
@@ -175,7 +197,12 @@
                     android:textColor="@color/ba_text_primary"
                     android:textSize="11sp"
                     app:cornerRadius="10dp"
-                    app:strokeColor="@color/ba_outline" />
+                    app:strokeColor="@color/ba_outline"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnExportTxt"
@@ -189,7 +216,12 @@
                     android:textColor="@color/ba_text_primary"
                     android:textSize="11sp"
                     app:cornerRadius="10dp"
-                    app:strokeColor="@color/ba_outline" />
+                    app:strokeColor="@color/ba_outline"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false" />
             </LinearLayout>
         </LinearLayout>
 
@@ -238,7 +270,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:layout_marginBottom="6dp"
-            android:text="Priority #1: Whitelist always overrides Blacklist and external blocklists."
+            android:text="Priority #1: Whitelist supports exact domains, *wildcards*, and /regex/."
             android:textColor="@color/ba_text_secondary"
             android:textSize="11sp" />
 
@@ -279,18 +311,38 @@
             android:orientation="vertical"
             android:padding="14dp">
 
-            <EditText
-                android:id="@+id/etRewriteDomain"
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="42dp"
-                android:background="@drawable/bg_ba_input"
-                android:hint="@string/rewrite_domain_hint"
-                android:inputType="textNoSuggestions|textUri"
-                android:paddingHorizontal="12dp"
-                android:singleLine="true"
-                android:textColor="@color/ba_text_primary"
-                android:textColorHint="@color/ba_text_tertiary"
-                android:textSize="13sp" />
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/etRewriteDomain"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_ba_input"
+                    android:hint="@string/rewrite_domain_hint"
+                    android:inputType="textNoSuggestions|textUri"
+                    android:paddingHorizontal="12dp"
+                    android:singleLine="true"
+                    android:textColor="@color/ba_text_primary"
+                    android:textColorHint="@color/ba_text_tertiary"
+                    android:textSize="13sp" />
+
+                <ImageView
+                    android:id="@+id/helpRewrites"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="DNS rewrites help"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:src="@drawable/ic_help_circle" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -326,7 +378,12 @@
                     android:textSize="12sp"
                     android:textStyle="bold"
                     app:backgroundTint="@color/ba_purple"
-                    app:cornerRadius="10dp" />
+                    app:cornerRadius="10dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false" />
             </LinearLayout>
         </LinearLayout>
 
@@ -359,7 +416,7 @@
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Per-App Split Tunneling Panel -->
+    <!-- Per-App Control Panel -->
     <LinearLayout
         android:id="@+id/panelApps"
         android:layout_width="match_parent"
@@ -369,13 +426,33 @@
         android:orientation="vertical"
         android:visibility="gone">
 
-        <TextView
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
-            android:text="Tap any app to switch: FILTER (normal) -> BYPASS (skip VPN) -> BLOCK ALL (DNS kill-switch, Android 10+)."
-            android:textColor="@color/ba_text_secondary"
-            android:textSize="11sp" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Tap any app to switch: FILTER -> BYPASS -> BLOCK ALL."
+                android:textColor="@color/ba_text_secondary"
+                android:textSize="11sp" />
+
+            <ImageView
+                    android:id="@+id/helpAppControlTab"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="Per-app control help"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:src="@drawable/ic_help_circle" />
+        </LinearLayout>
 
         <EditText
             android:id="@+id/etSearchApps"
@@ -403,7 +480,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="0 apps bypassing filter"
+                android:text="0 bypassed · 0 blocked"
                 android:textColor="@color/ba_text_secondary"
                 android:textSize="12sp" />
 

@@ -16,7 +16,9 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.nullshield.dns.NullShieldApp
@@ -24,12 +26,15 @@ import com.nullshield.dns.R
 import com.nullshield.dns.data.AppDnsPolicy
 import com.nullshield.dns.data.DnsRewriteRule
 import com.nullshield.dns.data.DomainRule
+import com.nullshield.dns.data.RuleMatchType
 import com.nullshield.dns.databinding.FragmentRulesBinding
 import com.nullshield.dns.databinding.ItemAppEntryBinding
 import com.nullshield.dns.databinding.ItemDomainRuleBinding
 import com.nullshield.dns.databinding.ItemRewriteRuleBinding
 import com.nullshield.dns.vpn.NullShieldVpnService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -45,6 +50,11 @@ class RulesFragment : Fragment() {
         val icon: Drawable
     )
 
+    private data class AppRowModel(
+        val entry: AppEntry,
+        val policy: AppDnsPolicy
+    )
+
     private var _binding: FragmentRulesBinding? = null
     private val binding get() = _binding!!
 
@@ -57,6 +67,7 @@ class RulesFragment : Fragment() {
     private var appsLoaded = false
     private var appSearchQuery = ""
     private var showSystemApps = false
+    private var vpnReloadJob: Job? = null
 
     private lateinit var domainAdapter: DomainRuleAdapter
     private lateinit var rewriteAdapter: RewriteRuleAdapter
@@ -71,7 +82,7 @@ class RulesFragment : Fragment() {
             if (content != null) {
                 val isWhitelist = currentTab == RulesTab.WHITELIST
                 val count = app.configStore.importDomainsTxt(content, isWhitelist)
-                Toast.makeText(requireContext(), "Imported $count domains", Toast.LENGTH_SHORT).show()
+                Toast.makeText(requireContext(), "Imported $count rules", Toast.LENGTH_SHORT).show()
             }
         } catch (e: Exception) {
             Toast.makeText(requireContext(), "Import failed: ${e.message}", Toast.LENGTH_LONG).show()
@@ -106,6 +117,16 @@ class RulesFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        binding.helpDomainRules.setOnClickListener {
+            HelpDialog.show(requireContext(), HelpDialog.DOMAIN_RULES_TITLE, HelpDialog.DOMAIN_RULES_MSG)
+        }
+        binding.helpRewrites.setOnClickListener {
+            HelpDialog.show(requireContext(), HelpDialog.REWRITES_TITLE, HelpDialog.REWRITES_MSG)
+        }
+        binding.helpAppControlTab.setOnClickListener {
+            HelpDialog.show(requireContext(), HelpDialog.APP_CONTROL_TITLE, HelpDialog.APP_CONTROL_MSG)
+        }
+
         binding.btnOpenRuleTester.setOnClickListener {
             DomainTesterDialog.show(requireContext(), app)
         }
@@ -137,9 +158,8 @@ class RulesFragment : Fragment() {
         appsAdapter = AppsAdapter { entry, nextPolicy ->
             val prevPolicy = app.configStore.getAppPolicy(entry.packageName)
             app.configStore.setAppPolicy(entry.packageName, nextPolicy)
-            // Only reload TUN when entering/leaving BYPASS (addDisallowedApplication)
             if (prevPolicy == AppDnsPolicy.BYPASS || nextPolicy == AppDnsPolicy.BYPASS) {
-                NullShieldVpnService.reload(requireContext())
+                scheduleDebouncedVpnReload()
             }
             val msg = when (nextPolicy) {
                 AppDnsPolicy.FILTER -> "${entry.label}: normal DNS filtering"
@@ -149,6 +169,7 @@ class RulesFragment : Fragment() {
             Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
         }
         binding.rvApps.layoutManager = LinearLayoutManager(requireContext())
+        binding.rvApps.itemAnimator = null
         binding.rvApps.adapter = appsAdapter
 
         binding.chipGroupRulesTab.setOnCheckedStateChangeListener { _, checkedIds ->
@@ -173,7 +194,11 @@ class RulesFragment : Fragment() {
             if (ok) {
                 binding.etAddDomain.text?.clear()
             } else {
-                Toast.makeText(requireContext(), "Enter a valid domain (e.g. example.com)", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    requireContext(),
+                    "Invalid rule. Use domain.com, *wildcard*, or /regex/",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
 
@@ -232,6 +257,15 @@ class RulesFragment : Fragment() {
         }
     }
 
+    private fun scheduleDebouncedVpnReload() {
+        vpnReloadJob?.cancel()
+        val appCtx = requireContext().applicationContext
+        vpnReloadJob = app.appScope.launch {
+            delay(450L)
+            NullShieldVpnService.reload(appCtx)
+        }
+    }
+
     fun openAppsTab() {
         if (_binding == null) {
             pendingOpenApps = true
@@ -277,9 +311,9 @@ class RulesFragment : Fragment() {
         if (currentTab == RulesTab.APPS && !appsLoaded) {
             loadInstalledApps()
         } else if (currentTab == RulesTab.WHITELIST) {
-            binding.tvRulePriorityHint.text = "Priority #1: Whitelist always overrides Blacklist, Anti-DoH, Quick Block & external lists."
+            binding.tvRulePriorityHint.text = "Priority #1: Whitelist supports domains, *wildcards*, and /regex/."
         } else if (currentTab == RulesTab.BLACKLIST) {
-            binding.tvRulePriorityHint.text = "Priority #2: Blacklist overrides external lists (but yields to Whitelist)."
+            binding.tvRulePriorityHint.text = "Priority #2: Blacklist supports domains, *wildcards*, and /regex/."
         }
     }
 
@@ -287,15 +321,15 @@ class RulesFragment : Fragment() {
         val cfg = app.configStore.current
         when (currentTab) {
             RulesTab.WHITELIST -> {
-                domainAdapter.submit(cfg.userWhitelist)
+                domainAdapter.submitList(cfg.userWhitelist)
                 binding.tvEmptyRules.visibility = if (cfg.userWhitelist.isEmpty()) View.VISIBLE else View.GONE
             }
             RulesTab.BLACKLIST -> {
-                domainAdapter.submit(cfg.userBlacklist)
+                domainAdapter.submitList(cfg.userBlacklist)
                 binding.tvEmptyRules.visibility = if (cfg.userBlacklist.isEmpty()) View.VISIBLE else View.GONE
             }
             RulesTab.REWRITES -> {
-                rewriteAdapter.submit(cfg.dnsRewrites)
+                rewriteAdapter.submitList(cfg.dnsRewrites)
                 binding.tvEmptyRewrites.visibility = if (cfg.dnsRewrites.isEmpty()) View.VISIBLE else View.GONE
             }
             RulesTab.APPS -> {
@@ -341,24 +375,35 @@ class RulesFragment : Fragment() {
         val blocked = cfg.blockedPackages
         binding.tvExcludedAppsCount.text = "${excluded.size} bypassed · ${blocked.size} blocked"
 
-        val filtered = installedApps.filter { entry ->
-            val hasCustom = entry.packageName in excluded || entry.packageName in blocked
-            val sysOk = showSystemApps || !entry.isHeadlessSystem || hasCustom
-            val queryOk = appSearchQuery.isEmpty() ||
-                entry.label.lowercase(Locale.ROOT).contains(appSearchQuery) ||
-                entry.packageName.lowercase(Locale.ROOT).contains(appSearchQuery)
-            sysOk && queryOk
-        }.sortedWith(
-            compareByDescending<AppEntry> {
-                when {
-                    it.packageName in blocked -> 2
-                    it.packageName in excluded -> 1
-                    else -> 0
+        val filtered = installedApps.asSequence()
+            .filter { entry ->
+                val hasCustom = entry.packageName in excluded || entry.packageName in blocked
+                val sysOk = showSystemApps || !entry.isHeadlessSystem || hasCustom
+                val queryOk = appSearchQuery.isEmpty() ||
+                    entry.label.lowercase(Locale.ROOT).contains(appSearchQuery) ||
+                    entry.packageName.lowercase(Locale.ROOT).contains(appSearchQuery)
+                sysOk && queryOk
+            }
+            .map { entry ->
+                val policy = when {
+                    entry.packageName in blocked -> AppDnsPolicy.BLOCK_ALL
+                    entry.packageName in excluded -> AppDnsPolicy.BYPASS
+                    else -> AppDnsPolicy.FILTER
                 }
-            }.thenBy { it.label.lowercase(Locale.ROOT) }
-        )
+                AppRowModel(entry, policy)
+            }
+            .sortedWith(
+                compareByDescending<AppRowModel> {
+                    when (it.policy) {
+                        AppDnsPolicy.BLOCK_ALL -> 2
+                        AppDnsPolicy.BYPASS -> 1
+                        AppDnsPolicy.FILTER -> 0
+                    }
+                }.thenBy { it.entry.label.lowercase(Locale.ROOT) }
+            )
+            .toList()
 
-        appsAdapter.submit(filtered, excluded, blocked)
+        appsAdapter.submitList(filtered)
     }
 
     override fun onDestroyView() {
@@ -368,94 +413,93 @@ class RulesFragment : Fragment() {
 
     private class DomainRuleAdapter(
         private val onDelete: (DomainRule) -> Unit
-    ) : RecyclerView.Adapter<DomainRuleAdapter.VH>() {
-
-        private var items: List<DomainRule> = emptyList()
-
-        fun submit(newItems: List<DomainRule>) {
-            items = newItems
-            notifyDataSetChanged()
-        }
+    ) : ListAdapter<DomainRule, DomainRuleAdapter.VH>(DIFF) {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
             val b = ItemDomainRuleBinding.inflate(LayoutInflater.from(parent.context), parent, false)
             return VH(b)
         }
 
-        override fun getItemCount(): Int = items.size
-
         override fun onBindViewHolder(holder: VH, position: Int) {
-            val rule = items[position]
-            holder.binding.tvRuleDomain.text = if (rule.includeSubdomains) "*.${rule.domain}" else rule.domain
-            holder.binding.tvRuleScope.text = if (rule.includeSubdomains) "Domain + all subdomains" else "Exact domain only"
+            val rule = getItem(position)
+            when (rule.matchType) {
+                RuleMatchType.EXACT -> {
+                    holder.binding.tvRuleDomain.text = rule.domain
+                    holder.binding.tvRuleScope.text = "Exact domain only"
+                }
+                RuleMatchType.SUBDOMAIN -> {
+                    holder.binding.tvRuleDomain.text = "*.${rule.domain}"
+                    holder.binding.tvRuleScope.text = "Domain + all subdomains"
+                }
+                RuleMatchType.WILDCARD -> {
+                    holder.binding.tvRuleDomain.text = rule.domain
+                    holder.binding.tvRuleScope.text = "Wildcard pattern"
+                }
+                RuleMatchType.REGEX -> {
+                    holder.binding.tvRuleDomain.text = "/${rule.domain}/"
+                    holder.binding.tvRuleScope.text = "Regex pattern"
+                }
+            }
             holder.binding.btnDeleteRule.setOnClickListener { onDelete(rule) }
         }
 
         class VH(val binding: ItemDomainRuleBinding) : RecyclerView.ViewHolder(binding.root)
+
+        companion object {
+            private val DIFF = object : DiffUtil.ItemCallback<DomainRule>() {
+                override fun areItemsTheSame(a: DomainRule, b: DomainRule): Boolean =
+                    a.domain == b.domain && a.matchType == b.matchType
+
+                override fun areContentsTheSame(a: DomainRule, b: DomainRule): Boolean = a == b
+            }
+        }
     }
 
     private class RewriteRuleAdapter(
         private val onDelete: (DnsRewriteRule) -> Unit
-    ) : RecyclerView.Adapter<RewriteRuleAdapter.VH>() {
-
-        private var items: List<DnsRewriteRule> = emptyList()
-
-        fun submit(newItems: List<DnsRewriteRule>) {
-            items = newItems
-            notifyDataSetChanged()
-        }
+    ) : ListAdapter<DnsRewriteRule, RewriteRuleAdapter.VH>(DIFF) {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
             val b = ItemRewriteRuleBinding.inflate(LayoutInflater.from(parent.context), parent, false)
             return VH(b)
         }
 
-        override fun getItemCount(): Int = items.size
-
         override fun onBindViewHolder(holder: VH, position: Int) {
-            val rule = items[position]
+            val rule = getItem(position)
             holder.binding.tvRewriteDomain.text = rule.domain
             holder.binding.tvRewriteTargetIp.text = "-> ${rule.targetIp}"
             holder.binding.btnDeleteRewrite.setOnClickListener { onDelete(rule) }
         }
 
         class VH(val binding: ItemRewriteRuleBinding) : RecyclerView.ViewHolder(binding.root)
+
+        companion object {
+            private val DIFF = object : DiffUtil.ItemCallback<DnsRewriteRule>() {
+                override fun areItemsTheSame(a: DnsRewriteRule, b: DnsRewriteRule): Boolean =
+                    a.domain == b.domain
+
+                override fun areContentsTheSame(a: DnsRewriteRule, b: DnsRewriteRule): Boolean = a == b
+            }
+        }
     }
 
     private class AppsAdapter(
         private val onPolicyChange: (AppEntry, AppDnsPolicy) -> Unit
-    ) : RecyclerView.Adapter<AppsAdapter.VH>() {
-
-        private var items: List<AppEntry> = emptyList()
-        private var excludedSet: Set<String> = emptySet()
-        private var blockedSet: Set<String> = emptySet()
-
-        fun submit(newItems: List<AppEntry>, excluded: Set<String>, blocked: Set<String>) {
-            items = newItems
-            excludedSet = excluded
-            blockedSet = blocked
-            notifyDataSetChanged()
-        }
+    ) : ListAdapter<AppRowModel, AppsAdapter.VH>(DIFF) {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
             val b = ItemAppEntryBinding.inflate(LayoutInflater.from(parent.context), parent, false)
             return VH(b)
         }
 
-        override fun getItemCount(): Int = items.size
-
         override fun onBindViewHolder(holder: VH, position: Int) {
-            val entry = items[position]
+            val row = getItem(position)
+            val entry = row.entry
+            val policy = row.policy
             val ctx = holder.binding.root.context
             holder.binding.ivAppIcon.setImageDrawable(entry.icon)
             holder.binding.tvAppName.text = entry.label
             holder.binding.tvAppPackage.text = entry.packageName
-
-            val policy = when {
-                entry.packageName in blockedSet -> AppDnsPolicy.BLOCK_ALL
-                entry.packageName in excludedSet -> AppDnsPolicy.BYPASS
-                else -> AppDnsPolicy.FILTER
-            }
 
             when (policy) {
                 AppDnsPolicy.FILTER -> {
@@ -488,5 +532,15 @@ class RulesFragment : Fragment() {
         }
 
         class VH(val binding: ItemAppEntryBinding) : RecyclerView.ViewHolder(binding.root)
+
+        companion object {
+            private val DIFF = object : DiffUtil.ItemCallback<AppRowModel>() {
+                override fun areItemsTheSame(a: AppRowModel, b: AppRowModel): Boolean =
+                    a.entry.packageName == b.entry.packageName
+
+                override fun areContentsTheSame(a: AppRowModel, b: AppRowModel): Boolean =
+                    a.policy == b.policy && a.entry.label == b.entry.label
+            }
+        }
     }
 }

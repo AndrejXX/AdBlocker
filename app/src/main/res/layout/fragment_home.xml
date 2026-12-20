@@ -37,11 +37,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_pill_neutral"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="4dp"
-                android:text="BALANCED"
-                android:textColor="@color/ba_text_secondary"
-                android:textSize="10sp"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackgroundBorderless"
+                android:paddingHorizontal="11dp"
+                android:paddingVertical="6dp"
+                android:text="BALANCED ▾"
+                android:textColor="@color/ba_text_primary"
+                android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -98,7 +101,99 @@
                 android:textColor="@color/ba_orange"
                 android:textSize="11sp"
                 app:cornerRadius="8dp"
-                app:strokeColor="@color/ba_orange" />
+                app:strokeColor="@color/ba_orange"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false" />
+        </LinearLayout>
+
+        <!-- Retry Storm Detector Card -->
+        <LinearLayout
+            android:id="@+id/cardRetryStorm"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_ba_card_warning"
+            android:orientation="vertical"
+            android:padding="14dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@string/retry_storm_title"
+                    android:src="@drawable/ic_warning" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="@string/retry_storm_title"
+                    android:textColor="@color/ba_orange"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvRetryStormDesc"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="An app is sending rapid blocked DNS retries."
+                android:textColor="@color/ba_text_primary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnStormBlockApp"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="8dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="12dp"
+                    android:text="Block App DNS"
+                    android:textColor="@color/ba_danger"
+                    android:textSize="11sp"
+                    app:cornerRadius="8dp"
+                    app:strokeColor="@color/ba_danger"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnStormDismiss"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="12dp"
+                    android:text="Dismiss 30m"
+                    android:textColor="@color/ba_text_secondary"
+                    android:textSize="11sp"
+                    app:cornerRadius="8dp"
+                    app:strokeColor="@color/ba_outline"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- Captive Portal Banner -->
@@ -244,7 +339,7 @@
                     android:id="@+id/btnPause5"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="36dp"
                     android:layout_marginEnd="6dp"
                     android:minWidth="50dp"
                     android:minHeight="0dp"
@@ -253,13 +348,18 @@
                     android:textColor="@color/ba_text_primary"
                     android:textSize="12sp"
                     app:cornerRadius="10dp"
-                    app:strokeColor="@color/ba_outline" />
+                    app:strokeColor="@color/ba_outline"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnPause15"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="36dp"
                     android:layout_marginEnd="6dp"
                     android:minWidth="50dp"
                     android:minHeight="0dp"
@@ -268,13 +368,18 @@
                     android:textColor="@color/ba_text_primary"
                     android:textSize="12sp"
                     app:cornerRadius="10dp"
-                    app:strokeColor="@color/ba_outline" />
+                    app:strokeColor="@color/ba_outline"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnPause60"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="36dp"
                     android:minWidth="50dp"
                     android:minHeight="0dp"
                     android:paddingHorizontal="10dp"
@@ -282,7 +387,12 @@
                     android:textColor="@color/ba_text_primary"
                     android:textSize="12sp"
                     app:cornerRadius="10dp"
-                    app:strokeColor="@color/ba_outline" />
+                    app:strokeColor="@color/ba_outline"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false" />
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
@@ -298,10 +408,15 @@
                 android:textSize="12sp"
                 android:visibility="gone"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/ba_green" />
+                app:strokeColor="@color/ba_green"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false" />
         </LinearLayout>
 
-        <!-- Block Rate Card -->
+        <!-- Block Rate & Data Saved Card -->
         <LinearLayout
             android:id="@+id/cardBlockRate"
             android:layout_width="match_parent"
@@ -344,7 +459,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="1dp"
-                        android:text="0 rules loaded"
+                        android:text="0 rules · ~0 KB saved"
                         android:textColor="@color/ba_text_tertiary"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -411,7 +526,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="7d: 0"
+                    android:text="7d: 0 (~0 KB)"
                     android:textColor="@color/ba_text_tertiary"
                     android:textSize="10sp" />
             </LinearLayout>
@@ -522,7 +637,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- 24-Hour Activity Bar Chart Card (Canvas) -->
+        <!-- 24H / 7D Activity Bar Chart Card (Canvas) -->
         <LinearLayout
             android:id="@+id/cardHourlyChart"
             android:layout_width="match_parent"
@@ -549,17 +664,41 @@
                     android:textStyle="bold" />
 
                 <TextView
+                    android:id="@+id/btnChart24h"
+                    style="@style/BaMonoCounter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Red: Blocked · Blue: Allowed"
-                    android:textColor="@color/ba_text_tertiary"
-                    android:textSize="10sp" />
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_pill_neutral"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingHorizontal="9dp"
+                    android:paddingVertical="4dp"
+                    android:text="24H"
+                    android:textColor="@color/ba_green"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnChart7d"
+                    style="@style/BaMonoCounter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_pill_neutral"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingHorizontal="9dp"
+                    android:paddingVertical="4dp"
+                    android:text="7D"
+                    android:textColor="@color/ba_text_secondary"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
             </LinearLayout>
 
             <com.nullshield.dns.ui.widget.HourlyChartView
                 android:id="@+id/hourlyChart"
                 android:layout_width="match_parent"
-                android:layout_height="84dp" />
+                android:layout_height="86dp" />
         </LinearLayout>
 
         <!-- Active DNS Card -->
@@ -642,7 +781,7 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Top Insights Card (Top Blocked Domains / Top Tracker Apps) -->
+        <!-- Top Insights Card -->
         <LinearLayout
             android:id="@+id/cardTopInsights"
             android:layout_width="match_parent"
@@ -716,7 +855,7 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Recent Blocked Card (Last 5) -->
+        <!-- Recent Blocked Card -->
         <LinearLayout
             android:id="@+id/cardRecentBlocked"
             android:layout_width="match_parent"

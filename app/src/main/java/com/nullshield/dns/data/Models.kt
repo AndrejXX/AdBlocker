@@ -24,6 +24,13 @@ enum class AppDnsPolicy {
     BLOCK_ALL
 }
 
+enum class RuleMatchType {
+    EXACT,
+    SUBDOMAIN,
+    WILDCARD,
+    REGEX
+}
+
 enum class AccentColor(
     val displayName: String,
     val primaryHex: Int,
@@ -49,13 +56,17 @@ enum class DnsReason {
     USER_WHITELIST,
     USER_BLACKLIST,
     APP_BLOCKED,
+    HTTPS_SVCB_BLOCK,
     ANTI_DOH_BYPASS,
     QUICK_BLOCK,
+    SCHEDULE_BLOCK,
+    SAFESEARCH,
     CNAME_CLOAK,
     DNS_REWRITE,
     BLOCKLIST,
     LIST_EXCEPTION,
     CACHE,
+    CACHE_STALE,
     FALLBACK_DNS,
     DEFAULT,
     PAUSED,
@@ -100,7 +111,6 @@ data class UpstreamPreset(
 )
 
 object UpstreamPresets {
-    const val CUSTOM_ID = "custom"
     const val NONE_ID = "none"
 
     val ALL: List<UpstreamPreset> = listOf(
@@ -183,18 +193,6 @@ object UpstreamPresets {
         config.customDnsProfiles.firstOrNull { it.id == config.upstreamId }?.let {
             return it.toUpstreamPreset()
         }
-        if (config.upstreamId == CUSTOM_ID) {
-            val proto = config.customUpstreamProtocol
-            return UpstreamPreset(
-                id = CUSTOM_ID,
-                name = "Custom ${proto.name} (${config.customUpstreamEndpoint})",
-                shortName = "Custom ${proto.name}",
-                protocol = proto,
-                endpoint = config.customUpstreamEndpoint.ifBlank { "https://cloudflare-dns.com/dns-query" },
-                tlsHost = config.customUpstreamHost,
-                port = config.customUpstreamPort
-            )
-        }
         return ALL.firstOrNull { it.id == config.upstreamId } ?: ALL.first()
     }
 
@@ -208,11 +206,26 @@ object UpstreamPresets {
     }
 }
 
+object SafeSearchCatalog {
+    const val GOOGLE_SAFE_IP = "216.239.38.120"
+    const val BING_SAFE_IP = "204.79.197.220"
+    const val DDG_SAFE_IP = "52.142.124.215"
+    const val YOUTUBE_RESTRICT_IP = "216.239.38.120"
+
+    val GOOGLE_DOMAINS = setOf(
+        "google.com", "www.google.com", "google.hr", "www.google.hr",
+        "google.de", "www.google.de", "google.co.uk", "www.google.co.uk",
+        "google.at", "www.google.at", "google.si", "www.google.si"
+    )
+    val BING_DOMAINS = setOf("bing.com", "www.bing.com")
+    val DDG_DOMAINS = setOf("duckduckgo.com", "www.duckduckgo.com")
+    val YOUTUBE_DOMAINS = setOf(
+        "youtube.com", "www.youtube.com", "m.youtube.com",
+        "youtubei.googleapis.com", "youtube.googleapis.com", "www.youtube-nocookie.com"
+    )
+}
+
 object AntiDohDomains {
-    /**
-     * Well-known DoH bootstrap and browser canary domains blocked when Anti-DoH Bypass is enabled.
-     * NullShield itself is excluded from the VPN tunnel, so its own configured upstream DoH is unaffected.
-     */
     val DOMAINS: Set<String> = setOf(
         "use-application-dns.net",
         "mask.icloud.com",
@@ -397,6 +410,7 @@ object DefaultSources {
 data class DomainRule(
     val domain: String,
     val includeSubdomains: Boolean = true,
+    val matchType: RuleMatchType = if (includeSubdomains) RuleMatchType.SUBDOMAIN else RuleMatchType.EXACT,
     val addedAtMs: Long = System.currentTimeMillis()
 )
 
@@ -411,14 +425,19 @@ data class AppConfig(
     val accentColor: AccentColor = AccentColor.GREEN,
     val upstreamId: String = "cloudflare_doh",
     val fallbackUpstreamId: String = "cloudflare_udp",
-    val customUpstreamProtocol: DnsProtocol = DnsProtocol.DOH,
-    val customUpstreamEndpoint: String = "https://cloudflare-dns.com/dns-query",
-    val customUpstreamHost: String = "",
-    val customUpstreamPort: Int = 853,
     val customDnsProfiles: List<CustomDnsProfile> = emptyList(),
     val blockMode: BlockMode = BlockMode.ZERO_IP,
+    val swrCacheEnabled: Boolean = true,
+    val blockHttpsSvcb: Boolean = false,
     val cnameCloakingEnabled: Boolean = true,
     val antiDohBypassEnabled: Boolean = false,
+    val safeSearchEnabled: Boolean = false,
+    val youtubeRestrictedEnabled: Boolean = false,
+    val scheduleEnabled: Boolean = false,
+    val scheduleStartMinutes: Int = 22 * 60,
+    val scheduleEndMinutes: Int = 7 * 60,
+    val scheduleServiceIds: Set<String> = emptySet(),
+    val appLockEnabled: Boolean = false,
     val ipv6Enabled: Boolean = true,
     val autoStartOnBoot: Boolean = true,
     val syncWifiOnly: Boolean = true,
@@ -460,6 +479,18 @@ data class TopCounterItem(
     val count: Long
 )
 
+data class DailyTrendPoint(
+    val dayLabel: String,
+    val blocked: Long,
+    val allowed: Long
+)
+
+data class RetryStormAlert(
+    val appPackage: String,
+    val appLabel: String,
+    val countPerMinute: Int
+)
+
 data class StatsSnapshot(
     val blockedToday: Long = 0L,
     val totalQueriesToday: Long = 0L,
@@ -470,14 +501,22 @@ data class StatsSnapshot(
     val lastLatencyMs: Long = 0L,
     val hourlyBlocked: List<Long> = List(24) { 0L },
     val hourlyAllowed: List<Long> = List(24) { 0L },
+    val dailyTrend7d: List<DailyTrendPoint> = emptyList(),
     val topBlockedDomains: List<TopCounterItem> = emptyList(),
-    val topTrackerApps: List<TopCounterItem> = emptyList()
+    val topTrackerApps: List<TopCounterItem> = emptyList(),
+    val retryStormAlert: RetryStormAlert? = null
 ) {
     val blockRatePercent: Double
         get() = if (totalQueriesToday == 0L) 0.0 else (blockedToday * 100.0) / totalQueriesToday
 
     val cacheHitPercent: Double
         get() = if (cacheLookupsToday == 0L) 0.0 else (cacheHitsToday * 100.0) / cacheLookupsToday
+
+    val estimatedDataSavedTodayBytes: Long
+        get() = blockedToday * 48L * 1024L
+
+    val estimatedDataSavedWeekBytes: Long
+        get() = blockedWeek * 48L * 1024L
 }
 
 data class SyncUiState(
@@ -485,4 +524,13 @@ data class SyncUiState(
     val progressText: String = "",
     val lastResultMessage: String = "",
     val lastError: String? = null
+)
+
+data class SourceHealthResult(
+    val sourceName: String,
+    val url: String,
+    val ok: Boolean,
+    val statusCode: Int,
+    val latencyMs: Long,
+    val detail: String
 )

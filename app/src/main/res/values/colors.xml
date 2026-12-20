@@ -25,20 +25,7 @@
     <color name="ba_orange_container">#33240B</color>
 
     <color name="ba_blue">#58A6FF</color>
-    <color name="ba_blue_container">#172B4D</color>
 
     <color name="ba_purple">#A855F7</color>
     <color name="ba_purple_container">#2A1842</color>
-
-    <color name="ba_amber">#FFC107</color>
-    <color name="ba_amber_container">#332908</color>
-
-    <!-- 7 BlockAds Accent Swatches -->
-    <color name="swatch_green">#39D353</color>
-    <color name="swatch_blue">#4285F4</color>
-    <color name="swatch_purple">#A855F7</color>
-    <color name="swatch_orange">#F97316</color>
-    <color name="swatch_pink">#EC4899</color>
-    <color name="swatch_teal">#14B8A6</color>
-    <color name="swatch_grey">#BDBDBD</color>
 </resources>

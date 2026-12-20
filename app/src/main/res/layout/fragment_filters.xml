@@ -22,18 +22,38 @@
             android:textSize="20sp"
             android:textStyle="bold" />
 
-        <TextView
-            style="@style/BaSectionHeader"
-            android:layout_width="wrap_content"
+        <!-- Filter Profile Header + Help -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="@string/section_profile" />
+            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/BaSectionHeader"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/section_profile" />
+
+            <ImageView
+                    android:id="@+id/helpFilterProfile"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="Filter profile help"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:src="@drawable/ic_help_circle" />
+        </LinearLayout>
 
         <com.google.android.material.chip.ChipGroup
             android:id="@+id/chipGroupProfile"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             app:selectionRequired="true"
             app:singleSelection="true">
 
@@ -78,35 +98,224 @@
                 app:chipStrokeColor="@color/ba_outline" />
         </com.google.android.material.chip.ChipGroup>
 
-        <!-- Quick Block Services (1-tap switches) -->
+        <!-- Safe Browsing & Focus Schedule -->
         <TextView
             style="@style/BaSectionHeader"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="@string/section_quick_block" />
+            android:text="@string/section_safe_focus" />
 
         <LinearLayout
-            android:id="@+id/containerQuickBlock"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:background="@drawable/bg_ba_card"
             android:orientation="vertical"
+            android:padding="14dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/safesearch_label"
+                    android:textColor="@color/ba_text_primary"
+                    android:textSize="13sp" />
+
+                <ImageView
+                    android:id="@+id/helpSafeSearch"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="SafeSearch help"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:src="@drawable/ic_help_circle" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchSafeSearch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="6dp"
+                android:background="@color/ba_outline_subtle" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/youtube_restricted_label"
+                    android:textColor="@color/ba_text_primary"
+                    android:textSize="13sp" />
+
+                <ImageView
+                    android:id="@+id/helpYoutubeRestricted"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="YouTube restricted help"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:src="@drawable/ic_help_circle" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchYoutubeRestricted"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="6dp"
+                android:background="@color/ba_outline_subtle" />
+
+            <LinearLayout
+                android:id="@+id/rowFocusSchedule"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="4dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/focus_schedule_label"
+                        android:textColor="@color/ba_text_primary"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/tvFocusScheduleSummary"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Off · Auto-block services on schedule"
+                        android:textColor="@color/ba_text_secondary"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/helpFocusSchedule"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="Focus schedule help"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:src="@drawable/ic_help_circle" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:text="EDIT"
+                    android:textColor="@color/ba_text_secondary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Quick Block Services -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/BaSectionHeader"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/section_quick_block" />
+
+            <ImageView
+                    android:id="@+id/helpQuickBlock"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="Quick block help"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:src="@drawable/ic_help_circle" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/containerQuickBlock"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/bg_ba_card"
+            android:orientation="vertical"
             android:paddingHorizontal="14dp"
             android:paddingVertical="6dp" />
 
-        <TextView
-            style="@style/BaSectionHeader"
-            android:layout_width="wrap_content"
+        <!-- Blocklist Sync -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/section_sync" />
+            android:layout_marginTop="14dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/BaSectionHeader"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/section_sync" />
+
+            <ImageView
+                    android:id="@+id/helpSync"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="Sync help"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:src="@drawable/ic_help_circle" />
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:background="@drawable/bg_ba_card"
             android:orientation="vertical"
             android:padding="14dp">
@@ -153,7 +362,12 @@
                     android:textSize="12sp"
                     android:textStyle="bold"
                     app:backgroundTint="@color/ba_green"
-                    app:cornerRadius="10dp" />
+                    app:cornerRadius="10dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false" />
             </LinearLayout>
 
             <ProgressBar
@@ -175,6 +389,7 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
+        <!-- Filter Sources Header + Health + Overlap + Add URL -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -184,37 +399,85 @@
 
             <TextView
                 style="@style/BaSectionHeader"
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
                 android:text="@string/section_sources" />
+
+            <ImageView
+                    android:id="@+id/helpSourcesTools"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="Overlap and health check help"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:src="@drawable/ic_help_circle" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnHealthCheck"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginEnd="4dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingHorizontal="9dp"
+                android:text="@string/health_check"
+                android:textColor="@color/ba_green"
+                android:textSize="10sp"
+                app:cornerRadius="8dp"
+                app:strokeColor="@color/ba_outline"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnOverlapReport"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="wrap_content"
-                android:layout_height="32dp"
-                android:layout_marginEnd="6dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="4dp"
+                android:minWidth="0dp"
                 android:minHeight="0dp"
-                android:paddingHorizontal="10dp"
+                android:paddingHorizontal="9dp"
                 android:text="@string/overlap_report"
                 android:textColor="@color/ba_purple"
-                android:textSize="11sp"
-                app:cornerRadius="10dp"
-                app:strokeColor="@color/ba_outline" />
+                android:textSize="10sp"
+                app:cornerRadius="8dp"
+                app:strokeColor="@color/ba_outline"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnAddCustomSource"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="wrap_content"
-                android:layout_height="32dp"
+                android:layout_height="34dp"
+                android:minWidth="0dp"
                 android:minHeight="0dp"
-                android:paddingHorizontal="12dp"
+                android:paddingHorizontal="9dp"
                 android:text="@string/add_custom_url"
                 android:textColor="@color/ba_blue"
-                android:textSize="11sp"
-                app:cornerRadius="10dp"
-                app:strokeColor="@color/ba_outline" />
+                android:textSize="10sp"
+                app:cornerRadius="8dp"
+                app:strokeColor="@color/ba_outline"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false" />
         </LinearLayout>
 
         <LinearLayout

@@ -26,9 +26,12 @@ import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
 import com.nullshield.dns.data.AccentColor
 import com.nullshield.dns.data.AppConfig
+import com.nullshield.dns.data.AppDnsPolicy
 import com.nullshield.dns.data.BlockMode
 import com.nullshield.dns.data.DnsAction
 import com.nullshield.dns.data.DnsLogEntry
+import com.nullshield.dns.data.FilterProfile
+import com.nullshield.dns.data.RetryStormAlert
 import com.nullshield.dns.data.StatsSnapshot
 import com.nullshield.dns.data.UpstreamPresets
 import com.nullshield.dns.data.VpnStatus
@@ -59,6 +62,12 @@ class HomeFragment : Fragment() {
 
     private var pulseAnimator: AnimatorSet? = null
     private var showInsightApps = false
+    private var showChart7d = false
+    private var currentStormApp: RetryStormAlert? = null
+
+    // Diff signatures to avoid calling removeAllViews() on every 180ms stats tick
+    private var lastRecentSignature: String = ""
+    private var lastInsightsSignature: String = ""
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -71,6 +80,10 @@ class HomeFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+
+        binding.tvProfileBadge.setOnClickListener {
+            showQuickProfileDialog()
+        }
 
         binding.powerButtonContainer.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -88,6 +101,28 @@ class HomeFragment : Fragment() {
             } catch (_: Exception) {
                 startActivity(Intent(Settings.ACTION_SETTINGS))
             }
+        }
+
+        binding.btnStormBlockApp.setOnClickListener {
+            val alert = currentStormApp ?: return@setOnClickListener
+            app.configStore.setAppPolicy(alert.appPackage, AppDnsPolicy.BLOCK_ALL)
+            app.activityLog.dismissRetryStormAlert(alert.appPackage)
+            Toast.makeText(requireContext(), "${alert.appLabel}: DNS Kill-Switch enabled", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnStormDismiss.setOnClickListener {
+            val alert = currentStormApp ?: return@setOnClickListener
+            app.activityLog.dismissRetryStormAlert(alert.appPackage)
+        }
+
+        binding.btnChart24h.setOnClickListener {
+            showChart7d = false
+            renderChart(app.activityLog.stats.value, app.configStore.current.accentColor)
+        }
+
+        binding.btnChart7d.setOnClickListener {
+            showChart7d = true
+            renderChart(app.activityLog.stats.value, app.configStore.current.accentColor)
         }
 
         binding.cardActiveDns.setOnClickListener {
@@ -123,6 +158,45 @@ class HomeFragment : Fragment() {
         app.activityLog.forceRefreshFlows()
     }
 
+    private fun showQuickProfileDialog() {
+        val ctx = requireContext()
+        val current = app.configStore.current.profile
+        val options = arrayOf(
+            "Light (StevenBlack + Peter Lowe)",
+            "Balanced (HaGeZi Normal + OISD Small)",
+            "Strict (HaGeZi Pro + OISD Big + AdGuard)",
+            "Manage Custom Lists (Open Filters)…"
+        )
+        val selectedIdx = when (current) {
+            FilterProfile.LIGHT -> 0
+            FilterProfile.BALANCED -> 1
+            FilterProfile.STRICT -> 2
+            FilterProfile.CUSTOM -> 3
+        }
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("Filter Profile")
+            .setSingleChoiceItems(options, selectedIdx) { dialog, which ->
+                dialog.dismiss()
+                when (which) {
+                    0 -> switchProfile(FilterProfile.LIGHT)
+                    1 -> switchProfile(FilterProfile.BALANCED)
+                    2 -> switchProfile(FilterProfile.STRICT)
+                    3 -> (activity as? MainActivity)?.navigateToTab(MainActivity.TAB_FILTERS)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun switchProfile(profile: FilterProfile) {
+        if (app.configStore.current.profile == profile) return
+        app.configStore.applyProfile(profile)
+        Toast.makeText(requireContext(), "Profile: ${profile.name} — syncing lists…", Toast.LENGTH_SHORT).show()
+        app.appScope.launch {
+            app.listSyncManager.syncAll(forceRecompile = false)
+        }
+    }
+
     private fun handlePowerButtonClick() {
         when (RuntimeState.current.vpnStatus) {
             VpnStatus.ACTIVE -> NullShieldVpnService.stop(requireContext())
@@ -143,6 +217,7 @@ class HomeFragment : Fragment() {
                     app.configStore.config.collect { cfg ->
                         renderConfig(cfg)
                         renderHeroAndWarnings(RuntimeState.current, cfg)
+                        renderChart(app.activityLog.stats.value, cfg.accentColor)
                         renderInsights(app.activityLog.stats.value, cfg.accentColor)
                     }
                 }
@@ -151,12 +226,18 @@ class HomeFragment : Fragment() {
                         val cfg = app.configStore.current
                         binding.tvBlockedToday.text = numFmt.format(st.blockedToday)
                         binding.tvTotalQueries.text = numFmt.format(st.totalQueriesToday)
-                        binding.tvBlockedWeek.text = "7d: ${numFmt.format(st.blockedWeek)}"
+                        binding.tvBlockedWeek.text = "7d: ${numFmt.format(st.blockedWeek)} (~${formatBytes(st.estimatedDataSavedWeekBytes)})"
                         binding.tvTotalWeek.text = "7d: ${numFmt.format(st.totalQueriesWeek)}"
                         binding.tvBlockRatePercent.text = String.format(Locale.US, "%.1f%%", st.blockRatePercent)
                         binding.pbBlockRate.progress = (st.blockRatePercent * 10.0).toInt().coerceIn(0, 1000)
                         binding.tvCacheHitRate.text = String.format(Locale.US, "%.1f%%", st.cacheHitPercent)
-                        binding.hourlyChart.setData(st.hourlyBlocked, st.hourlyAllowed, cfg.accentColor.primaryHex)
+
+                        val rulesCount = app.domainEngine.compiledRuleCount.takeIf { it > 0 } ?: cfg.compiledRuleCount
+                        binding.tvBlockRateSub.text =
+                            "${numFmt.format(rulesCount)} rules · ~${formatBytes(st.estimatedDataSavedTodayBytes)} saved"
+
+                        renderChart(st, cfg.accentColor)
+                        renderRetryStorm(st.retryStormAlert)
                         updateDnsSubMeta(cfg, st.lastLatencyMs)
                         renderInsights(st, cfg.accentColor)
                     }
@@ -193,11 +274,13 @@ class HomeFragment : Fragment() {
 
     private fun renderConfig(cfg: AppConfig) {
         val accent = cfg.accentColor
-        binding.tvProfileBadge.text = cfg.profile.name
+        binding.tvProfileBadge.text = "${cfg.profile.name} ▾"
+        binding.tvProfileBadge.setTextColor(accent.primaryHex)
 
         val rulesCount = app.domainEngine.compiledRuleCount.takeIf { it > 0 } ?: cfg.compiledRuleCount
         binding.tvActiveRules.text = numFmt.format(rulesCount)
-        binding.tvBlockRateSub.text = "${numFmt.format(rulesCount)} compiled rules"
+        val savedToday = formatBytes(app.activityLog.stats.value.estimatedDataSavedTodayBytes)
+        binding.tvBlockRateSub.text = "${numFmt.format(rulesCount)} rules · ~$savedToday saved"
         binding.tvLastSync.text = if (cfg.lastGlobalSyncMs > 0L) {
             DateUtils.getRelativeTimeSpanString(
                 cfg.lastGlobalSyncMs,
@@ -222,6 +305,28 @@ class HomeFragment : Fragment() {
         binding.btnViewAllLogs.setTextColor(accent.primaryHex)
         binding.btnResumeNow.setTextColor(accent.primaryHex)
         binding.btnResumeNow.strokeColor = ColorStateList.valueOf(accent.primaryHex)
+    }
+
+    private fun renderChart(st: StatsSnapshot, accent: AccentColor) {
+        val muted = ContextCompat.getColor(requireContext(), R.color.ba_text_secondary)
+        binding.btnChart24h.setTextColor(if (!showChart7d) accent.primaryHex else muted)
+        binding.btnChart7d.setTextColor(if (showChart7d) accent.primaryHex else muted)
+        if (showChart7d) {
+            binding.hourlyChart.setDailyData(st.dailyTrend7d, accent.primaryHex)
+        } else {
+            binding.hourlyChart.setData(st.hourlyBlocked, st.hourlyAllowed, accent.primaryHex)
+        }
+    }
+
+    private fun renderRetryStorm(alert: RetryStormAlert?) {
+        currentStormApp = alert
+        if (alert == null) {
+            binding.cardRetryStorm.visibility = View.GONE
+            return
+        }
+        binding.cardRetryStorm.visibility = View.VISIBLE
+        binding.tvRetryStormDesc.text =
+            "${alert.appLabel} fired ${alert.countPerMinute} blocked DNS retries in the last minute. Block its DNS or switch Block Mode to save battery."
     }
 
     private fun updateDnsSubMeta(cfg: AppConfig, lastLatencyMs: Long) {
@@ -272,7 +377,11 @@ class HomeFragment : Fragment() {
                     pulseAlpha = 0.24f
                     binding.tvStatusHeader.setText(R.string.status_protected)
                     binding.tvStatusHeader.setTextColor(accent.primaryHex)
-                    binding.tvStatusSubtitle.setText(R.string.subtitle_vpn_active)
+                    binding.tvStatusSubtitle.text = if (app.domainEngine.isScheduleActiveNow()) {
+                        "DNS-only tunnel · Focus Schedule active"
+                    } else {
+                        getString(R.string.subtitle_vpn_active)
+                    }
                     binding.rowPauseControls.visibility = View.VISIBLE
                     binding.btnResumeNow.visibility = View.GONE
                     startPulseAnimation()
@@ -322,8 +431,11 @@ class HomeFragment : Fragment() {
         binding.btnInsightsApps.setTextColor(if (showInsightApps) accent.primaryHex else muted)
 
         val items = if (showInsightApps) st.topTrackerApps else st.topBlockedDomains
-        binding.containerTopInsights.removeAllViews()
+        val sig = "$showInsightApps|${accent.name}|" + items.joinToString(",") { "${it.key}:${it.count}" }
+        if (sig == lastInsightsSignature) return
+        lastInsightsSignature = sig
 
+        binding.containerTopInsights.removeAllViews()
         if (items.isEmpty()) {
             binding.tvEmptyInsights.visibility = View.VISIBLE
             binding.tvEmptyInsights.text = if (showInsightApps) {
@@ -392,6 +504,10 @@ class HomeFragment : Fragment() {
             .take(5)
             .toList()
 
+        val sig = "${accent.name}|" + recent.joinToString(",") { "${it.id}" }
+        if (sig == lastRecentSignature) return
+        lastRecentSignature = sig
+
         binding.containerRecentBlocked.removeAllViews()
         if (recent.isEmpty()) {
             binding.tvEmptyRecentBlocked.visibility = View.VISIBLE
@@ -451,8 +567,19 @@ class HomeFragment : Fragment() {
         }
     }
 
+    private fun formatBytes(bytes: Long): String {
+        val kb = bytes / 1024.0
+        return when {
+            kb < 1024.0 -> String.format(Locale.US, "%.0f KB", kb)
+            kb < 1024.0 * 1024.0 -> String.format(Locale.US, "%.1f MB", kb / 1024.0)
+            else -> String.format(Locale.US, "%.2f GB", kb / (1024.0 * 1024.0))
+        }
+    }
+
     override fun onDestroyView() {
         stopPulseAnimation()
+        lastRecentSignature = ""
+        lastInsightsSignature = ""
         super.onDestroyView()
         _binding = null
     }

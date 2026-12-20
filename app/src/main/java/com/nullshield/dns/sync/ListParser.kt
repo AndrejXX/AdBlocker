@@ -21,11 +21,8 @@ data class SourceOverlapStats(
 )
 
 /**
- * Universal streaming blocklist parser supporting:
- * - hosts format (0.0.0.0 domain, 127.0.0.1 domain, :: domain)
- * - Adblock DNS syntax (||domain.com^, @@||domain.com^, DNS modifiers)
- * - Wildcard (*.domain.com) and plain domain lists
- * Includes strict HTML / captive portal detection.
+ * Universal streaming blocklist parser supporting hosts, Adblock DNS (||, @@||),
+ * wildcards, and plain domain lists with HTML/captive portal rejection.
  */
 object ListParser {
 
@@ -129,40 +126,6 @@ object ListParser {
         return SourceOverlapStats(total, unique, dups)
     }
 
-    fun parseIntoBuffers(
-        file: File,
-        exactOut: PrimitiveLongList,
-        wildcardOut: PrimitiveLongList,
-        exceptionOut: PrimitiveLongList
-    ): Int {
-        if (!file.exists()) return 0
-        var count = 0
-        BufferedReader(InputStreamReader(FileInputStream(file), Charsets.UTF_8), 65536).use { reader ->
-            var line = reader.readLine()
-            while (line != null) {
-                val parsed = parseLine(line)
-                if (parsed != null) {
-                    val hash = CompactHashSet64.hashDomain(parsed.domain)
-                    when (parsed.kind) {
-                        RuleKind.EXACT_BLOCK -> {
-                            exactOut.add(hash)
-                            count++
-                        }
-                        RuleKind.WILDCARD_BLOCK -> {
-                            wildcardOut.add(hash)
-                            count++
-                        }
-                        RuleKind.WILDCARD_EXCEPTION -> {
-                            exceptionOut.add(hash)
-                        }
-                    }
-                }
-                line = reader.readLine()
-            }
-        }
-        return count
-    }
-
     private enum class RuleKind {
         EXACT_BLOCK,
         WILDCARD_BLOCK,
@@ -181,35 +144,29 @@ object ListParser {
         val first = line[0]
         if (first == '#' || first == '!' || first == '[' || first == '/') return null
 
-        // Strip inline # comments
         val hashIdx = line.indexOf('#')
         if (hashIdx > 0) {
             line = line.substring(0, hashIdx).trim()
             if (line.isEmpty()) return null
         }
 
-        // Skip cosmetic / URL-path adblock rules
         if (line.contains("##") || line.contains("#@#") || line.contains("#?#")) return null
 
-        // 1. Adblock DNS exception: @@||example.com^
         if (line.startsWith("@@||")) {
             val dom = extractAdblockDomain(line.substring(4)) ?: return null
             return ParsedRule(dom, RuleKind.WILDCARD_EXCEPTION)
         }
 
-        // 2. Adblock DNS block: ||example.com^
         if (line.startsWith("||")) {
             val dom = extractAdblockDomain(line.substring(2)) ?: return null
             return ParsedRule(dom, RuleKind.WILDCARD_BLOCK)
         }
 
-        // 3. Wildcard domain: *.example.com
         if (line.startsWith("*.")) {
             val dom = cleanValidDomain(line.substring(2)) ?: return null
             return ParsedRule(dom, RuleKind.WILDCARD_BLOCK)
         }
 
-        // 4. Hosts format: 0.0.0.0 domain.com  /  127.0.0.1 domain.com  /  :: domain.com
         if (line.startsWith("0.0.0.0") || line.startsWith("127.0.0.1") || line.startsWith("::") || line.startsWith("0 ")) {
             val sepIdx = indexOfWhitespace(line)
             if (sepIdx > 0) {
@@ -223,7 +180,6 @@ object ListParser {
             return null
         }
 
-        // 5. Plain domain line
         if (indexOfWhitespace(line) < 0 && !line.contains('/')) {
             val dom = cleanValidDomain(line) ?: return null
             if (dom in IGNORED_HOSTS) return null
@@ -234,11 +190,9 @@ object ListParser {
     }
 
     private fun extractAdblockDomain(body: String): String? {
-        // Ignore path rules like ||example.com/ads.js
         val caretIdx = body.indexOf('^')
         val candidate = if (caretIdx >= 0) {
             val afterCaret = body.substring(caretIdx + 1)
-            // If modifiers exist after ^$, reject rules targeting non-DNS types like $badfilter or $client
             if (afterCaret.isNotEmpty() && !afterCaret.startsWith("$")) return null
             if (afterCaret.contains("badfilter")) return null
             body.substring(0, caretIdx)

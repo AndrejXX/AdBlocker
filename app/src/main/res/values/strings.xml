@@ -24,11 +24,7 @@
 
     <!-- Home Cards -->
     <string name="card_block_rate">Block Rate</string>
-    <string name="metric_blocked_today">Blocked Today</string>
-    <string name="metric_total_queries">Total Queries</string>
-    <string name="metric_cache_hit">Cache Hit</string>
-    <string name="metric_active_rules">Active Rules</string>
-    <string name="card_activity_24h">24h DNS Activity</string>
+    <string name="card_activity_24h">DNS Activity</string>
     <string name="card_insights">Top Insights</string>
     <string name="card_active_dns">Active DNS</string>
     <string name="card_recent_blocked">Recent Blocked</string>
@@ -44,21 +40,21 @@
     <string name="captive_portal_desc">Sign in to the Wi-Fi portal. DNS filtering is temporarily bypassed.</string>
 
     <string name="trusted_wifi_banner_title">Trusted Wi-Fi Active</string>
+    <string name="retry_storm_title">Retry Storm Detected</string>
 
     <!-- Logs -->
     <string name="filter_all">All</string>
     <string name="filter_blocked">Blocked</string>
     <string name="filter_allowed">Allowed</string>
     <string name="search_domains_hint">Search domains or apps…</string>
-    <string name="empty_activity">No DNS queries captured yet.
-Enable DNS-only VPN to monitor live queries.</string>
+    <string name="empty_activity">No DNS queries captured yet.\nEnable DNS-only VPN to monitor live queries.</string>
 
     <!-- Rules -->
     <string name="tab_whitelist">Whitelist</string>
     <string name="tab_blacklist">Blacklist</string>
     <string name="tab_rewrites">Rewrites</string>
     <string name="tab_apps">App Control</string>
-    <string name="add_domain_hint">example.com</string>
+    <string name="add_domain_hint">domain.com, *ads*, or /^ad[0-9]+\\./</string>
     <string name="rewrite_domain_hint">nas.local</string>
     <string name="rewrite_ip_hint">192.168.1.50</string>
     <string name="include_subdomains">Include subdomains</string>
@@ -71,6 +67,7 @@ Enable DNS-only VPN to monitor live queries.</string>
 
     <!-- Filters -->
     <string name="section_profile">FILTER PROFILE</string>
+    <string name="section_safe_focus">SAFE BROWSING &amp; FOCUS SCHEDULE</string>
     <string name="section_quick_block">QUICK BLOCK SERVICES</string>
     <string name="section_sync">BLOCKLIST SYNC</string>
     <string name="section_sources">FILTER SOURCES</string>
@@ -78,10 +75,14 @@ Enable DNS-only VPN to monitor live queries.</string>
     <string name="profile_balanced">Balanced</string>
     <string name="profile_strict">Strict</string>
     <string name="profile_custom">Custom</string>
+    <string name="safesearch_label">SafeSearch (Google, Bing, DDG)</string>
+    <string name="youtube_restricted_label">YouTube Restricted Mode</string>
+    <string name="focus_schedule_label">Focus Schedule</string>
     <string name="sync_now">Sync Now</string>
     <string name="sync_wifi_only">Auto-sync on Wi-Fi / unmetered only</string>
     <string name="add_custom_url">Add URL</string>
     <string name="overlap_report">Overlap</string>
+    <string name="health_check">Health</string>
 
     <!-- Settings -->
     <string name="section_appearance">APPEARANCE</string>
@@ -93,9 +94,12 @@ Enable DNS-only VPN to monitor live queries.</string>
     <string name="battery_optimization_label">Battery Optimization</string>
     <string name="status_notification_label">Status Notification</string>
     <string name="bypassed_apps_label">Per-App Control (Bypass / Kill-Switch)</string>
+    <string name="app_lock_label">Biometric / PIN App Lock</string>
     <string name="upstream_dns_label">Primary Upstream DNS</string>
     <string name="fallback_dns_label">Fallback DNS Resolver</string>
     <string name="block_response_label">Blocked Response Mode</string>
+    <string name="swr_cache_label">Stale-While-Revalidate Cache</string>
+    <string name="block_https_svcb_label">Block HTTPS / SVCB (Type 65/64)</string>
     <string name="cname_cloaking_label">CNAME Cloaking Protection</string>
     <string name="anti_doh_bypass_label">Anti-DoH Bypass Protection</string>
     <string name="ipv6_filtering_label">IPv6 DNS Filtering</string>

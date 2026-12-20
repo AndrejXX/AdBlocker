@@ -8,7 +8,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
-import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.TextStyle
+import java.util.ArrayDeque
+import java.util.Locale
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 class ActivityLogBuffer(
@@ -27,7 +32,20 @@ class ActivityLogBuffer(
     private var size = 0
     private val idGen = AtomicLong(1L)
 
+    // Dedicated low-priority background writer so DNS worker threads NEVER touch flash storage
+    private val diskWriter = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "NullShield-Stats-IO").apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY
+        }
+    }
+
+    // Cached calendar boundaries to avoid LocalDate.now()/LocalTime.now() allocations on every DNS query
     private var currentDay = LocalDate.now().toString()
+    private var nextDayStartMs = 0L
+    private var cachedHour = 0
+    private var nextHourStartMs = 0L
+
     private var blockedToday = 0L
     private var totalQueriesToday = 0L
     private var cacheHitsToday = 0L
@@ -40,6 +58,10 @@ class ActivityLogBuffer(
     private val domainBlockCounts = HashMap<String, Long>()
     private val appBlockCounts = HashMap<String, Long>()
     private val appLabels = HashMap<String, String>()
+
+    private val appRecentBlockedTimestamps = HashMap<String, ArrayDeque<Long>>()
+    private val dismissedStormApps = HashMap<String, Long>()
+    private var activeStormAlert: RetryStormAlert? = null
 
     private val _entries = MutableStateFlow<List<DnsLogEntry>>(emptyList())
     val entries: StateFlow<List<DnsLogEntry>> = _entries.asStateFlow()
@@ -54,6 +76,7 @@ class ActivityLogBuffer(
     private var lastPersistMs = 0L
 
     init {
+        refreshTimeCacheLocked()
         loadStatsFromDisk()
     }
 
@@ -82,19 +105,24 @@ class ActivityLogBuffer(
 
         var snapshotList: List<DnsLogEntry>? = null
         var statsSnap: StatsSnapshot? = null
-        var shouldPersist = false
+        var jsonToPersist: String? = null
 
         synchronized(lock) {
-            val today = LocalDate.now().toString()
-            if (today != currentDay) {
-                rolloverDayLocked(today)
+            if (nowMs >= nextDayStartMs) {
+                val today = LocalDate.now().toString()
+                if (today != currentDay) {
+                    rolloverDayLocked(today)
+                }
+                refreshTimeCacheLocked()
+            } else if (nowMs >= nextHourStartMs) {
+                refreshTimeCacheLocked()
             }
 
             ring[head] = entry
             head = (head + 1) % capacity
             if (size < capacity) size++
 
-            val hour = LocalTime.now().hour.coerceIn(0, 23)
+            val hour = cachedHour
             totalQueriesToday++
             val dayEntry = dailyHistory.getOrPut(currentDay) { DailyTotals() }
             dayEntry.total = totalQueriesToday
@@ -113,6 +141,7 @@ class ActivityLogBuffer(
                 if (appPackage.isNotBlank()) {
                     appBlockCounts[appPackage] = (appBlockCounts[appPackage] ?: 0L) + 1L
                     if (appLabel.isNotBlank()) appLabels[appPackage] = appLabel
+                    trackRetryStormLocked(appPackage, appLabel.ifBlank { appPackage }, nowMs)
                 }
             } else {
                 hourlyAllowed[hour]++
@@ -121,29 +150,48 @@ class ActivityLogBuffer(
                 if (latencyMs > 0) lastLatencyMs = latencyMs
             }
 
-            if (nowMs - lastEmitMs >= 150L || size <= 20) {
+            if (nowMs - lastEmitMs >= 180L || size <= 20) {
                 lastEmitMs = nowMs
+                pruneStormAlertLocked(nowMs)
                 snapshotList = buildOrderedListLocked()
                 statsSnap = buildStatsLocked()
             }
 
             if (nowMs - lastPersistMs >= 30_000L) {
                 lastPersistMs = nowMs
-                shouldPersist = true
+                jsonToPersist = serializeStatsLocked().toString()
             }
         }
 
         if (snapshotList != null) _entries.value = snapshotList!!
         if (statsSnap != null) _stats.value = statsSnap!!
-        if (shouldPersist) persistStatsNow()
+        if (jsonToPersist != null) {
+            val payload = jsonToPersist!!
+            diskWriter.execute { writeStatsPayload(payload) }
+        }
+    }
+
+    fun dismissRetryStormAlert(appPackage: String) {
+        synchronized(lock) {
+            dismissedStormApps[appPackage] = System.currentTimeMillis() + 30 * 60_000L
+            if (activeStormAlert?.appPackage == appPackage) {
+                activeStormAlert = null
+            }
+        }
+        forceRefreshFlows()
     }
 
     fun forceRefreshFlows() {
         val list: List<DnsLogEntry>
         val st: StatsSnapshot
         synchronized(lock) {
-            val today = LocalDate.now().toString()
-            if (today != currentDay) rolloverDayLocked(today)
+            val nowMs = System.currentTimeMillis()
+            if (nowMs >= nextDayStartMs) {
+                val today = LocalDate.now().toString()
+                if (today != currentDay) rolloverDayLocked(today)
+                refreshTimeCacheLocked()
+            }
+            pruneStormAlertLocked(nowMs)
             list = buildOrderedListLocked()
             st = buildStatsLocked()
         }
@@ -161,7 +209,8 @@ class ActivityLogBuffer(
     }
 
     fun resetStats() {
-        synchronized(lock) {
+        val payload = synchronized(lock) {
+            refreshTimeCacheLocked()
             currentDay = LocalDate.now().toString()
             blockedToday = 0L
             totalQueriesToday = 0L
@@ -175,15 +224,22 @@ class ActivityLogBuffer(
             domainBlockCounts.clear()
             appBlockCounts.clear()
             appLabels.clear()
+            appRecentBlockedTimestamps.clear()
+            activeStormAlert = null
+            serializeStatsLocked().toString()
         }
-        persistStatsNow()
+        diskWriter.execute { writeStatsPayload(payload) }
         forceRefreshFlows()
     }
 
     fun getBlockedToday(): Long = synchronized(lock) { blockedToday }
 
-    fun persistStatsNow() {
-        val jsonStr = synchronized(lock) { serializeStatsLocked().toString() }
+    fun persistStatsAsync() {
+        val payload = synchronized(lock) { serializeStatsLocked().toString() }
+        diskWriter.execute { writeStatsPayload(payload) }
+    }
+
+    private fun writeStatsPayload(jsonStr: String) {
         try {
             val tmp = File(context.filesDir, "nullshield_stats.json.tmp")
             tmp.writeText(jsonStr, Charsets.UTF_8)
@@ -192,6 +248,51 @@ class ActivityLogBuffer(
                 tmp.delete()
             }
         } catch (_: Exception) {
+        }
+    }
+
+    private fun refreshTimeCacheLocked() {
+        val zone = ZoneId.systemDefault()
+        val nowZdt = ZonedDateTime.now(zone)
+        cachedHour = nowZdt.hour.coerceIn(0, 23)
+        nextHourStartMs = nowZdt.withMinute(0).withSecond(0).withNano(0).plusHours(1).toInstant().toEpochMilli()
+        nextDayStartMs = nowZdt.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    }
+
+    private fun trackRetryStormLocked(pkg: String, label: String, nowMs: Long) {
+        if (pkg == "android") return
+        val dismissUntil = dismissedStormApps[pkg] ?: 0L
+        if (dismissUntil > nowMs) return
+
+        val dq = appRecentBlockedTimestamps.getOrPut(pkg) { ArrayDeque(64) }
+        dq.addLast(nowMs)
+        val windowStart = nowMs - 60_000L
+        while (dq.isNotEmpty() && dq.peekFirst()!! < windowStart) {
+            dq.removeFirst()
+        }
+        if (dq.size >= RETRY_STORM_THRESHOLD) {
+            val current = activeStormAlert
+            if (current == null || dq.size >= current.countPerMinute) {
+                activeStormAlert = RetryStormAlert(pkg, label, dq.size)
+            }
+        }
+    }
+
+    private fun pruneStormAlertLocked(nowMs: Long) {
+        val cur = activeStormAlert ?: return
+        val dq = appRecentBlockedTimestamps[cur.appPackage]
+        if (dq == null) {
+            activeStormAlert = null
+            return
+        }
+        val windowStart = nowMs - 60_000L
+        while (dq.isNotEmpty() && dq.peekFirst()!! < windowStart) {
+            dq.removeFirst()
+        }
+        if (dq.size < RETRY_STORM_THRESHOLD / 2) {
+            activeStormAlert = null
+        } else {
+            activeStormAlert = cur.copy(countPerMinute = dq.size)
         }
     }
 
@@ -244,6 +345,19 @@ class ActivityLogBuffer(
             weekTotal += v.total
         }
 
+        val todayDate = LocalDate.now()
+        val trend7d = ArrayList<DailyTrendPoint>(7)
+        for (offset in 6 downTo 0) {
+            val d = todayDate.minusDays(offset.toLong())
+            val key = d.toString()
+            val totals = dailyHistory[key]
+            val blk = totals?.blocked ?: 0L
+            val tot = totals?.total ?: 0L
+            val alw = (tot - blk).coerceAtLeast(0L)
+            val label = d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)
+            trend7d.add(DailyTrendPoint(label, blk, alw))
+        }
+
         val topDomains = domainBlockCounts.entries
             .sortedByDescending { it.value }
             .take(5)
@@ -264,8 +378,10 @@ class ActivityLogBuffer(
             lastLatencyMs = lastLatencyMs,
             hourlyBlocked = hourlyBlocked.toList(),
             hourlyAllowed = hourlyAllowed.toList(),
+            dailyTrend7d = trend7d,
             topBlockedDomains = topDomains,
-            topTrackerApps = topApps
+            topTrackerApps = topApps,
+            retryStormAlert = activeStormAlert
         )
     }
 
@@ -381,5 +497,9 @@ class ActivityLogBuffer(
             }
         } catch (_: Exception) {
         }
+    }
+
+    companion object {
+        private const val RETRY_STORM_THRESHOLD = 50
     }
 }

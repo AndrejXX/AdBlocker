@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/ba_bg"
@@ -10,7 +11,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Floating Capsule Bottom Navigation Bar (BlockAds Style) -->
+    <!-- Floating Capsule Bottom Navigation Bar -->
     <FrameLayout
         android:id="@+id/floatingCapsuleBar"
         android:layout_width="match_parent"
@@ -22,7 +23,6 @@
         android:elevation="12dp"
         android:padding="5dp">
 
-        <!-- Animated Active Pill Indicator -->
         <View
             android:id="@+id/capsuleIndicator"
             android:layout_width="64dp"
@@ -36,7 +36,6 @@
             android:baselineAligned="false"
             android:orientation="horizontal">
 
-            <!-- Tab 0: Home -->
             <LinearLayout
                 android:id="@+id/tabHome"
                 android:layout_width="0dp"
@@ -65,7 +64,6 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Tab 1: Filters -->
             <LinearLayout
                 android:id="@+id/tabFilters"
                 android:layout_width="0dp"
@@ -93,7 +91,6 @@
                     android:textSize="10sp" />
             </LinearLayout>
 
-            <!-- Tab 2: Rules -->
             <LinearLayout
                 android:id="@+id/tabRules"
                 android:layout_width="0dp"
@@ -121,7 +118,6 @@
                     android:textSize="10sp" />
             </LinearLayout>
 
-            <!-- Tab 3: Logs -->
             <LinearLayout
                 android:id="@+id/tabLogs"
                 android:layout_width="0dp"
@@ -149,7 +145,6 @@
                     android:textSize="10sp" />
             </LinearLayout>
 
-            <!-- Tab 4: Settings -->
             <LinearLayout
                 android:id="@+id/tabSettings"
                 android:layout_width="0dp"
@@ -178,4 +173,61 @@
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>
+
+    <!-- Biometric / PIN Lock Screen Overlay -->
+    <LinearLayout
+        android:id="@+id/lockOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/ba_bg"
+        android:clickable="true"
+        android:elevation="24dp"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="32dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:contentDescription="NullShield Locked"
+            android:src="@drawable/ic_shield_filled"
+            app:tint="@color/ba_green" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="NullShield Locked"
+            android:textColor="@color/ba_text_primary"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center"
+            android:text="Authenticate with biometrics or device PIN to access settings and controls."
+            android:textColor="@color/ba_text_secondary"
+            android:textSize="13sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnUnlockNow"
+            android:layout_width="wrap_content"
+            android:layout_height="44dp"
+            android:layout_marginTop="22dp"
+            android:paddingHorizontal="24dp"
+            android:text="Unlock"
+            android:textColor="@color/ba_bg"
+            android:textStyle="bold"
+            app:backgroundTint="@color/ba_green"
+            app:cornerRadius="12dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false" />
+    </LinearLayout>
 </FrameLayout>
