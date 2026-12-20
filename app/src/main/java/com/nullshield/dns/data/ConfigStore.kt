@@ -627,7 +627,7 @@ class ConfigStore(private val context: Context) {
         fun normalizeIpLiteral(raw: String): String? {
             val s = raw.trim()
             if (s.isEmpty()) return null
-            val looksIpv4 = s.matches(Regex("^\d{1,3}(\.\d{1,3}){3}$"))
+            val looksIpv4 = s.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}$"))
             val looksIpv6 = s.contains(':') && s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }
             if (!looksIpv4 && !looksIpv6) return null
             return try {
