@@ -5,10 +5,14 @@ import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
+import android.os.PowerManager
+import android.provider.Settings
+import android.service.quicksettings.TileService
 import com.nullshield.dns.BuildConfig
 import com.nullshield.dns.data.ConfigStore
 import com.nullshield.dns.data.RoutingMode
 import com.nullshield.dns.data.VpnStatus
+import com.nullshield.dns.vpn.NullShieldTileService
 import com.nullshield.dns.vpn.RuntimeState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +24,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.lang.reflect.Method
+import java.util.concurrent.TimeUnit
 
 data class ShizukuStatus(
     val installed: Boolean = false,
@@ -28,7 +36,8 @@ data class ShizukuStatus(
     val uid: Int = -1,
     val batteryWhitelisted: Boolean = false,
     val privateDnsMode: String = "",
-    val privateDnsSpecifier: String = ""
+    val privateDnsSpecifier: String = "",
+    val lastError: String = ""
 ) {
     val isReady: Boolean
         get() = binderAlive && permissionGranted
@@ -67,8 +76,20 @@ class ShizukuManager(
     @Volatile
     private var pendingBind: CompletableDeferred<IShellService?>? = null
 
+    private val newProcessMethod: Method? by lazy {
+        runCatching {
+            Shizuku::class.java.getDeclaredMethod(
+                "newProcess",
+                Array<String>::class.java,
+                Array<String>::class.java,
+                String::class.java
+            ).apply { isAccessible = true }
+        }.getOrNull()
+    }
+
     private val userServiceArgs: Shizuku.UserServiceArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(context.packageName, ShellUserService::class.java.name))
+            .tag("nullshield_shell")
             .daemon(false)
             .processNameSuffix("shizuku_shell")
             .debuggable(BuildConfig.DEBUG)
@@ -101,12 +122,9 @@ class ShizukuManager(
         refreshStatusSync()
     }
 
-    private val permissionResultListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+    private val permissionResultListener = Shizuku.OnRequestPermissionResultListener { requestCode, _ ->
         if (requestCode == SHIZUKU_REQ_CODE) {
             refreshStatusSync()
-            if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                // Status will be refreshed async by observers
-            }
         }
     }
 
@@ -136,12 +154,18 @@ class ShizukuManager(
             false
         }
         val uid = if (alive) runCatching { Shizuku.getUid() }.getOrDefault(-1) else -1
+        val nativeBatteryOk = isIgnoringBatteryOptimizationsNative()
+        val nativeMode = readGlobalSettingNative("private_dns_mode")
+        val nativeSpec = readGlobalSettingNative("private_dns_specifier")
 
         val next = _status.value.copy(
             installed = installed,
             binderAlive = alive,
             permissionGranted = granted,
-            uid = uid
+            uid = uid,
+            batteryWhitelisted = nativeBatteryOk || _status.value.batteryWhitelisted,
+            privateDnsMode = nativeMode.ifBlank { _status.value.privateDnsMode },
+            privateDnsSpecifier = nativeSpec.ifBlank { _status.value.privateDnsSpecifier }
         )
         _status.value = next
         return next
@@ -166,20 +190,38 @@ class ShizukuManager(
 
     suspend fun refreshExtendedSystemState() = withContext(Dispatchers.IO) {
         val st = refreshStatusSync()
-        if (!st.isReady) return@withContext
+        val nativeBattery = isIgnoringBatteryOptimizationsNative()
+        val nativeMode = readGlobalSettingNative("private_dns_mode")
+        val nativeSpec = readGlobalSettingNative("private_dns_specifier")
+
+        if (!st.isReady) {
+            _status.value = _status.value.copy(
+                batteryWhitelisted = nativeBattery,
+                privateDnsMode = nativeMode,
+                privateDnsSpecifier = nativeSpec,
+                lastError = ""
+            )
+            return@withContext
+        }
 
         val modeRes = runShell("settings get global private_dns_mode")
         val specRes = runShell("settings get global private_dns_specifier")
         val idleRes = runShell("dumpsys deviceidle whitelist")
 
-        val mode = cleanSettingVal(modeRes.output)
-        val spec = cleanSettingVal(specRes.output)
-        val whitelisted = idleRes.isSuccess && idleRes.output.contains(context.packageName)
+        val mode = if (modeRes.isSuccess) cleanSettingVal(modeRes.output) else nativeMode
+        val spec = if (specRes.isSuccess) cleanSettingVal(specRes.output) else nativeSpec
+        val whitelisted = nativeBattery || (idleRes.isSuccess && idleRes.output.contains(context.packageName))
+        val err = when {
+            !modeRes.isSuccess -> modeRes.output.take(120)
+            !specRes.isSuccess -> specRes.output.take(120)
+            else -> ""
+        }
 
         _status.value = _status.value.copy(
             batteryWhitelisted = whitelisted,
             privateDnsMode = mode,
-            privateDnsSpecifier = spec
+            privateDnsSpecifier = spec,
+            lastError = err
         )
 
         // Reflect active Shizuku VPN-Free mode if system Private DNS matches our configured DoT host
@@ -189,6 +231,10 @@ class ShizukuManager(
         ) {
             if (mode == "hostname" && spec.equals(cfg.shizukuDotHost, ignoreCase = true)) {
                 RuntimeState.setVpnStatus(VpnStatus.ACTIVE, 0L, RoutingMode.SHIZUKU_PRIVATE_DNS)
+            } else if (RuntimeState.current.activeRoutingMode == RoutingMode.SHIZUKU_PRIVATE_DNS &&
+                RuntimeState.current.vpnStatus == VpnStatus.ACTIVE
+            ) {
+                RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L, RoutingMode.SHIZUKU_PRIVATE_DNS)
             }
         }
     }
@@ -199,8 +245,10 @@ class ShizukuManager(
      */
     suspend fun disablePrivateDnsForVpn(): Boolean = withContext(Dispatchers.IO) {
         if (!refreshStatusSync().isReady) return@withContext false
-        val currentMode = cleanSettingVal(runShell("settings get global private_dns_mode").output)
-        val currentSpec = cleanSettingVal(runShell("settings get global private_dns_specifier").output)
+        val modeRes = runShell("settings get global private_dns_mode")
+        val specRes = runShell("settings get global private_dns_specifier")
+        val currentMode = if (modeRes.isSuccess) cleanSettingVal(modeRes.output) else readGlobalSettingNative("private_dns_mode")
+        val currentSpec = if (specRes.isSuccess) cleanSettingVal(specRes.output) else readGlobalSettingNative("private_dns_specifier")
 
         if (currentMode != "off") {
             val cfg = configStore.current
@@ -213,6 +261,9 @@ class ShizukuManager(
                 }
             }
             val putRes = runShell("settings put global private_dns_mode off")
+            if (!putRes.isSuccess) {
+                _status.value = _status.value.copy(lastError = putRes.output.take(120))
+            }
             RuntimeState.refreshSystemNetworkFlags(context)
             refreshExtendedSystemState()
             return@withContext putRes.isSuccess
@@ -251,10 +302,15 @@ class ShizukuManager(
      */
     suspend fun enableVpnFreePrivateDns(dotHostname: String): Boolean = withContext(Dispatchers.IO) {
         val host = sanitizeHostname(dotHostname)
-        if (host.isBlank() || !refreshStatusSync().isReady) return@withContext false
+        if (host.isBlank() || !refreshStatusSync().isReady) {
+            _status.value = _status.value.copy(lastError = "Invalid hostname or Shizuku not ready")
+            return@withContext false
+        }
 
-        val currentMode = cleanSettingVal(runShell("settings get global private_dns_mode").output)
-        val currentSpec = cleanSettingVal(runShell("settings get global private_dns_specifier").output)
+        val modeRes = runShell("settings get global private_dns_mode")
+        val specRes = runShell("settings get global private_dns_specifier")
+        val currentMode = if (modeRes.isSuccess) cleanSettingVal(modeRes.output) else readGlobalSettingNative("private_dns_mode")
+        val currentSpec = if (specRes.isSuccess) cleanSettingVal(specRes.output) else readGlobalSettingNative("private_dns_specifier")
 
         if (configStore.current.savedPrivateDnsMode.isBlank() &&
             !(currentMode == "hostname" && currentSpec.equals(host, ignoreCase = true))
@@ -271,10 +327,15 @@ class ShizukuManager(
         val r2 = runShell("settings put global private_dns_mode hostname")
         val ok = r1.isSuccess && r2.isSuccess
         if (ok) {
+            _status.value = _status.value.copy(lastError = "")
             RuntimeState.setVpnStatus(VpnStatus.ACTIVE, 0L, RoutingMode.SHIZUKU_PRIVATE_DNS)
+        } else {
+            val err = (r1.output.takeIf { !r1.isSuccess } ?: r2.output).ifBlank { "Failed to update Private DNS" }
+            _status.value = _status.value.copy(lastError = err.take(120))
         }
         RuntimeState.refreshSystemNetworkFlags(context)
         refreshExtendedSystemState()
+        requestTileRefresh()
         ok
     }
 
@@ -284,6 +345,7 @@ class ShizukuManager(
     suspend fun disableVpnFreePrivateDns(): Boolean = withContext(Dispatchers.IO) {
         if (!refreshStatusSync().isReady) {
             RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L, RoutingMode.LOCAL_VPN)
+            requestTileRefresh()
             return@withContext false
         }
         val restored = restoreSavedPrivateDns()
@@ -293,6 +355,7 @@ class ShizukuManager(
         RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L, RoutingMode.LOCAL_VPN)
         RuntimeState.refreshSystemNetworkFlags(context)
         refreshExtendedSystemState()
+        requestTileRefresh()
         true
     }
 
@@ -302,9 +365,15 @@ class ShizukuManager(
     suspend fun whitelistBatteryOptimization(): Boolean = withContext(Dispatchers.IO) {
         if (!refreshStatusSync().isReady) return@withContext false
         val pkg = context.packageName
-        val res = runShell("dumpsys deviceidle whitelist +$pkg")
+        val r1 = runShell("dumpsys deviceidle whitelist +$pkg")
+        runShell("cmd appops set $pkg RUN_IN_BACKGROUND allow")
+        runShell("cmd appops set $pkg RUN_ANY_IN_BACKGROUND allow")
         refreshExtendedSystemState()
-        res.isSuccess
+        val ok = r1.isSuccess || isIgnoringBatteryOptimizationsNative() || _status.value.batteryWhitelisted
+        if (!ok) {
+            _status.value = _status.value.copy(lastError = r1.output.take(120))
+        }
+        ok
     }
 
     suspend fun runShell(command: String): ShellResult = execMutex.withLock {
@@ -312,6 +381,14 @@ class ShizukuManager(
         if (!st.isReady) {
             return@withLock ShellResult(-1, "Shizuku not ready")
         }
+
+        // Primary fast path: direct Shizuku.newProcess (works reliably on HyperOS & Android 15+)
+        val direct = execViaNewProcess(command)
+        if (direct != null) {
+            return@withLock direct
+        }
+
+        // Fallback path: Shizuku UserService
         val svc = ensureServiceBoundLocked() ?: return@withLock ShellResult(-1, "Failed to bind Shizuku UserService")
         return@withLock try {
             val raw = svc.exec(command) ?: "EXIT:1\nnull response"
@@ -323,6 +400,40 @@ class ShizukuManager(
         } catch (e: Exception) {
             shellService = null
             ShellResult(-1, e.message ?: "Binder error")
+        }
+    }
+
+    private fun execViaNewProcess(command: String): ShellResult? {
+        val method = newProcessMethod ?: return null
+        var proc: Process? = null
+        return try {
+            val wrapped = "$command 2>&1"
+            proc = method.invoke(null, arrayOf("sh", "-c", wrapped), null, null) as? Process ?: return null
+
+            val sb = StringBuilder()
+            BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8)).use { reader ->
+                var line = reader.readLine()
+                while (line != null) {
+                    if (sb.length < 16384) {
+                        sb.append(line).append('\n')
+                    }
+                    line = reader.readLine()
+                }
+            }
+
+            val finished = proc.waitFor(5, TimeUnit.SECONDS)
+            if (!finished) {
+                proc.destroy()
+                return ShellResult(124, "Command timed out")
+            }
+            ShellResult(proc.exitValue(), sb.toString().trim())
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try {
+                proc?.destroy()
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -339,9 +450,33 @@ class ShizukuManager(
             pendingBind = null
             return null
         }
-        val bound = withTimeoutOrNull(4000L) { deferred.await() }
+        val bound = withTimeoutOrNull(6000L) { deferred.await() }
         pendingBind = null
         return bound
+    }
+
+    private fun isIgnoringBatteryOptimizationsNative(): Boolean {
+        return try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+            pm.isIgnoringBatteryOptimizations(context.packageName)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun readGlobalSettingNative(key: String): String {
+        return try {
+            cleanSettingVal(Settings.Global.getString(context.contentResolver, key).orEmpty())
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun requestTileRefresh() {
+        try {
+            TileService.requestListeningState(context, ComponentName(context, NullShieldTileService::class.java))
+        } catch (_: Exception) {
+        }
     }
 
     private fun isShizukuAppInstalled(): Boolean {

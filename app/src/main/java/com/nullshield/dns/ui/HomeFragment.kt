@@ -141,6 +141,7 @@ class HomeFragment : Fragment() {
                 if (rt.activeRoutingMode == RoutingMode.SHIZUKU_PRIVATE_DNS) {
                     viewLifecycleOwner.lifecycleScope.launch {
                         app.shizukuManager.disableVpnFreePrivateDns()
+                        Toast.makeText(requireContext(), "Shizuku Private DNS disabled", Toast.LENGTH_SHORT).show()
                     }
                 } else {
                     NullShieldVpnService.stop(requireContext())
@@ -162,10 +163,17 @@ class HomeFragment : Fragment() {
                     } else {
                         viewLifecycleOwner.lifecycleScope.launch {
                             val ok = app.shizukuManager.enableVpnFreePrivateDns(cfg.shizukuDotHost)
-                            if (!ok) {
+                            if (ok) {
                                 Toast.makeText(
                                     requireContext(),
-                                    "Shizuku Private DNS failed — verify Wireless Debugging",
+                                    "Private DNS set to ${cfg.shizukuDotHost}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                val err = app.shizukuManager.status.value.lastError.ifBlank { "check Shizuku permission" }
+                                Toast.makeText(
+                                    requireContext(),
+                                    "Shizuku Private DNS failed: $err",
                                     Toast.LENGTH_LONG
                                 ).show()
                             }

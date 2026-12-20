@@ -1,5 +1,6 @@
 package com.nullshield.dns.shizuku
 
+import android.content.Context
 import androidx.annotation.Keep
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -7,7 +8,10 @@ import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
 @Keep
-class ShellUserService : IShellService.Stub() {
+class ShellUserService() : IShellService.Stub() {
+
+    @Keep
+    constructor(@Suppress("UNUSED_PARAMETER") context: Context) : this()
 
     override fun destroy() {
         exitProcess(0)

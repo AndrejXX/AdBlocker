@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -207,16 +208,20 @@ class SettingsFragment : Fragment() {
         binding.rowShizukuBattery.setOnClickListener {
             val st = app.shizukuManager.refreshStatusSync()
             if (!st.isReady) {
-                Toast.makeText(requireContext(), "Connect and authorize Shizuku first", Toast.LENGTH_SHORT).show()
+                Toast.makeText(requireContext(), "Shizuku not ready — opening system battery settings", Toast.LENGTH_SHORT).show()
+                openSystemBatterySettings()
                 return@setOnClickListener
             }
+            binding.tvBatteryWhitelistBadge.text = "…"
             viewLifecycleOwner.lifecycleScope.launch {
                 val ok = app.shizukuManager.whitelistBatteryOptimization()
-                Toast.makeText(
-                    requireContext(),
-                    if (ok) "NullShield added to battery whitelist" else "Battery whitelist command failed",
-                    Toast.LENGTH_SHORT
-                ).show()
+                if (ok) {
+                    Toast.makeText(requireContext(), "NullShield added to battery whitelist", Toast.LENGTH_SHORT).show()
+                } else {
+                    val err = app.shizukuManager.status.value.lastError.ifBlank { "command failed" }
+                    Toast.makeText(requireContext(), "Shizuku battery whitelist failed ($err) — opening settings", Toast.LENGTH_LONG).show()
+                    openSystemBatterySettings()
+                }
             }
         }
     }
@@ -288,10 +293,11 @@ class SettingsFragment : Fragment() {
 
         when {
             st.isReady -> {
-                val dnsInfo = if (st.privateDnsMode == "hostname" && st.privateDnsSpecifier.isNotBlank()) {
-                    "System Private DNS: ${st.privateDnsSpecifier}"
-                } else {
-                    "System Private DNS: ${st.privateDnsMode.ifBlank { "auto" }}"
+                val dnsInfo = when {
+                    st.lastError.isNotBlank() -> "Shell error: ${st.lastError}"
+                    st.privateDnsMode == "hostname" && st.privateDnsSpecifier.isNotBlank() ->
+                        "System Private DNS: ${st.privateDnsSpecifier}"
+                    else -> "System Private DNS: ${st.privateDnsMode.ifBlank { "auto" }}"
                 }
                 binding.tvShizukuStatusDesc.text = dnsInfo
                 binding.btnShizukuAction.text = "Refresh"
@@ -471,6 +477,21 @@ class SettingsFragment : Fragment() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun openSystemBatterySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        } catch (_: Exception) {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:${requireContext().packageName}")
+                    }
+                )
+            } catch (_: Exception) {
+            }
+        }
     }
 
     override fun onDestroyView() {
