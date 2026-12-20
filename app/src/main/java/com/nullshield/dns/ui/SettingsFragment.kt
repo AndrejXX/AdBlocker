@@ -327,8 +327,7 @@ class SettingsFragment : Fragment() {
 
     private fun showShizukuDotHostDialog() {
         val presets = ShizukuDotPresets.ALL
-        val labels = presets.map { "${it.name}
-${it.host}" }.toTypedArray() + "Custom DoT Hostname…"
+        val labels = presets.map { "${it.name}\n${it.host}" }.toTypedArray() + "Custom DoT Hostname…"
         val currentHost = app.configStore.current.shizukuDotHost
         val selectedIdx = presets.indexOfFirst { it.host.equals(currentHost, ignoreCase = true) }
             .let { if (it >= 0) it else presets.size }
