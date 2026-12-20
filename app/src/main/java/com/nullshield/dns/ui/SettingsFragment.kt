@@ -1,7 +1,10 @@
 package com.nullshield.dns.ui
 
+import android.Manifest
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -10,8 +13,11 @@ import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
@@ -24,13 +30,21 @@ import com.nullshield.dns.R
 import com.nullshield.dns.data.AccentColor
 import com.nullshield.dns.data.AppConfig
 import com.nullshield.dns.data.BlockMode
+import com.nullshield.dns.data.DnsAction
 import com.nullshield.dns.data.DnsProtocol
 import com.nullshield.dns.data.UpstreamPresets
 import com.nullshield.dns.databinding.DialogCustomDnsBinding
+import com.nullshield.dns.databinding.DialogTrustedWifiBinding
 import com.nullshield.dns.databinding.FragmentSettingsBinding
+import com.nullshield.dns.engine.DnsCodec
+import com.nullshield.dns.engine.DnsUpstreamResolver
 import com.nullshield.dns.sync.SyncScheduler
 import com.nullshield.dns.vpn.NullShieldVpnService
+import com.nullshield.dns.vpn.RuntimeState
+import com.nullshield.dns.widget.NullShieldWidgetProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 class SettingsFragment : Fragment() {
@@ -42,6 +56,18 @@ class SettingsFragment : Fragment() {
         get() = requireActivity().application as NullShieldApp
 
     private var suppressUiListeners = false
+    private var pendingWifiDetectAction: (() -> Unit)? = null
+
+    private val locationPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            pendingWifiDetectAction?.invoke()
+        } else {
+            Toast.makeText(requireContext(), "Location permission is needed to auto-detect Wi-Fi SSID (you can still type it manually)", Toast.LENGTH_LONG).show()
+        }
+        pendingWifiDetectAction = null
+    }
 
     private val exportJsonLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -102,6 +128,7 @@ class SettingsFragment : Fragment() {
                 app.configStore.config.collect { cfg ->
                     renderConfig(cfg)
                     renderBatteryStatus(cfg.accentColor)
+                    renderNotificationStatus(cfg.accentColor)
                 }
             }
         }
@@ -109,7 +136,9 @@ class SettingsFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        renderBatteryStatus(app.configStore.current.accentColor)
+        val accent = app.configStore.current.accentColor
+        renderBatteryStatus(accent)
+        renderNotificationStatus(accent)
     }
 
     private fun setupCrashLogButton() {
@@ -151,14 +180,28 @@ class SettingsFragment : Fragment() {
             }
             swatchView.setOnClickListener {
                 app.configStore.update { it.copy(accentColor = accent) }
+                NullShieldWidgetProvider.refreshAll(requireContext())
             }
         }
     }
 
     private fun setupEngineControls() {
         binding.rowUpstreamDns.setOnClickListener { showUpstreamSelectorDialog() }
+        binding.rowFallbackDns.setOnClickListener { showFallbackSelectorDialog() }
         binding.rowBlockMode.setOnClickListener { showBlockModeDialog() }
         binding.rowBatteryOptimization.setOnClickListener { requestNativeBatteryExemption() }
+        binding.rowStatusNotification.setOnClickListener { openAppNotificationSettings() }
+        binding.rowBypassedApps.setOnClickListener {
+            (activity as? MainActivity)?.navigateToRulesApps()
+        }
+        binding.rowTrustedWifi.setOnClickListener { showTrustedWifiDialog() }
+        binding.rowSelfTest.setOnClickListener { runSelfTest() }
+        binding.rowDomainTester.setOnClickListener { DomainTesterDialog.show(requireContext(), app) }
+
+        binding.switchCnameCloaking.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressUiListeners) return@setOnCheckedChangeListener
+            app.configStore.update { it.copy(cnameCloakingEnabled = isChecked) }
+        }
 
         binding.switchIpv6.setOnCheckedChangeListener { _, isChecked ->
             if (suppressUiListeners) return@setOnCheckedChangeListener
@@ -198,12 +241,30 @@ class SettingsFragment : Fragment() {
         binding.checkTeal.visibility = if (cfg.accentColor == AccentColor.TEAL) View.VISIBLE else View.GONE
         binding.checkGrey.visibility = if (cfg.accentColor == AccentColor.GREY) View.VISIBLE else View.GONE
 
+        binding.switchCnameCloaking.isChecked = cfg.cnameCloakingEnabled
         binding.switchIpv6.isChecked = cfg.ipv6Enabled
         binding.switchAutoBoot.isChecked = cfg.autoStartOnBoot
         binding.switchAutoCaptive.isChecked = cfg.autoPauseCaptivePortal
 
+        val bypassedCount = cfg.excludedPackages.size
+        binding.tvBypassedAppsSummary.text = if (bypassedCount == 1) {
+            "1 app bypassing filter"
+        } else {
+            "$bypassedCount apps bypassing filter"
+        }
+
+        binding.tvTrustedWifiSummary.text = if (cfg.trustedWifiEnabled) {
+            "Enabled · ${cfg.trustedWifiSsids.size} trusted Wi-Fi network(s)"
+        } else {
+            "Off · Auto-pause on selected Wi-Fi SSIDs"
+        }
+
         val upstream = UpstreamPresets.resolve(cfg)
         binding.tvCurrentUpstream.text = upstream.name
+
+        val fallback = UpstreamPresets.resolveFallback(cfg)
+        binding.tvCurrentFallbackDns.text = fallback?.name ?: "Disabled (primary only)"
+
         binding.tvCurrentBlockMode.text = if (cfg.blockMode == BlockMode.ZERO_IP) {
             "0.0.0.0 / :: (Zero IP, instant)"
         } else {
@@ -211,6 +272,144 @@ class SettingsFragment : Fragment() {
         }
 
         suppressUiListeners = false
+    }
+
+    private fun showTrustedWifiDialog() {
+        val ctx = requireContext()
+        val dlg = DialogTrustedWifiBinding.inflate(layoutInflater)
+        val cfg = app.configStore.current
+        dlg.switchTrustedWifiEnabled.isChecked = cfg.trustedWifiEnabled
+
+        fun rebuildSsidRows() {
+            dlg.containerTrustedSsids.removeAllViews()
+            val ssids = app.configStore.current.trustedWifiSsids.sorted()
+            if (ssids.isEmpty()) {
+                val tv = TextView(ctx).apply {
+                    text = "No trusted Wi-Fi networks added yet."
+                    setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_tertiary))
+                    textSize = 12f
+                }
+                dlg.containerTrustedSsids.addView(tv)
+                return
+            }
+            val dp = resources.displayMetrics.density
+            for (ssid in ssids) {
+                val chip = TextView(ctx).apply {
+                    text = "$ssid   ×"
+                    setBackgroundResource(R.drawable.bg_pill_neutral)
+                    setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_primary))
+                    textSize = 12f
+                    setPadding((12 * dp).toInt(), (7 * dp).toInt(), (12 * dp).toInt(), (7 * dp).toInt())
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = (6 * dp).toInt() }
+                    setOnClickListener {
+                        app.configStore.removeTrustedWifi(ssid)
+                        RuntimeState.refreshSystemNetworkFlags(ctx)
+                        rebuildSsidRows()
+                    }
+                }
+                dlg.containerTrustedSsids.addView(chip)
+            }
+        }
+
+        dlg.switchTrustedWifiEnabled.setOnCheckedChangeListener { _, isChecked ->
+            app.configStore.update { it.copy(trustedWifiEnabled = isChecked) }
+            RuntimeState.refreshSystemNetworkFlags(ctx)
+        }
+
+        dlg.btnAddSsid.setOnClickListener {
+            val raw = dlg.etTrustedSsid.text?.toString().orEmpty()
+            if (app.configStore.addTrustedWifi(raw)) {
+                dlg.etTrustedSsid.text?.clear()
+                RuntimeState.refreshSystemNetworkFlags(ctx)
+                rebuildSsidRows()
+            } else {
+                Toast.makeText(ctx, "Enter a valid Wi-Fi network name", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        dlg.btnUseCurrentWifi.setOnClickListener {
+            val fillCurrent = {
+                val ssid = RuntimeState.readCurrentWifiSsid(ctx)
+                if (ssid.isNotBlank()) {
+                    dlg.etTrustedSsid.setText(ssid)
+                    Toast.makeText(ctx, "Detected Wi-Fi: $ssid", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(ctx, "Not connected to Wi-Fi or SSID hidden by OS — enter manually", Toast.LENGTH_LONG).show()
+                }
+            }
+            val hasLoc = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (hasLoc) {
+                fillCurrent()
+            } else {
+                pendingWifiDetectAction = fillCurrent
+                locationPermLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+        }
+
+        rebuildSsidRows()
+
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("Trusted Wi-Fi (Auto-pause)")
+            .setView(dlg.root)
+            .setPositiveButton("Done", null)
+            .show()
+    }
+
+    private fun runSelfTest() {
+        val ctx = requireContext()
+        Toast.makeText(ctx, "Running Shield & DNS Self-Test…", Toast.LENGTH_SHORT).show()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                RuntimeState.refreshSystemNetworkFlags(ctx)
+                val rt = RuntimeState.current
+                val cfg = app.configStore.current
+                val primary = UpstreamPresets.resolve(cfg)
+                val fallback = UpstreamPresets.resolveFallback(cfg)
+                val resolver = DnsUpstreamResolver()
+                val probePacket = DnsCodec.buildSimpleQuery("cloudflare.com", 1)
+
+                val t1 = System.nanoTime()
+                val pResp = resolver.resolve(probePacket, primary)
+                val pMs = (System.nanoTime() - t1) / 1_000_000L
+
+                var fbLine = "Fallback DNS: Disabled"
+                if (fallback != null) {
+                    val t2 = System.nanoTime()
+                    val fResp = resolver.resolve(probePacket, fallback)
+                    val fMs = (System.nanoTime() - t2) / 1_000_000L
+                    fbLine = if (fResp != null) {
+                        "Fallback DNS (${fallback.shortName}): OK (${fMs} ms)"
+                    } else {
+                        "Fallback DNS (${fallback.shortName}): FAILED"
+                    }
+                }
+                resolver.close()
+
+                val testBlock = app.domainEngine.evaluate("ad.doubleclick.net")
+                val blockOk = testBlock.action == DnsAction.BLOCKED
+
+                buildString {
+                    appendLine("VPN Tunnel: ${rt.vpnStatus.name}")
+                    appendLine("Private DNS Conflict: ${if (rt.privateDnsActive) "WARNING (Active)" else "OK (Off)"}")
+                    appendLine("IPv6 Filtering: ${if (cfg.ipv6Enabled) "Enabled" else "Disabled"}")
+                    appendLine("CNAME Cloaking: ${if (cfg.cnameCloakingEnabled) "Enabled" else "Disabled"}")
+                    appendLine("Compiled Rules: ${app.domainEngine.compiledRuleCount}")
+                    appendLine("Block Test (ad.doubleclick.net): ${if (blockOk) "BLOCKED (${testBlock.reason.name})" else "NOT BLOCKED (sync lists!)"}")
+                    appendLine("Primary DNS (${primary.shortName}): ${if (pResp != null) "OK (${pMs} ms)" else "FAILED"}")
+                    append(fbLine)
+                }
+            }
+
+            if (!isAdded) return@launch
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Shield & DNS Self-Test")
+                .setMessage(report)
+                .setPositiveButton("OK", null)
+                .show()
+        }
     }
 
     private fun renderBatteryStatus(accent: AccentColor) {
@@ -225,6 +424,43 @@ class SettingsFragment : Fragment() {
             binding.tvBatteryStatusDesc.text = "Tap to set Unrestricted in Android settings"
             binding.tvBatteryStatusBadge.text = "SET"
             binding.tvBatteryStatusBadge.setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_primary))
+        }
+    }
+
+    private fun renderNotificationStatus(accent: AccentColor) {
+        val ctx = context ?: return
+        val appEnabled = NotificationManagerCompat.from(ctx).areNotificationsEnabled()
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val ch = nm?.getNotificationChannel(NullShieldApp.CHANNEL_VPN_STATUS)
+        val chEnabled = ch == null || ch.importance != NotificationManager.IMPORTANCE_NONE
+
+        if (!appEnabled || !chEnabled) {
+            binding.tvNotifStatusDesc.text = "Hidden from status bar & notification shade · VPN stays active"
+            binding.tvNotifStatusBadge.text = "HIDDEN"
+            binding.tvNotifStatusBadge.setTextColor(accent.primaryHex)
+        } else {
+            binding.tvNotifStatusDesc.text = "Minimal silent mode · Tap to turn notifications completely OFF"
+            binding.tvNotifStatusBadge.text = "HIDE"
+            binding.tvNotifStatusBadge.setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_primary))
+        }
+    }
+
+    private fun openAppNotificationSettings() {
+        val ctx = requireContext()
+        try {
+            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:${ctx.packageName}")
+                    }
+                )
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -267,7 +503,7 @@ class SettingsFragment : Fragment() {
         }
 
         MaterialAlertDialogBuilder(requireContext())
-            .setTitle("Upstream DNS Resolver")
+            .setTitle("Primary Upstream DNS")
             .setSingleChoiceItems(labels, selectedIdx) { dialog, which ->
                 dialog.dismiss()
                 if (which == presets.size) {
@@ -277,6 +513,29 @@ class SettingsFragment : Fragment() {
                     app.configStore.update { it.copy(upstreamId = chosen.id) }
                     app.dnsCache.clear()
                 }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showFallbackSelectorDialog() {
+        val presets = UpstreamPresets.ALL
+        val labels = arrayOf("Disabled (no fallback)") + presets.map { it.name }.toTypedArray()
+        val currentId = app.configStore.current.fallbackUpstreamId
+        val selectedIdx = if (currentId == UpstreamPresets.NONE_ID || currentId.isBlank()) {
+            0
+        } else {
+            val idx = presets.indexOfFirst { it.id == currentId }
+            if (idx >= 0) idx + 1 else 0
+        }
+
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("Fallback DNS Resolver")
+            .setSingleChoiceItems(labels, selectedIdx) { dialog, which ->
+                dialog.dismiss()
+                val nextId = if (which == 0) UpstreamPresets.NONE_ID else presets[which - 1].id
+                app.configStore.update { it.copy(fallbackUpstreamId = nextId) }
+                app.dnsCache.clear()
             }
             .setNegativeButton("Cancel", null)
             .show()

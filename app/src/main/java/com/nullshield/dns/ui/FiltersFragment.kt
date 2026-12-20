@@ -15,9 +15,11 @@ import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
 import com.nullshield.dns.data.AppConfig
 import com.nullshield.dns.data.FilterProfile
+import com.nullshield.dns.data.QuickBlockCatalog
 import com.nullshield.dns.databinding.DialogAddSourceBinding
 import com.nullshield.dns.databinding.FragmentFiltersBinding
 import com.nullshield.dns.databinding.ItemBlocklistSourceBinding
+import com.nullshield.dns.databinding.ItemQuickBlockBinding
 import com.nullshield.dns.sync.SyncScheduler
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -116,8 +118,25 @@ class FiltersFragment : Fragment() {
         binding.tvSyncSummary.text = "${numFmt.format(ruleCount)} compiled domains"
         binding.switchWifiOnly.isChecked = cfg.syncWifiOnly
 
+        renderQuickBlockServices(cfg)
         renderSourcesList(cfg)
         suppressUiListeners = false
+    }
+
+    private fun renderQuickBlockServices(cfg: AppConfig) {
+        binding.containerQuickBlock.removeAllViews()
+        val inflater = LayoutInflater.from(requireContext())
+        for (svc in QuickBlockCatalog.ALL) {
+            val row = ItemQuickBlockBinding.inflate(inflater, binding.containerQuickBlock, false)
+            row.tvQuickBlockName.text = svc.name
+            row.tvQuickBlockSub.text = "${svc.subtitle} (${svc.domains.size} domains)"
+            row.switchQuickBlock.setOnCheckedChangeListener(null)
+            row.switchQuickBlock.isChecked = svc.id in cfg.quickBlockIds
+            row.switchQuickBlock.setOnCheckedChangeListener { _, isChecked ->
+                app.configStore.setQuickBlockEnabled(svc.id, isChecked)
+            }
+            binding.containerQuickBlock.addView(row.root)
+        }
     }
 
     private fun renderSourcesList(cfg: AppConfig) {

@@ -2,6 +2,9 @@ package com.nullshield.dns.engine
 
 import com.nullshield.dns.data.BlockMode
 import java.io.ByteArrayOutputStream
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.util.Locale
 
 data class DnsQuery(
@@ -36,45 +39,17 @@ object DnsCodec {
         if (packet.size < 12) return null
         val txId = ((packet[0].toInt() and 0xFF) shl 8) or (packet[1].toInt() and 0xFF)
         val flags = ((packet[2].toInt() and 0xFF) shl 8) or (packet[3].toInt() and 0xFF)
-        // Must be a query (QR bit == 0)
         if ((flags and 0x8000) != 0) return null
         val qdCount = ((packet[4].toInt() and 0xFF) shl 8) or (packet[5].toInt() and 0xFF)
         if (qdCount < 1) return null
 
-        val sb = StringBuilder(64)
-        var offset = 12
-        var jumped = false
-        var endAfterName = -1
-        var jumps = 0
-
-        while (offset < packet.size) {
-            val len = packet[offset].toInt() and 0xFF
-            if (len == 0) {
-                if (!jumped) endAfterName = offset + 1
-                break
-            }
-            if ((len and 0xC0) == 0xC0) {
-                if (offset + 1 >= packet.size) return null
-                if (!jumped) endAfterName = offset + 2
-                val ptr = ((len and 0x3F) shl 8) or (packet[offset + 1].toInt() and 0xFF)
-                if (ptr >= packet.size || ++jumps > 8) return null
-                offset = ptr
-                jumped = true
-            } else {
-                offset++
-                if (offset + len > packet.size) return null
-                if (sb.isNotEmpty()) sb.append('.')
-                for (i in 0 until len) {
-                    sb.append((packet[offset + i].toInt() and 0xFF).toChar())
-                }
-                offset += len
-            }
-        }
-
+        val nameResult = readDomainName(packet, 12) ?: return null
+        val endAfterName = nameResult.second
         if (endAfterName < 0 || endAfterName + 4 > packet.size) return null
+
         val qtype = ((packet[endAfterName].toInt() and 0xFF) shl 8) or (packet[endAfterName + 1].toInt() and 0xFF)
         val qclass = ((packet[endAfterName + 2].toInt() and 0xFF) shl 8) or (packet[endAfterName + 3].toInt() and 0xFF)
-        val domain = sb.toString().lowercase(Locale.ROOT)
+        val domain = nameResult.first.lowercase(Locale.ROOT)
         if (domain.isEmpty()) return null
 
         return DnsQuery(
@@ -88,44 +63,140 @@ object DnsCodec {
     }
 
     /**
-     * Synthesizes an immediate, standards-compliant blocked DNS response
-     * without causing client timeouts or retry storms.
+     * Builds a standard DNS query wire packet (used for built-in DNS Self-Test).
      */
+    fun buildSimpleQuery(domain: String, qtype: Int = 1, txId: Int = 0x4E53): ByteArray {
+        val out = ByteArrayOutputStream(64)
+        writeShort(out, txId)
+        writeShort(out, 0x0100) // Standard query, RD=1
+        writeShort(out, 1)      // QDCOUNT = 1
+        writeShort(out, 0)
+        writeShort(out, 0)
+        writeShort(out, 0)
+        for (label in domain.trim('.').split('.')) {
+            if (label.isNotEmpty()) writeLabel(out, label)
+        }
+        out.write(0x00)
+        writeShort(out, qtype)
+        writeShort(out, 1) // IN
+        return out.toByteArray()
+    }
+
+    /**
+     * Synthesizes a local DNS Rewrite response (domain -> custom LAN/IPv4/IPv6 IP).
+     */
+    fun buildRewriteResponse(query: DnsQuery, rawQuery: ByteArray, targetIp: String): ByteArray {
+        val addr = try {
+            InetAddress.getByName(targetIp)
+        } catch (_: Exception) {
+            return buildBlockedResponse(query, rawQuery, BlockMode.ZERO_IP)
+        }
+
+        val out = ByteArrayOutputStream(128)
+        val rdBit = query.flags and 0x0100
+
+        if (query.qtype == 1 && addr is Inet4Address) {
+            val ipBytes = addr.address
+            writeShort(out, query.txId)
+            writeShort(out, 0x8080 or rdBit)
+            writeShort(out, 1)
+            writeShort(out, 1)
+            writeShort(out, 0)
+            writeShort(out, 0)
+            out.write(rawQuery, 12, query.questionEndOffset - 12)
+            writeShort(out, 0xC00C)
+            writeShort(out, 1)
+            writeShort(out, 1)
+            writeInt(out, BLOCK_TTL)
+            writeShort(out, 4)
+            out.write(ipBytes)
+            return out.toByteArray()
+        }
+
+        if (query.qtype == 28 && addr is Inet6Address) {
+            val ipBytes = addr.address
+            writeShort(out, query.txId)
+            writeShort(out, 0x8080 or rdBit)
+            writeShort(out, 1)
+            writeShort(out, 1)
+            writeShort(out, 0)
+            writeShort(out, 0)
+            out.write(rawQuery, 12, query.questionEndOffset - 12)
+            writeShort(out, 0xC00C)
+            writeShort(out, 28)
+            writeShort(out, 1)
+            writeInt(out, BLOCK_TTL)
+            writeShort(out, 16)
+            out.write(ipBytes)
+            return out.toByteArray()
+        }
+
+        // Non-matching RR type for a rewritten domain -> NOERROR NODATA + SOA (no upstream leak)
+        writeShort(out, query.txId)
+        writeShort(out, 0x8080 or rdBit)
+        writeShort(out, 1)
+        writeShort(out, 0)
+        writeShort(out, 1)
+        writeShort(out, 0)
+        out.write(rawQuery, 12, query.questionEndOffset - 12)
+        writeSyntheticSoa(out)
+        return out.toByteArray()
+    }
+
+    /**
+     * Extracts all CNAME target hostnames from the Answer section of an upstream DNS response
+     * for CNAME Cloaking detection.
+     */
+    fun extractCnameTargets(response: ByteArray): List<String> {
+        if (response.size < 12) return emptyList()
+        val qdCount = ((response[4].toInt() and 0xFF) shl 8) or (response[5].toInt() and 0xFF)
+        val anCount = ((response[6].toInt() and 0xFF) shl 8) or (response[7].toInt() and 0xFF)
+        if (anCount <= 0) return emptyList()
+
+        var offset = 12
+        for (i in 0 until qdCount) {
+            offset = skipName(response, offset)
+            if (offset < 0 || offset + 4 > response.size) return emptyList()
+            offset += 4
+        }
+
+        val cnames = ArrayList<String>(2)
+        for (i in 0 until anCount) {
+            offset = skipName(response, offset)
+            if (offset < 0 || offset + 10 > response.size) break
+            val rrType = ((response[offset].toInt() and 0xFF) shl 8) or (response[offset + 1].toInt() and 0xFF)
+            val rdLen = ((response[offset + 8].toInt() and 0xFF) shl 8) or (response[offset + 9].toInt() and 0xFF)
+            val rdataStart = offset + 10
+            if (rdataStart + rdLen > response.size) break
+            if (rrType == 5 && rdLen > 0) { // TYPE CNAME = 5
+                val target = readDomainName(response, rdataStart)?.first?.lowercase(Locale.ROOT)
+                if (!target.isNullOrBlank()) {
+                    cnames.add(target)
+                }
+            }
+            offset = rdataStart + rdLen
+        }
+        return cnames
+    }
+
     fun buildBlockedResponse(query: DnsQuery, rawQuery: ByteArray, mode: BlockMode): ByteArray {
         val out = ByteArrayOutputStream(128)
         val rdBit = query.flags and 0x0100
 
         if (mode == BlockMode.NXDOMAIN) {
-            // QR=1, RD=copied, RA=1, RCODE=3 (NXDOMAIN), QD=1, AN=0, NS=1 (SOA), AR=0
             writeShort(out, query.txId)
             writeShort(out, 0x8083 or rdBit)
-            writeShort(out, 1) // QDCOUNT
-            writeShort(out, 0) // ANCOUNT
-            writeShort(out, 1) // NSCOUNT (synthetic SOA for negative caching)
-            writeShort(out, 0) // ARCOUNT
+            writeShort(out, 1)
+            writeShort(out, 0)
+            writeShort(out, 1)
+            writeShort(out, 0)
             out.write(rawQuery, 12, query.questionEndOffset - 12)
             writeSyntheticSoa(out)
             return out.toByteArray()
         }
 
-        // BlockMode.ZERO_IP
         when (query.qtype) {
-            1 -> { // A -> 0.0.0.0
-                writeShort(out, query.txId)
-                writeShort(out, 0x8080 or rdBit)
-                writeShort(out, 1) // QDCOUNT
-                writeShort(out, 1) // ANCOUNT
-                writeShort(out, 0) // NSCOUNT
-                writeShort(out, 0) // ARCOUNT
-                out.write(rawQuery, 12, query.questionEndOffset - 12)
-                writeShort(out, 0xC00C) // pointer to question name
-                writeShort(out, 1)      // TYPE A
-                writeShort(out, 1)      // CLASS IN
-                writeInt(out, BLOCK_TTL)
-                writeShort(out, 4)      // RDLENGTH 4
-                out.write(ByteArray(4)) // 0.0.0.0
-            }
-            28 -> { // AAAA -> ::
+            1 -> {
                 writeShort(out, query.txId)
                 writeShort(out, 0x8080 or rdBit)
                 writeShort(out, 1)
@@ -134,13 +205,28 @@ object DnsCodec {
                 writeShort(out, 0)
                 out.write(rawQuery, 12, query.questionEndOffset - 12)
                 writeShort(out, 0xC00C)
-                writeShort(out, 28)     // TYPE AAAA
-                writeShort(out, 1)      // CLASS IN
+                writeShort(out, 1)
+                writeShort(out, 1)
                 writeInt(out, BLOCK_TTL)
-                writeShort(out, 16)     // RDLENGTH 16
-                out.write(ByteArray(16)) // ::
+                writeShort(out, 4)
+                out.write(ByteArray(4))
             }
-            else -> { // HTTPS, SVCB, CNAME, TXT, etc. -> NOERROR NODATA + SOA (prevents retry storms)
+            28 -> {
+                writeShort(out, query.txId)
+                writeShort(out, 0x8080 or rdBit)
+                writeShort(out, 1)
+                writeShort(out, 1)
+                writeShort(out, 0)
+                writeShort(out, 0)
+                out.write(rawQuery, 12, query.questionEndOffset - 12)
+                writeShort(out, 0xC00C)
+                writeShort(out, 28)
+                writeShort(out, 1)
+                writeInt(out, BLOCK_TTL)
+                writeShort(out, 16)
+                out.write(ByteArray(16))
+            }
+            else -> {
                 writeShort(out, query.txId)
                 writeShort(out, 0x8080 or rdBit)
                 writeShort(out, 1)
@@ -159,7 +245,7 @@ object DnsCodec {
         val resp = rawQuery.copyOf(len)
         val rd = resp[2].toInt() and 0x01
         resp[2] = (0x80 or rd).toByte()
-        resp[3] = 0x82.toByte() // RA=1, RCODE=2 (SERVFAIL)
+        resp[3] = 0x82.toByte()
         resp[6] = 0; resp[7] = 0
         resp[8] = 0; resp[9] = 0
         resp[10] = 0; resp[11] = 0
@@ -182,7 +268,6 @@ object DnsCodec {
         if (anCount == 0) return 60
 
         var offset = 12
-        // Skip questions
         for (i in 0 until qdCount) {
             offset = skipName(response, offset)
             if (offset < 0 || offset + 4 > response.size) return 60
@@ -205,6 +290,40 @@ object DnsCodec {
         return if (minTtl == Int.MAX_VALUE) 60 else minTtl
     }
 
+    private fun readDomainName(packet: ByteArray, startOffset: Int): Pair<String, Int>? {
+        val sb = StringBuilder(64)
+        var offset = startOffset
+        var jumped = false
+        var endAfterName = -1
+        var jumps = 0
+
+        while (offset < packet.size) {
+            val len = packet[offset].toInt() and 0xFF
+            if (len == 0) {
+                if (!jumped) endAfterName = offset + 1
+                break
+            }
+            if ((len and 0xC0) == 0xC0) {
+                if (offset + 1 >= packet.size) return null
+                if (!jumped) endAfterName = offset + 2
+                val ptr = ((len and 0x3F) shl 8) or (packet[offset + 1].toInt() and 0xFF)
+                if (ptr >= packet.size || ++jumps > 10) return null
+                offset = ptr
+                jumped = true
+            } else {
+                offset++
+                if (offset + len > packet.size) return null
+                if (sb.isNotEmpty()) sb.append('.')
+                for (i in 0 until len) {
+                    sb.append((packet[offset + i].toInt() and 0xFF).toChar())
+                }
+                offset += len
+            }
+        }
+        if (endAfterName < 0) return null
+        return Pair(sb.toString(), endAfterName)
+    }
+
     private fun skipName(packet: ByteArray, start: Int): Int {
         var offset = start
         while (offset < packet.size) {
@@ -217,12 +336,10 @@ object DnsCodec {
     }
 
     private fun writeSyntheticSoa(out: ByteArrayOutputStream) {
-        // Owner: root (0x00), Type: SOA (6), Class: IN (1), TTL: 60
         out.write(0x00)
         writeShort(out, 6)
         writeShort(out, 1)
         writeInt(out, BLOCK_TTL)
-        // RDATA: MNAME (nullshield.local), RNAME (hostmaster.nullshield.local), 5x 32-bit ints
         val rdata = ByteArrayOutputStream(64)
         writeLabel(rdata, "nullshield")
         writeLabel(rdata, "local")
@@ -231,11 +348,11 @@ object DnsCodec {
         writeLabel(rdata, "nullshield")
         writeLabel(rdata, "local")
         rdata.write(0x00)
-        writeInt(rdata, 1)          // serial
-        writeInt(rdata, 3600)       // refresh
-        writeInt(rdata, 600)        // retry
-        writeInt(rdata, 86400)      // expire
-        writeInt(rdata, BLOCK_TTL)  // minimum
+        writeInt(rdata, 1)
+        writeInt(rdata, 3600)
+        writeInt(rdata, 600)
+        writeInt(rdata, 86400)
+        writeInt(rdata, BLOCK_TTL)
         val rbytes = rdata.toByteArray()
         writeShort(out, rbytes.size)
         out.write(rbytes)

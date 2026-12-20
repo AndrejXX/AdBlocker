@@ -78,11 +78,29 @@
                 app:chipStrokeColor="@color/ba_outline" />
         </com.google.android.material.chip.ChipGroup>
 
+        <!-- Quick Block Services (1-tap switches) -->
         <TextView
             style="@style/BaSectionHeader"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
+            android:text="@string/section_quick_block" />
+
+        <LinearLayout
+            android:id="@+id/containerQuickBlock"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_ba_card"
+            android:orientation="vertical"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="6dp" />
+
+        <TextView
+            style="@style/BaSectionHeader"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
             android:text="@string/section_sync" />
 
         <LinearLayout

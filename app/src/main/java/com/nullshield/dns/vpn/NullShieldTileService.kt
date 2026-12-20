@@ -9,6 +9,7 @@ import android.service.quicksettings.TileService
 import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.data.VpnStatus
 import com.nullshield.dns.ui.MainActivity
+import com.nullshield.dns.widget.NullShieldWidgetProvider
 
 class NullShieldTileService : TileService() {
 
@@ -46,24 +47,25 @@ class NullShieldTileService : TileService() {
             }
         }
         refreshTile()
+        runCatching { NullShieldWidgetProvider.refreshAll(this) }
     }
 
     private fun refreshTile() {
         val tile = qsTile ?: return
         val app = application as? NullShieldApp
         val blocked = app?.activityLog?.getBlockedToday() ?: 0L
-        val status = RuntimeState.current.vpnStatus
+        val rt = RuntimeState.current
 
         tile.label = "NullShield"
-        tile.state = when (status) {
+        tile.state = when (rt.vpnStatus) {
             VpnStatus.ACTIVE -> Tile.STATE_ACTIVE
             VpnStatus.PAUSED -> Tile.STATE_INACTIVE
             VpnStatus.INACTIVE -> Tile.STATE_INACTIVE
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = when (status) {
-                VpnStatus.ACTIVE -> "$blocked blocked"
+            tile.subtitle = when (rt.vpnStatus) {
+                VpnStatus.ACTIVE -> if (rt.trustedWifiBypass) "Trusted Wi-Fi" else "$blocked blocked"
                 VpnStatus.PAUSED -> "Paused"
                 VpnStatus.INACTIVE -> "Off"
             }

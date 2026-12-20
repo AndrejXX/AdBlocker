@@ -18,9 +18,6 @@ enum class FilterProfile {
     CUSTOM
 }
 
-/**
- * Exact 7 BlockAds accent color presets.
- */
 enum class AccentColor(
     val displayName: String,
     val primaryHex: Int,
@@ -44,11 +41,16 @@ enum class DnsAction {
 enum class DnsReason {
     USER_WHITELIST,
     USER_BLACKLIST,
+    QUICK_BLOCK,
+    CNAME_CLOAK,
+    DNS_REWRITE,
     BLOCKLIST,
     LIST_EXCEPTION,
     CACHE,
+    FALLBACK_DNS,
     DEFAULT,
     PAUSED,
+    TRUSTED_WIFI,
     CAPTIVE_PORTAL,
     UPSTREAM_ERROR
 }
@@ -71,6 +73,7 @@ data class UpstreamPreset(
 
 object UpstreamPresets {
     const val CUSTOM_ID = "custom"
+    const val NONE_ID = "none"
 
     val ALL: List<UpstreamPreset> = listOf(
         UpstreamPreset(
@@ -114,6 +117,14 @@ object UpstreamPresets {
             port = 853
         ),
         UpstreamPreset(
+            id = "quad9_udp",
+            name = "Quad9 UDP (9.9.9.9:53)",
+            shortName = "Quad9 UDP",
+            protocol = DnsProtocol.UDP,
+            endpoint = "9.9.9.9",
+            port = 53
+        ),
+        UpstreamPreset(
             id = "mullvad_doh",
             name = "Mullvad DoH (Unfiltered)",
             shortName = "Mullvad DoH",
@@ -151,6 +162,88 @@ object UpstreamPresets {
         }
         return ALL.firstOrNull { it.id == config.upstreamId } ?: ALL.first()
     }
+
+    fun resolveFallback(config: AppConfig): UpstreamPreset? {
+        val id = config.fallbackUpstreamId
+        if (id.isBlank() || id == NONE_ID || id == config.upstreamId) return null
+        return ALL.firstOrNull { it.id == id }
+    }
+}
+
+data class QuickBlockService(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val domains: Set<String>
+)
+
+object QuickBlockCatalog {
+    val ALL: List<QuickBlockService> = listOf(
+        QuickBlockService(
+            id = "tiktok",
+            name = "TikTok",
+            subtitle = "ByteDance video & tracker domains",
+            domains = setOf(
+                "tiktok.com", "tiktokcdn.com", "tiktokv.com", "musical.ly",
+                "byteoversea.com", "ibytedtos.com", "ttwstatic.com", "tiktokcdn-eu.com",
+                "tiktokcdn-us.com", "bytedance.com"
+            )
+        ),
+        QuickBlockService(
+            id = "meta",
+            name = "Meta (Facebook & Instagram)",
+            subtitle = "Facebook, Instagram & Meta trackers",
+            domains = setOf(
+                "facebook.com", "fbcdn.net", "fbsbx.com", "fb.com", "fb.me",
+                "instagram.com", "cdninstagram.com", "meta.com", "atdmt.com"
+            )
+        ),
+        QuickBlockService(
+            id = "oem_xiaomi",
+            name = "Xiaomi / HyperOS Telemetry",
+            subtitle = "MIUI & HyperOS ads, metrics & analytics",
+            domains = setOf(
+                "tracking.miui.com", "tracking.intl.miui.com", "data.mistat.xiaomi.com",
+                "data.mistat.intl.xiaomi.com", "data.mistat.rus.xiaomi.com",
+                "sdkconfig.ad.xiaomi.com", "sdkconfig.ad.intl.xiaomi.com",
+                "globalapi.ad.xiaomi.com", "ad.xiaomi.com", "api.ad.xiaomi.com",
+                "sa.api.intl.miui.com", "diagnosis.ad.xiaomi.com", "mazu.sec.miui.com"
+            )
+        ),
+        QuickBlockService(
+            id = "oem_samsung",
+            name = "Samsung Telemetry & Ads",
+            subtitle = "Samsung metrics, Bixby & ad endpoints",
+            domains = setOf(
+                "samsungads.com", "smetrics.samsung.com", "nmetrics.samsung.com",
+                "analytics-api.samsunghealthcn.com", "config.samsungads.com",
+                "gpm.samsungqbe.com", "samsungcloudsolution.com", "d179kwmlpc4o47.cloudfront.net"
+            )
+        ),
+        QuickBlockService(
+            id = "gambling",
+            name = "Gambling & Betting",
+            subtitle = "Major international & regional betting sites",
+            domains = setOf(
+                "bet365.com", "1xbet.com", "betway.com", "bwin.com", "pokerstars.com",
+                "888casino.com", "unibet.com", "williamhill.com", "draftkings.com",
+                "fanduel.com", "supersport.hr", "psk.hr", "germaniasport.hr",
+                "admiral.hr", "favbet.hr", "mozzartbet.com"
+            )
+        ),
+        QuickBlockService(
+            id = "adult",
+            name = "Adult Content",
+            subtitle = "Major adult streaming & cam platforms",
+            domains = setOf(
+                "pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com",
+                "redtube.com", "youporn.com", "onlyfans.com", "chaturbate.com",
+                "stripchat.com", "bongacams.com", "spankbang.com"
+            )
+        )
+    )
+
+    fun byId(id: String): QuickBlockService? = ALL.firstOrNull { it.id == id }
 }
 
 data class BlocklistSource(
@@ -238,19 +331,31 @@ data class DomainRule(
     val addedAtMs: Long = System.currentTimeMillis()
 )
 
+data class DnsRewriteRule(
+    val domain: String,
+    val targetIp: String,
+    val addedAtMs: Long = System.currentTimeMillis()
+)
+
 data class AppConfig(
     val profile: FilterProfile = FilterProfile.BALANCED,
     val accentColor: AccentColor = AccentColor.GREEN,
     val upstreamId: String = "cloudflare_doh",
+    val fallbackUpstreamId: String = "cloudflare_udp",
     val customUpstreamProtocol: DnsProtocol = DnsProtocol.DOH,
     val customUpstreamEndpoint: String = "https://cloudflare-dns.com/dns-query",
     val customUpstreamHost: String = "",
     val customUpstreamPort: Int = 853,
     val blockMode: BlockMode = BlockMode.ZERO_IP,
+    val cnameCloakingEnabled: Boolean = true,
     val ipv6Enabled: Boolean = true,
     val autoStartOnBoot: Boolean = true,
     val syncWifiOnly: Boolean = true,
     val autoPauseCaptivePortal: Boolean = true,
+    val trustedWifiEnabled: Boolean = false,
+    val trustedWifiSsids: Set<String> = emptySet(),
+    val quickBlockIds: Set<String> = emptySet(),
+    val dnsRewrites: List<DnsRewriteRule> = emptyList(),
     val excludedPackages: Set<String> = emptySet(),
     val userWhitelist: List<DomainRule> = emptyList(),
     val userBlacklist: List<DomainRule> = emptyList(),
@@ -266,15 +371,29 @@ data class DnsLogEntry(
     val queryType: String,
     val action: DnsAction,
     val reason: DnsReason,
-    val latencyMs: Long
+    val latencyMs: Long,
+    val appPackage: String = "",
+    val appLabel: String = ""
+)
+
+data class TopCounterItem(
+    val key: String,
+    val label: String,
+    val count: Long
 )
 
 data class StatsSnapshot(
     val blockedToday: Long = 0L,
     val totalQueriesToday: Long = 0L,
+    val blockedWeek: Long = 0L,
+    val totalQueriesWeek: Long = 0L,
     val cacheHitsToday: Long = 0L,
     val cacheLookupsToday: Long = 0L,
-    val lastLatencyMs: Long = 0L
+    val lastLatencyMs: Long = 0L,
+    val hourlyBlocked: List<Long> = List(24) { 0L },
+    val hourlyAllowed: List<Long> = List(24) { 0L },
+    val topBlockedDomains: List<TopCounterItem> = emptyList(),
+    val topTrackerApps: List<TopCounterItem> = emptyList()
 ) {
     val blockRatePercent: Double
         get() = if (totalQueriesToday == 0L) 0.0 else (blockedToday * 100.0) / totalQueriesToday

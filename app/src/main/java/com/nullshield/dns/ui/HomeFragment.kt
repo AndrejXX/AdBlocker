@@ -28,10 +28,12 @@ import com.nullshield.dns.data.AppConfig
 import com.nullshield.dns.data.BlockMode
 import com.nullshield.dns.data.DnsAction
 import com.nullshield.dns.data.DnsLogEntry
+import com.nullshield.dns.data.StatsSnapshot
 import com.nullshield.dns.data.UpstreamPresets
 import com.nullshield.dns.data.VpnStatus
 import com.nullshield.dns.databinding.FragmentHomeBinding
 import com.nullshield.dns.databinding.ItemRecentBlockedBinding
+import com.nullshield.dns.databinding.ItemTopCounterBinding
 import com.nullshield.dns.vpn.NullShieldVpnService
 import com.nullshield.dns.vpn.RuntimeSnapshot
 import com.nullshield.dns.vpn.RuntimeState
@@ -55,6 +57,7 @@ class HomeFragment : Fragment() {
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     private var pulseAnimator: AnimatorSet? = null
+    private var showInsightApps = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -96,6 +99,16 @@ class HomeFragment : Fragment() {
             }
         }
 
+        binding.btnInsightsDomains.setOnClickListener {
+            showInsightApps = false
+            renderInsights(app.activityLog.stats.value, app.configStore.current.accentColor)
+        }
+
+        binding.btnInsightsApps.setOnClickListener {
+            showInsightApps = true
+            renderInsights(app.activityLog.stats.value, app.configStore.current.accentColor)
+        }
+
         binding.btnViewAllLogs.setOnClickListener {
             (activity as? MainActivity)?.navigateToTab(MainActivity.TAB_LOGS)
         }
@@ -129,16 +142,22 @@ class HomeFragment : Fragment() {
                     app.configStore.config.collect { cfg ->
                         renderConfig(cfg)
                         renderHeroAndWarnings(RuntimeState.current, cfg)
+                        renderInsights(app.activityLog.stats.value, cfg.accentColor)
                     }
                 }
                 launch {
                     app.activityLog.stats.collect { st ->
+                        val cfg = app.configStore.current
                         binding.tvBlockedToday.text = numFmt.format(st.blockedToday)
                         binding.tvTotalQueries.text = numFmt.format(st.totalQueriesToday)
+                        binding.tvBlockedWeek.text = "7d: ${numFmt.format(st.blockedWeek)}"
+                        binding.tvTotalWeek.text = "7d: ${numFmt.format(st.totalQueriesWeek)}"
                         binding.tvBlockRatePercent.text = String.format(Locale.US, "%.1f%%", st.blockRatePercent)
                         binding.pbBlockRate.progress = (st.blockRatePercent * 10.0).toInt().coerceIn(0, 1000)
                         binding.tvCacheHitRate.text = String.format(Locale.US, "%.1f%%", st.cacheHitPercent)
-                        updateDnsSubMeta(app.configStore.current, st.lastLatencyMs)
+                        binding.hourlyChart.setData(st.hourlyBlocked, st.hourlyAllowed, cfg.accentColor.primaryHex)
+                        updateDnsSubMeta(cfg, st.lastLatencyMs)
+                        renderInsights(st, cfg.accentColor)
                     }
                 }
                 launch {
@@ -199,11 +218,13 @@ class HomeFragment : Fragment() {
     }
 
     private fun updateDnsSubMeta(cfg: AppConfig, lastLatencyMs: Long) {
-        val modeStr = if (cfg.blockMode == BlockMode.ZERO_IP) "0.0.0.0 / ::" else "NXDOMAIN"
+        val modeStr = if (cfg.blockMode == BlockMode.ZERO_IP) "0.0.0.0" else "NXDOMAIN"
+        val fb = UpstreamPresets.resolveFallback(cfg)?.shortName
+        val fbPart = if (fb != null) " · FB: $fb" else ""
         binding.tvDnsSubMeta.text = if (lastLatencyMs > 0) {
-            "${lastLatencyMs}ms · Block: $modeStr"
+            "${lastLatencyMs}ms · $modeStr$fbPart"
         } else {
-            "Block: $modeStr"
+            "Block: $modeStr$fbPart"
         }
     }
 
@@ -212,24 +233,43 @@ class HomeFragment : Fragment() {
         val accent = cfg.accentColor
         val danger = ContextCompat.getColor(ctx, R.color.ba_danger)
         val orange = ContextCompat.getColor(ctx, R.color.ba_orange)
+        val blue = ContextCompat.getColor(ctx, R.color.ba_blue)
         val surface = ContextCompat.getColor(ctx, R.color.ba_surface)
 
         binding.cardPrivateDnsWarning.visibility = if (rt.privateDnsActive) View.VISIBLE else View.GONE
         binding.cardCaptivePortal.visibility = if (rt.captivePortalDetected) View.VISIBLE else View.GONE
+
+        val showTrusted = cfg.trustedWifiEnabled && rt.trustedWifiBypass && rt.vpnStatus == VpnStatus.ACTIVE
+        binding.cardTrustedWifiBanner.visibility = if (showTrusted) View.VISIBLE else View.GONE
+        if (showTrusted) {
+            binding.tvTrustedWifiBannerDesc.text =
+                "Connected to '${rt.currentWifiSsid}'. Filtering is auto-paused and will resume automatically when you leave this Wi-Fi."
+        }
 
         val ringColor: Int
         val pulseAlpha: Float
 
         when (rt.vpnStatus) {
             VpnStatus.ACTIVE -> {
-                ringColor = accent.primaryHex
-                pulseAlpha = 0.24f
-                binding.tvStatusHeader.setText(R.string.status_protected)
-                binding.tvStatusHeader.setTextColor(accent.primaryHex)
-                binding.tvStatusSubtitle.setText(R.string.subtitle_vpn_active)
-                binding.rowPauseControls.visibility = View.VISIBLE
-                binding.btnResumeNow.visibility = View.GONE
-                startPulseAnimation()
+                if (showTrusted) {
+                    ringColor = blue
+                    pulseAlpha = 0.18f
+                    binding.tvStatusHeader.text = "Trusted Wi-Fi"
+                    binding.tvStatusHeader.setTextColor(blue)
+                    binding.tvStatusSubtitle.text = "Auto-paused on ${rt.currentWifiSsid}"
+                    binding.rowPauseControls.visibility = View.GONE
+                    binding.btnResumeNow.visibility = View.GONE
+                    stopPulseAnimation()
+                } else {
+                    ringColor = accent.primaryHex
+                    pulseAlpha = 0.24f
+                    binding.tvStatusHeader.setText(R.string.status_protected)
+                    binding.tvStatusHeader.setTextColor(accent.primaryHex)
+                    binding.tvStatusSubtitle.setText(R.string.subtitle_vpn_active)
+                    binding.rowPauseControls.visibility = View.VISIBLE
+                    binding.btnResumeNow.visibility = View.GONE
+                    startPulseAnimation()
+                }
             }
             VpnStatus.PAUSED -> {
                 ringColor = orange
@@ -265,6 +305,45 @@ class HomeFragment : Fragment() {
         binding.viewPowerPulse.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(glowColor)
+        }
+    }
+
+    private fun renderInsights(st: StatsSnapshot, accent: AccentColor) {
+        val ctx = requireContext()
+        val muted = ContextCompat.getColor(ctx, R.color.ba_text_secondary)
+        binding.btnInsightsDomains.setTextColor(if (!showInsightApps) accent.primaryHex else muted)
+        binding.btnInsightsApps.setTextColor(if (showInsightApps) accent.primaryHex else muted)
+
+        val items = if (showInsightApps) st.topTrackerApps else st.topBlockedDomains
+        binding.containerTopInsights.removeAllViews()
+
+        if (items.isEmpty()) {
+            binding.tvEmptyInsights.visibility = View.VISIBLE
+            binding.tvEmptyInsights.text = if (showInsightApps) {
+                "No tracker apps recorded yet. Per-app attribution works on Android 10+."
+            } else {
+                "Top blocked domains will appear here as traffic flows."
+            }
+            return
+        }
+
+        binding.tvEmptyInsights.visibility = View.GONE
+        val maxCount = items.first().count.coerceAtLeast(1L)
+        val inflater = LayoutInflater.from(ctx)
+
+        for (item in items) {
+            val row = ItemTopCounterBinding.inflate(inflater, binding.containerTopInsights, false)
+            row.tvTopLabel.text = item.label
+            row.tvTopCount.text = numFmt.format(item.count)
+            row.pbTopShare.progress = ((item.count * 100L) / maxCount).toInt().coerceIn(4, 100)
+            row.root.setOnClickListener {
+                if (!showInsightApps) {
+                    DomainTesterDialog.show(ctx, app, item.key)
+                } else {
+                    (activity as? MainActivity)?.navigateToTab(MainActivity.TAB_LOGS)
+                }
+            }
+            binding.containerTopInsights.addView(row.root)
         }
     }
 
@@ -318,7 +397,8 @@ class HomeFragment : Fragment() {
             val row = ItemRecentBlockedBinding.inflate(inflater, binding.containerRecentBlocked, false)
             row.tvRecentDomain.text = entry.domain
             val ts = timeFmt.format(Date(entry.timestampMs))
-            row.tvRecentMeta.text = "$ts · ${entry.queryType} · ${entry.reason.name}"
+            val appPart = if (entry.appLabel.isNotBlank()) " · ${entry.appLabel}" else ""
+            row.tvRecentMeta.text = "$ts$appPart · ${entry.queryType} · ${entry.reason.name}"
             row.btnRecentAllow.setTextColor(accent.primaryHex)
             row.btnRecentAllow.setOnClickListener {
                 app.configStore.addWhitelist(entry.domain, includeSubdomains = false)

@@ -14,9 +14,14 @@ import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
+data class UpstreamResolution(
+    val response: ByteArray,
+    val usedFallback: Boolean
+)
+
 /**
- * Pure JDK upstream DNS resolver supporting DoH (RFC 8484), DoT (RFC 7858), and UDP/53.
- * Zero external networking dependencies.
+ * Pure JDK upstream DNS resolver supporting DoH (RFC 8484), DoT (RFC 7858), UDP/53,
+ * automatic Fallback DNS, and instant socket reset on network handoff.
  */
 class DnsUpstreamResolver(
     private val protectDatagram: (DatagramSocket) -> Boolean = { true }
@@ -24,6 +29,24 @@ class DnsUpstreamResolver(
     private val dotLock = Any()
     private var dotSocket: SSLSocket? = null
     private var dotEndpointKey: String = ""
+
+    fun resolveWithFallback(
+        queryPacket: ByteArray,
+        primary: UpstreamPreset,
+        fallback: UpstreamPreset?
+    ): UpstreamResolution? {
+        val primaryResp = resolve(queryPacket, primary)
+        if (primaryResp != null) {
+            return UpstreamResolution(primaryResp, usedFallback = false)
+        }
+        if (fallback != null) {
+            val fallbackResp = resolve(queryPacket, fallback)
+            if (fallbackResp != null) {
+                return UpstreamResolution(fallbackResp, usedFallback = true)
+            }
+        }
+        return null
+    }
 
     fun resolve(queryPacket: ByteArray, upstream: UpstreamPreset): ByteArray? {
         return when (upstream.protocol) {
@@ -33,19 +56,29 @@ class DnsUpstreamResolver(
         }
     }
 
+    /**
+     * Immediately drops pooled DoT TLS sockets on Wi-Fi <-> Cellular network changes
+     * so queries reconnect instantly instead of waiting for a 4s read timeout.
+     */
+    fun resetConnections() {
+        synchronized(dotLock) {
+            closeDotLocked()
+        }
+    }
+
     private fun resolveDoh(queryPacket: ByteArray, urlStr: String): ByteArray? {
         var conn: HttpsURLConnection? = null
         return try {
             val url = URL(urlStr)
             conn = (url.openConnection() as HttpsURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 4000
-                readTimeout = 4000
+                connectTimeout = 3500
+                readTimeout = 3500
                 doOutput = true
                 useCaches = false
                 setRequestProperty("Content-Type", "application/dns-message")
                 setRequestProperty("Accept", "application/dns-message")
-                setRequestProperty("User-Agent", "NullShield/1.0")
+                setRequestProperty("User-Agent", "NullShield/1.3")
                 setFixedLengthStreamingMode(queryPacket.size)
             }
             conn.outputStream.use { os ->
@@ -74,7 +107,6 @@ class DnsUpstreamResolver(
         val sniHost = tlsHost.ifBlank { hostOrIp }
         val key = "$hostOrIp:$effectivePort:$sniHost"
 
-        // Up to 2 attempts (re-connect if pooled TLS socket went stale)
         repeat(2) {
             synchronized(dotLock) {
                 try {
@@ -120,8 +152,8 @@ class DnsUpstreamResolver(
             params.endpointIdentificationAlgorithm = "HTTPS"
         }
         ssl.sslParameters = params
-        ssl.connect(InetSocketAddress(hostOrIp, port), 4000)
-        ssl.soTimeout = 4000
+        ssl.connect(InetSocketAddress(hostOrIp, port), 3500)
+        ssl.soTimeout = 3500
         ssl.startHandshake()
         dotSocket = ssl
         dotEndpointKey = key
@@ -144,7 +176,7 @@ class DnsUpstreamResolver(
             try {
                 socket = DatagramSocket()
                 protectDatagram(socket)
-                socket.soTimeout = 3000
+                socket.soTimeout = 2500
                 val addr = InetAddress.getByName(host)
                 val req = DatagramPacket(queryPacket, queryPacket.size, addr, effectivePort)
                 socket.send(req)
@@ -164,9 +196,7 @@ class DnsUpstreamResolver(
     }
 
     fun close() {
-        synchronized(dotLock) {
-            closeDotLocked()
-        }
+        resetConnections()
     }
 
     private fun isIpAddress(s: String): Boolean {

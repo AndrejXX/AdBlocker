@@ -28,6 +28,8 @@
     <string name="metric_total_queries">Total Queries</string>
     <string name="metric_cache_hit">Cache Hit</string>
     <string name="metric_active_rules">Active Rules</string>
+    <string name="card_activity_24h">24h DNS Activity</string>
+    <string name="card_insights">Top Insights</string>
     <string name="card_active_dns">Active DNS</string>
     <string name="card_recent_blocked">Recent Blocked</string>
     <string name="view_all">View All</string>
@@ -41,21 +43,27 @@
     <string name="captive_portal_title">Captive Portal Detected</string>
     <string name="captive_portal_desc">Sign in to the Wi-Fi portal. DNS filtering is temporarily bypassed.</string>
 
+    <string name="trusted_wifi_banner_title">Trusted Wi-Fi Active</string>
+
     <!-- Logs -->
     <string name="filter_all">All</string>
     <string name="filter_blocked">Blocked</string>
     <string name="filter_allowed">Allowed</string>
-    <string name="search_domains_hint">Search domains…</string>
+    <string name="search_domains_hint">Search domains or apps…</string>
     <string name="empty_activity">No DNS queries captured yet.
 Enable DNS-only VPN to monitor live queries.</string>
 
     <!-- Rules -->
     <string name="tab_whitelist">Whitelist</string>
     <string name="tab_blacklist">Blacklist</string>
-    <string name="tab_apps">Apps</string>
+    <string name="tab_rewrites">Rewrites</string>
+    <string name="tab_apps">Bypass Apps</string>
     <string name="add_domain_hint">example.com</string>
+    <string name="rewrite_domain_hint">nas.local</string>
+    <string name="rewrite_ip_hint">192.168.1.50</string>
     <string name="include_subdomains">Include subdomains</string>
     <string name="add_rule">Add</string>
+    <string name="test_domain">Test Rule</string>
     <string name="import_txt">Import TXT</string>
     <string name="export_txt">Export TXT</string>
     <string name="search_apps_hint">Search installed apps…</string>
@@ -63,6 +71,7 @@ Enable DNS-only VPN to monitor live queries.</string>
 
     <!-- Filters -->
     <string name="section_profile">FILTER PROFILE</string>
+    <string name="section_quick_block">QUICK BLOCK SERVICES</string>
     <string name="section_sync">BLOCKLIST SYNC</string>
     <string name="section_sources">FILTER SOURCES</string>
     <string name="profile_light">Light</string>
@@ -76,14 +85,22 @@ Enable DNS-only VPN to monitor live queries.</string>
     <!-- Settings -->
     <string name="section_appearance">APPEARANCE</string>
     <string name="section_dns">DNS &amp; ENGINE</string>
+    <string name="section_diagnostics">DIAGNOSTICS &amp; TOOLS</string>
     <string name="section_backup">BACKUP &amp; RESTORE</string>
 
     <string name="battery_optimization_label">Battery Optimization</string>
-    <string name="upstream_dns_label">Upstream DNS Resolver</string>
+    <string name="status_notification_label">Status Notification</string>
+    <string name="bypassed_apps_label">App Bypass (Split Tunneling)</string>
+    <string name="upstream_dns_label">Primary Upstream DNS</string>
+    <string name="fallback_dns_label">Fallback DNS Resolver</string>
     <string name="block_response_label">Blocked Response Mode</string>
+    <string name="cname_cloaking_label">CNAME Cloaking Protection</string>
     <string name="ipv6_filtering_label">IPv6 DNS Filtering</string>
     <string name="auto_start_boot_label">Auto-start on device boot</string>
     <string name="auto_pause_captive_label">Auto-bypass on Captive Portal</string>
+    <string name="trusted_wifi_label">Trusted Wi-Fi (Auto-pause)</string>
+    <string name="self_test_label">Shield &amp; DNS Self-Test</string>
+    <string name="rule_tester_label">Domain / Rule Tester</string>
     <string name="export_json">Export JSON</string>
     <string name="import_json">Import JSON</string>
 

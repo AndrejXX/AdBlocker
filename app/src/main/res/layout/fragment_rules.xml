@@ -8,55 +8,93 @@
     android:paddingHorizontal="16dp"
     android:paddingTop="14dp">
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Rules &amp; Apps"
-        android:textColor="@color/ba_text_primary"
-        android:textSize="20sp"
-        android:textStyle="bold" />
-
-    <com.google.android.material.chip.ChipGroup
-        android:id="@+id/chipGroupRulesTab"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        app:selectionRequired="true"
-        app:singleSelection="true">
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-        <com.google.android.material.chip.Chip
-            android:id="@+id/chipTabWhitelist"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
+        <TextView
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:checked="true"
-            android:text="@string/tab_whitelist"
-            android:textColor="@color/ba_green"
-            app:chipBackgroundColor="@color/ba_surface"
-            app:chipStrokeColor="@color/ba_outline" />
+            android:layout_weight="1"
+            android:text="Rules &amp; Apps"
+            android:textColor="@color/ba_text_primary"
+            android:textSize="20sp"
+            android:textStyle="bold" />
 
-        <com.google.android.material.chip.Chip
-            android:id="@+id/chipTabBlacklist"
-            style="@style/Widget.Material3.Chip.Filter"
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnOpenRuleTester"
+            style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/tab_blacklist"
-            android:textColor="@color/ba_danger"
-            app:chipBackgroundColor="@color/ba_surface"
-            app:chipStrokeColor="@color/ba_outline" />
-
-        <com.google.android.material.chip.Chip
-            android:id="@+id/chipTabApps"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/tab_apps"
+            android:layout_height="34dp"
+            android:minHeight="0dp"
+            android:paddingHorizontal="12dp"
+            android:text="@string/test_domain"
             android:textColor="@color/ba_blue"
-            app:chipBackgroundColor="@color/ba_surface"
-            app:chipStrokeColor="@color/ba_outline" />
-    </com.google.android.material.chip.ChipGroup>
+            android:textSize="11sp"
+            app:cornerRadius="10dp"
+            app:strokeColor="@color/ba_outline" />
+    </LinearLayout>
 
-    <!-- Domain Rules Panel -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:scrollbars="none">
+
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/chipGroupRulesTab"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            app:selectionRequired="true"
+            app:singleLine="true"
+            app:singleSelection="true">
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipTabWhitelist"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checked="true"
+                android:text="@string/tab_whitelist"
+                android:textColor="@color/ba_green"
+                app:chipBackgroundColor="@color/ba_surface"
+                app:chipStrokeColor="@color/ba_outline" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipTabBlacklist"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/tab_blacklist"
+                android:textColor="@color/ba_danger"
+                app:chipBackgroundColor="@color/ba_surface"
+                app:chipStrokeColor="@color/ba_outline" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipTabRewrites"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/tab_rewrites"
+                android:textColor="@color/ba_purple"
+                app:chipBackgroundColor="@color/ba_surface"
+                app:chipStrokeColor="@color/ba_outline" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipTabApps"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/tab_apps"
+                android:textColor="@color/ba_blue"
+                app:chipBackgroundColor="@color/ba_surface"
+                app:chipStrokeColor="@color/ba_outline" />
+        </com.google.android.material.chip.ChipGroup>
+    </HorizontalScrollView>
+
+    <!-- Domain Rules Panel (Whitelist / Blacklist) -->
     <LinearLayout
         android:id="@+id/panelDomainRules"
         android:layout_width="match_parent"
@@ -185,6 +223,103 @@
             android:visibility="gone" />
     </LinearLayout>
 
+    <!-- Local DNS Rewrites Panel -->
+    <LinearLayout
+        android:id="@+id/panelRewrites"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_ba_card"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <EditText
+                android:id="@+id/etRewriteDomain"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:background="@drawable/bg_ba_input"
+                android:hint="@string/rewrite_domain_hint"
+                android:inputType="textNoSuggestions|textUri"
+                android:paddingHorizontal="12dp"
+                android:singleLine="true"
+                android:textColor="@color/ba_text_primary"
+                android:textColorHint="@color/ba_text_tertiary"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/etRewriteIp"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_ba_input"
+                    android:hint="@string/rewrite_ip_hint"
+                    android:inputType="textNoSuggestions"
+                    android:paddingHorizontal="12dp"
+                    android:singleLine="true"
+                    android:textColor="@color/ba_text_primary"
+                    android:textColorHint="@color/ba_text_tertiary"
+                    android:textSize="13sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnAddRewrite"
+                    android:layout_width="wrap_content"
+                    android:layout_height="42dp"
+                    android:layout_marginStart="8dp"
+                    android:minWidth="64dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="14dp"
+                    android:text="@string/add_rule"
+                    android:textColor="@color/ba_bg"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/ba_purple"
+                    app:cornerRadius="10dp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="6dp"
+            android:text="Map local hostnames directly to LAN IPv4/IPv6 addresses (e.g. nas.local -> 192.168.1.50)."
+            android:textColor="@color/ba_text_secondary"
+            android:textSize="11sp" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rvRewrites"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipToPadding="false"
+            android:paddingBottom="96dp" />
+
+        <TextView
+            android:id="@+id/tvEmptyRewrites"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:padding="24dp"
+            android:text="No DNS rewrites yet."
+            android:textColor="@color/ba_text_tertiary"
+            android:textSize="13sp"
+            android:visibility="gone" />
+    </LinearLayout>
+
     <!-- Per-App Split Tunneling Panel -->
     <LinearLayout
         android:id="@+id/panelApps"
@@ -194,6 +329,14 @@
         android:layout_weight="1"
         android:orientation="vertical"
         android:visibility="gone">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:text="Toggle ON to let an app bypass NullShield DNS filtering completely."
+            android:textColor="@color/ba_text_secondary"
+            android:textSize="11sp" />
 
         <EditText
             android:id="@+id/etSearchApps"
@@ -221,7 +364,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="0 apps bypassed"
+                android:text="0 apps bypassing filter"
                 android:textColor="@color/ba_text_secondary"
                 android:textSize="12sp" />
 

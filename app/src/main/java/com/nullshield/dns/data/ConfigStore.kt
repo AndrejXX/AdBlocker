@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.InetAddress
 import java.util.Locale
 import java.util.UUID
 
@@ -69,6 +70,47 @@ class ConfigStore(private val context: Context) {
         val normalized = domain.lowercase(Locale.ROOT)
         update { cfg ->
             cfg.copy(userBlacklist = cfg.userBlacklist.filterNot { it.domain == normalized })
+        }
+    }
+
+    fun addRewrite(rawDomain: String, rawIp: String): Boolean {
+        val normalized = normalizeDomain(rawDomain) ?: return false
+        val ip = normalizeIpLiteral(rawIp) ?: return false
+        update { cfg ->
+            val updated = cfg.dnsRewrites.filterNot { it.domain == normalized } +
+                DnsRewriteRule(normalized, ip, System.currentTimeMillis())
+            cfg.copy(dnsRewrites = updated.sortedBy { it.domain })
+        }
+        return true
+    }
+
+    fun removeRewrite(domain: String) {
+        val normalized = domain.lowercase(Locale.ROOT)
+        update { cfg ->
+            cfg.copy(dnsRewrites = cfg.dnsRewrites.filterNot { it.domain == normalized })
+        }
+    }
+
+    fun setQuickBlockEnabled(serviceId: String, enabled: Boolean) {
+        update { cfg ->
+            val next = cfg.quickBlockIds.toMutableSet()
+            if (enabled) next.add(serviceId) else next.remove(serviceId)
+            cfg.copy(quickBlockIds = next)
+        }
+    }
+
+    fun addTrustedWifi(rawSsid: String): Boolean {
+        val clean = rawSsid.trim().trim('"')
+        if (clean.isBlank() || clean == "<unknown ssid>") return false
+        update { cfg ->
+            cfg.copy(trustedWifiSsids = cfg.trustedWifiSsids + clean)
+        }
+        return true
+    }
+
+    fun removeTrustedWifi(ssid: String) {
+        update { cfg ->
+            cfg.copy(trustedWifiSsids = cfg.trustedWifiSsids.filterNot { it.equals(ssid, ignoreCase = true) }.toSet())
         }
     }
 
@@ -239,21 +281,42 @@ class ConfigStore(private val context: Context) {
 
     private fun toJson(cfg: AppConfig): JSONObject {
         val obj = JSONObject()
-        obj.put("schemaVersion", 3)
+        obj.put("schemaVersion", 4)
         obj.put("profile", cfg.profile.name)
         obj.put("accentColor", cfg.accentColor.name)
         obj.put("upstreamId", cfg.upstreamId)
+        obj.put("fallbackUpstreamId", cfg.fallbackUpstreamId)
         obj.put("customUpstreamProtocol", cfg.customUpstreamProtocol.name)
         obj.put("customUpstreamEndpoint", cfg.customUpstreamEndpoint)
         obj.put("customUpstreamHost", cfg.customUpstreamHost)
         obj.put("customUpstreamPort", cfg.customUpstreamPort)
         obj.put("blockMode", cfg.blockMode.name)
+        obj.put("cnameCloakingEnabled", cfg.cnameCloakingEnabled)
         obj.put("ipv6Enabled", cfg.ipv6Enabled)
         obj.put("autoStartOnBoot", cfg.autoStartOnBoot)
         obj.put("syncWifiOnly", cfg.syncWifiOnly)
         obj.put("autoPauseCaptivePortal", cfg.autoPauseCaptivePortal)
+        obj.put("trustedWifiEnabled", cfg.trustedWifiEnabled)
         obj.put("lastGlobalSyncMs", cfg.lastGlobalSyncMs)
         obj.put("compiledRuleCount", cfg.compiledRuleCount)
+
+        val trustedArr = JSONArray()
+        cfg.trustedWifiSsids.sorted().forEach { trustedArr.put(it) }
+        obj.put("trustedWifiSsids", trustedArr)
+
+        val qbArr = JSONArray()
+        cfg.quickBlockIds.sorted().forEach { qbArr.put(it) }
+        obj.put("quickBlockIds", qbArr)
+
+        val rwArr = JSONArray()
+        cfg.dnsRewrites.forEach { rw ->
+            val ro = JSONObject()
+            ro.put("domain", rw.domain)
+            ro.put("targetIp", rw.targetIp)
+            ro.put("addedAtMs", rw.addedAtMs)
+            rwArr.put(ro)
+        }
+        obj.put("dnsRewrites", rwArr)
 
         val excludedArr = JSONArray()
         cfg.excludedPackages.sorted().forEach { excludedArr.put(it) }
@@ -325,12 +388,18 @@ class ConfigStore(private val context: Context) {
             parsedSources.addAll(defaultSources)
         }
 
-        val excluded = mutableSetOf<String>()
-        val exArr = obj.optJSONArray("excludedPackages")
-        if (exArr != null) {
-            for (i in 0 until exArr.length()) {
-                val pkg = exArr.optString(i)
-                if (pkg.isNotBlank()) excluded.add(pkg)
+        val excluded = readStringSet(obj.optJSONArray("excludedPackages"))
+        val trustedSsids = readStringSet(obj.optJSONArray("trustedWifiSsids"))
+        val quickBlockIds = readStringSet(obj.optJSONArray("quickBlockIds"))
+
+        val rewrites = mutableListOf<DnsRewriteRule>()
+        val rwArr = obj.optJSONArray("dnsRewrites")
+        if (rwArr != null) {
+            for (i in 0 until rwArr.length()) {
+                val ro = rwArr.optJSONObject(i) ?: continue
+                val dom = normalizeDomain(ro.optString("domain")) ?: continue
+                val ip = normalizeIpLiteral(ro.optString("targetIp")) ?: continue
+                rewrites.add(DnsRewriteRule(dom, ip, ro.optLong("addedAtMs", System.currentTimeMillis())))
             }
         }
 
@@ -338,15 +407,21 @@ class ConfigStore(private val context: Context) {
             profile = runCatching { FilterProfile.valueOf(obj.optString("profile", "BALANCED")) }.getOrDefault(FilterProfile.BALANCED),
             accentColor = runCatching { AccentColor.valueOf(obj.optString("accentColor", "GREEN")) }.getOrDefault(AccentColor.GREEN),
             upstreamId = obj.optString("upstreamId", "cloudflare_doh"),
+            fallbackUpstreamId = obj.optString("fallbackUpstreamId", "cloudflare_udp"),
             customUpstreamProtocol = runCatching { DnsProtocol.valueOf(obj.optString("customUpstreamProtocol", "DOH")) }.getOrDefault(DnsProtocol.DOH),
             customUpstreamEndpoint = obj.optString("customUpstreamEndpoint", "https://cloudflare-dns.com/dns-query"),
             customUpstreamHost = obj.optString("customUpstreamHost", ""),
             customUpstreamPort = obj.optInt("customUpstreamPort", 853),
             blockMode = runCatching { BlockMode.valueOf(obj.optString("blockMode", "ZERO_IP")) }.getOrDefault(BlockMode.ZERO_IP),
+            cnameCloakingEnabled = obj.optBoolean("cnameCloakingEnabled", true),
             ipv6Enabled = obj.optBoolean("ipv6Enabled", true),
             autoStartOnBoot = obj.optBoolean("autoStartOnBoot", true),
             syncWifiOnly = obj.optBoolean("syncWifiOnly", true),
             autoPauseCaptivePortal = obj.optBoolean("autoPauseCaptivePortal", true),
+            trustedWifiEnabled = obj.optBoolean("trustedWifiEnabled", false),
+            trustedWifiSsids = trustedSsids,
+            quickBlockIds = quickBlockIds,
+            dnsRewrites = rewrites.sortedBy { it.domain },
             excludedPackages = excluded,
             userWhitelist = parseRules(obj.optJSONArray("userWhitelist")),
             userBlacklist = parseRules(obj.optJSONArray("userBlacklist")),
@@ -354,6 +429,16 @@ class ConfigStore(private val context: Context) {
             lastGlobalSyncMs = obj.optLong("lastGlobalSyncMs", 0L),
             compiledRuleCount = obj.optInt("compiledRuleCount", 0)
         )
+    }
+
+    private fun readStringSet(arr: JSONArray?): Set<String> {
+        if (arr == null) return emptySet()
+        val set = mutableSetOf<String>()
+        for (i in 0 until arr.length()) {
+            val s = arr.optString(i)
+            if (s.isNotBlank()) set.add(s)
+        }
+        return set
     }
 
     private fun parseRules(arr: JSONArray?): List<DomainRule> {
@@ -388,6 +473,19 @@ class ConfigStore(private val context: Context) {
             }
             if (s.contains("..")) return null
             return s
+        }
+
+        fun normalizeIpLiteral(raw: String): String? {
+            val s = raw.trim()
+            if (s.isEmpty()) return null
+            val looksIpv4 = s.matches(Regex("^\d{1,3}(\.\d{1,3}){3}$"))
+            val looksIpv6 = s.contains(':') && s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }
+            if (!looksIpv4 && !looksIpv6) return null
+            return try {
+                InetAddress.getByName(s).hostAddress
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 }

@@ -6,15 +6,23 @@
     android:background="@drawable/bg_ba_card"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingHorizontal="12dp"
+    android:paddingHorizontal="10dp"
     android:paddingVertical="10dp">
 
     <View
         android:id="@+id/viewStatusIndicator"
         android:layout_width="3dp"
-        android:layout_height="32dp"
-        android:layout_marginEnd="10dp"
+        android:layout_height="34dp"
+        android:layout_marginEnd="8dp"
         android:background="@color/ba_green" />
+
+    <ImageView
+        android:id="@+id/ivLogAppIcon"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:layout_marginEnd="8dp"
+        android:contentDescription="Source app"
+        android:visibility="gone" />
 
     <LinearLayout
         android:layout_width="0dp"

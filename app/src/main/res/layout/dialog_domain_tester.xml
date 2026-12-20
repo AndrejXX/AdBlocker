@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="18dp">
+
+    <EditText
+        android:id="@+id/etTestDomain"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:background="@drawable/bg_ba_input"
+        android:hint="e.g. ads.doubleclick.net"
+        android:inputType="textUri|textNoSuggestions"
+        android:paddingHorizontal="12dp"
+        android:singleLine="true"
+        android:textColor="@color/ba_text_primary"
+        android:textColorHint="@color/ba_text_tertiary"
+        android:textSize="13sp" />
+
+    <LinearLayout
+        android:id="@+id/boxTestResult"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_ba_card"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvTestVerdict"
+            style="@style/BaMonoCounter"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvTestDetail"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textColor="@color/ba_text_secondary"
+            android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>

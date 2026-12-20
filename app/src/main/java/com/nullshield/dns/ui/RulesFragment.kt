@@ -19,10 +19,12 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
+import com.nullshield.dns.data.DnsRewriteRule
 import com.nullshield.dns.data.DomainRule
 import com.nullshield.dns.databinding.FragmentRulesBinding
 import com.nullshield.dns.databinding.ItemAppEntryBinding
 import com.nullshield.dns.databinding.ItemDomainRuleBinding
+import com.nullshield.dns.databinding.ItemRewriteRuleBinding
 import com.nullshield.dns.vpn.NullShieldVpnService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -31,12 +33,12 @@ import java.util.Locale
 
 class RulesFragment : Fragment() {
 
-    private enum class RulesTab { WHITELIST, BLACKLIST, APPS }
+    private enum class RulesTab { WHITELIST, BLACKLIST, REWRITES, APPS }
 
     private data class AppEntry(
         val packageName: String,
         val label: String,
-        val isSystem: Boolean,
+        val isHeadlessSystem: Boolean,
         val icon: Drawable
     )
 
@@ -47,12 +49,14 @@ class RulesFragment : Fragment() {
         get() = requireActivity().application as NullShieldApp
 
     private var currentTab = RulesTab.WHITELIST
+    private var pendingOpenApps = false
     private var installedApps: List<AppEntry> = emptyList()
     private var appsLoaded = false
     private var appSearchQuery = ""
     private var showSystemApps = false
 
     private lateinit var domainAdapter: DomainRuleAdapter
+    private lateinit var rewriteAdapter: RewriteRuleAdapter
     private lateinit var appsAdapter: AppsAdapter
 
     private val importTxtLauncher = registerForActivityResult(
@@ -99,6 +103,10 @@ class RulesFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        binding.btnOpenRuleTester.setOnClickListener {
+            DomainTesterDialog.show(requireContext(), app)
+        }
+
         domainAdapter = DomainRuleAdapter { rule ->
             if (currentTab == RulesTab.WHITELIST) {
                 app.configStore.removeWhitelist(rule.domain)
@@ -106,21 +114,32 @@ class RulesFragment : Fragment() {
                 app.configStore.removeBlacklist(rule.domain)
             }
         }
-
         binding.rvDomainRules.layoutManager = LinearLayoutManager(requireContext())
         binding.rvDomainRules.adapter = domainAdapter
 
-        appsAdapter = AppsAdapter { pkg, excluded ->
-            app.configStore.setAppExcluded(pkg, excluded)
-            NullShieldVpnService.reload(requireContext())
+        rewriteAdapter = RewriteRuleAdapter { rule ->
+            app.configStore.removeRewrite(rule.domain)
         }
+        binding.rvRewrites.layoutManager = LinearLayoutManager(requireContext())
+        binding.rvRewrites.adapter = rewriteAdapter
 
+        appsAdapter = AppsAdapter { entry, excluded ->
+            app.configStore.setAppExcluded(entry.packageName, excluded)
+            NullShieldVpnService.reload(requireContext())
+            val msg = if (excluded) {
+                "${entry.label}: bypasses filtering"
+            } else {
+                "${entry.label}: filtering enabled"
+            }
+            Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
+        }
         binding.rvApps.layoutManager = LinearLayoutManager(requireContext())
         binding.rvApps.adapter = appsAdapter
 
         binding.chipGroupRulesTab.setOnCheckedStateChangeListener { _, checkedIds ->
             currentTab = when (checkedIds.firstOrNull()) {
                 R.id.chipTabBlacklist -> RulesTab.BLACKLIST
+                R.id.chipTabRewrites -> RulesTab.REWRITES
                 R.id.chipTabApps -> RulesTab.APPS
                 else -> RulesTab.WHITELIST
             }
@@ -140,6 +159,18 @@ class RulesFragment : Fragment() {
                 binding.etAddDomain.text?.clear()
             } else {
                 Toast.makeText(requireContext(), "Enter a valid domain (e.g. example.com)", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        binding.btnAddRewrite.setOnClickListener {
+            val dom = binding.etRewriteDomain.text?.toString() ?: ""
+            val ip = binding.etRewriteIp.text?.toString() ?: ""
+            if (app.configStore.addRewrite(dom, ip)) {
+                binding.etRewriteDomain.text?.clear()
+                binding.etRewriteIp.text?.clear()
+                Toast.makeText(requireContext(), "DNS rewrite saved", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(requireContext(), "Enter a valid domain and IPv4/IPv6 address", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -171,36 +202,56 @@ class RulesFragment : Fragment() {
             }
         }
 
-        renderTabVisibility()
+        if (pendingOpenApps) {
+            pendingOpenApps = false
+            binding.chipGroupRulesTab.check(R.id.chipTabApps)
+        } else {
+            renderTabVisibility()
+        }
+    }
+
+    fun openAppsTab() {
+        if (_binding == null) {
+            pendingOpenApps = true
+            return
+        }
+        binding.chipGroupRulesTab.check(R.id.chipTabApps)
     }
 
     private fun renderTabVisibility() {
-        if (currentTab == RulesTab.APPS) {
-            binding.panelDomainRules.visibility = View.GONE
-            binding.panelApps.visibility = View.VISIBLE
-            if (!appsLoaded) loadInstalledApps()
-        } else {
-            binding.panelDomainRules.visibility = View.VISIBLE
-            binding.panelApps.visibility = View.GONE
-            binding.tvRulePriorityHint.text = if (currentTab == RulesTab.WHITELIST) {
-                "Priority #1: Whitelist always overrides Blacklist and external blocklists."
-            } else {
-                "Priority #2: Blacklist overrides external lists (but yields to Whitelist)."
-            }
+        binding.panelDomainRules.visibility =
+            if (currentTab == RulesTab.WHITELIST || currentTab == RulesTab.BLACKLIST) View.VISIBLE else View.GONE
+        binding.panelRewrites.visibility = if (currentTab == RulesTab.REWRITES) View.VISIBLE else View.GONE
+        binding.panelApps.visibility = if (currentTab == RulesTab.APPS) View.VISIBLE else View.GONE
+
+        if (currentTab == RulesTab.APPS && !appsLoaded) {
+            loadInstalledApps()
+        } else if (currentTab == RulesTab.WHITELIST) {
+            binding.tvRulePriorityHint.text = "Priority #1: Whitelist always overrides Blacklist, Quick Block & external lists."
+        } else if (currentTab == RulesTab.BLACKLIST) {
+            binding.tvRulePriorityHint.text = "Priority #2: Blacklist overrides external lists (but yields to Whitelist)."
         }
     }
 
     private fun renderCurrentData() {
         val cfg = app.configStore.current
-        if (currentTab == RulesTab.WHITELIST) {
-            domainAdapter.submit(cfg.userWhitelist)
-            binding.tvEmptyRules.visibility = if (cfg.userWhitelist.isEmpty()) View.VISIBLE else View.GONE
-        } else if (currentTab == RulesTab.BLACKLIST) {
-            domainAdapter.submit(cfg.userBlacklist)
-            binding.tvEmptyRules.visibility = if (cfg.userBlacklist.isEmpty()) View.VISIBLE else View.GONE
-        } else {
-            binding.tvExcludedAppsCount.text = "${cfg.excludedPackages.size} apps bypassed"
-            renderAppsList()
+        when (currentTab) {
+            RulesTab.WHITELIST -> {
+                domainAdapter.submit(cfg.userWhitelist)
+                binding.tvEmptyRules.visibility = if (cfg.userWhitelist.isEmpty()) View.VISIBLE else View.GONE
+            }
+            RulesTab.BLACKLIST -> {
+                domainAdapter.submit(cfg.userBlacklist)
+                binding.tvEmptyRules.visibility = if (cfg.userBlacklist.isEmpty()) View.VISIBLE else View.GONE
+            }
+            RulesTab.REWRITES -> {
+                rewriteAdapter.submit(cfg.dnsRewrites)
+                binding.tvEmptyRewrites.visibility = if (cfg.dnsRewrites.isEmpty()) View.VISIBLE else View.GONE
+            }
+            RulesTab.APPS -> {
+                binding.tvExcludedAppsCount.text = "${cfg.excludedPackages.size} apps bypassing filter"
+                renderAppsList()
+            }
         }
     }
 
@@ -214,10 +265,12 @@ class RulesFragment : Fragment() {
                 apps.filter { it.packageName != selfPkg }
                     .map { info ->
                         val isSys = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                        val hasLauncher = pm.getLaunchIntentForPackage(info.packageName) != null
+                        val isHeadlessSys = isSys && !hasLauncher
                         AppEntry(
                             packageName = info.packageName,
                             label = pm.getApplicationLabel(info).toString(),
-                            isSystem = isSys,
+                            isHeadlessSystem = isHeadlessSys,
                             icon = pm.getApplicationIcon(info)
                         )
                     }
@@ -234,10 +287,10 @@ class RulesFragment : Fragment() {
     private fun renderAppsList() {
         if (!appsLoaded) return
         val excluded = app.configStore.current.excludedPackages
-        binding.tvExcludedAppsCount.text = "${excluded.size} apps bypassed"
+        binding.tvExcludedAppsCount.text = "${excluded.size} apps bypassing filter"
 
         val filtered = installedApps.filter { entry ->
-            val sysOk = showSystemApps || !entry.isSystem || entry.packageName in excluded
+            val sysOk = showSystemApps || !entry.isHeadlessSystem || entry.packageName in excluded
             val queryOk = appSearchQuery.isEmpty() ||
                 entry.label.lowercase(Locale.ROOT).contains(appSearchQuery) ||
                 entry.packageName.lowercase(Locale.ROOT).contains(appSearchQuery)
@@ -283,8 +336,36 @@ class RulesFragment : Fragment() {
         class VH(val binding: ItemDomainRuleBinding) : RecyclerView.ViewHolder(binding.root)
     }
 
+    private class RewriteRuleAdapter(
+        private val onDelete: (DnsRewriteRule) -> Unit
+    ) : RecyclerView.Adapter<RewriteRuleAdapter.VH>() {
+
+        private var items: List<DnsRewriteRule> = emptyList()
+
+        fun submit(newItems: List<DnsRewriteRule>) {
+            items = newItems
+            notifyDataSetChanged()
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            val b = ItemRewriteRuleBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+            return VH(b)
+        }
+
+        override fun getItemCount(): Int = items.size
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val rule = items[position]
+            holder.binding.tvRewriteDomain.text = rule.domain
+            holder.binding.tvRewriteTargetIp.text = "-> ${rule.targetIp}"
+            holder.binding.btnDeleteRewrite.setOnClickListener { onDelete(rule) }
+        }
+
+        class VH(val binding: ItemRewriteRuleBinding) : RecyclerView.ViewHolder(binding.root)
+    }
+
     private class AppsAdapter(
-        private val onToggle: (String, Boolean) -> Unit
+        private val onToggle: (AppEntry, Boolean) -> Unit
     ) : RecyclerView.Adapter<AppsAdapter.VH>() {
 
         private var items: List<AppEntry> = emptyList()
@@ -309,10 +390,14 @@ class RulesFragment : Fragment() {
             holder.binding.tvAppName.text = entry.label
             holder.binding.tvAppPackage.text = entry.packageName
 
+            val bypassed = entry.packageName in excludedSet
             holder.binding.switchBypassApp.setOnCheckedChangeListener(null)
-            holder.binding.switchBypassApp.isChecked = entry.packageName in excludedSet
+            holder.binding.switchBypassApp.isChecked = bypassed
             holder.binding.switchBypassApp.setOnCheckedChangeListener { _, isChecked ->
-                onToggle(entry.packageName, isChecked)
+                onToggle(entry, isChecked)
+            }
+            holder.binding.root.setOnClickListener {
+                holder.binding.switchBypassApp.toggle()
             }
         }
 
