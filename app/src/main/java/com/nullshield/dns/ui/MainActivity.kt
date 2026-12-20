@@ -22,7 +22,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
 import com.nullshield.dns.data.AccentColor
-import com.nullshield.dns.data.RoutingMode
 import com.nullshield.dns.databinding.ActivityMainBinding
 import com.nullshield.dns.vpn.NullShieldVpnService
 import com.nullshield.dns.vpn.RuntimeState
@@ -125,10 +124,6 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         RuntimeState.refreshSystemNetworkFlags(this)
-        app.shizukuManager.refreshStatusSync()
-        lifecycleScope.launch {
-            app.shizukuManager.refreshExtendedSystemState()
-        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -227,10 +222,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun requestStartVpn() {
-        // Ensure routing mode is LOCAL_VPN when explicitly starting VPN
-        if (app.configStore.current.routingMode != RoutingMode.LOCAL_VPN) {
-            app.configStore.update { it.copy(routingMode = RoutingMode.LOCAL_VPN) }
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 this,

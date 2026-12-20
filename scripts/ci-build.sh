@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Clean up legacy Shizuku files removed in v1.2.0
+rm -rf app/src/main/java/com/nullshield/dns/shizuku \
+       app/src/main/aidl \
+       app/src/main/res/layout/sheet_routing_mode.xml
+
 if [ -n "${KEYSTORE_BASE64:-}" ]; then
   echo "Using keystore from GitHub Secrets..."
   mkdir -p signing
@@ -11,8 +16,8 @@ else
   export SIGNING_KEYSTORE_PATH="$PWD/signing/nullshield.jks"
 fi
 
-VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "1.1.0")
-VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts || echo "2")
+VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "1.2.0")
+VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts || echo "7")
 APK_NAME="NullShield-v${VERSION_NAME}-b${VERSION_CODE}"
 
 echo "Building ${APK_NAME}..."

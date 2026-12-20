@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import com.nullshield.dns.NullShieldApp
-import com.nullshield.dns.data.RoutingMode
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -14,9 +13,8 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
         val app = context.applicationContext as? NullShieldApp ?: return
-        val cfg = app.configStore.current
-        if (!cfg.autoStartOnBoot) return
-        if (cfg.routingMode == RoutingMode.LOCAL_VPN && VpnService.prepare(context) == null) {
+        if (!app.configStore.current.autoStartOnBoot) return
+        if (VpnService.prepare(context) == null) {
             NullShieldVpnService.start(context)
         }
     }

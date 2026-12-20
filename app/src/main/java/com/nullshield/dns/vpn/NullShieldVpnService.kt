@@ -24,7 +24,6 @@ import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
 import com.nullshield.dns.data.DnsAction
 import com.nullshield.dns.data.DnsReason
-import com.nullshield.dns.data.RoutingMode
 import com.nullshield.dns.data.UpstreamPresets
 import com.nullshield.dns.data.VpnStatus
 import com.nullshield.dns.engine.DnsCodec
@@ -32,7 +31,6 @@ import com.nullshield.dns.engine.DnsUpstreamResolver
 import com.nullshield.dns.engine.IpPacketCodec
 import com.nullshield.dns.engine.ParsedUdpDnsPacket
 import com.nullshield.dns.ui.MainActivity
-import kotlinx.coroutines.launch
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.concurrent.ExecutorService
@@ -74,7 +72,7 @@ class NullShieldVpnService : VpnService() {
     private val resumeRunnable = Runnable {
         if (running.get()) {
             pauseUntilMs = 0L
-            RuntimeState.setVpnStatus(VpnStatus.ACTIVE, 0L, RoutingMode.LOCAL_VPN)
+            RuntimeState.setVpnStatus(VpnStatus.ACTIVE, 0L)
             updateNotification(force = true)
             requestTileRefresh()
         }
@@ -98,7 +96,7 @@ class NullShieldVpnService : VpnService() {
                     pauseUntilMs = until
                     mainHandler.removeCallbacks(resumeRunnable)
                     mainHandler.postDelayed(resumeRunnable, mins * 60_000L)
-                    RuntimeState.setVpnStatus(VpnStatus.PAUSED, until, RoutingMode.LOCAL_VPN)
+                    RuntimeState.setVpnStatus(VpnStatus.PAUSED, until)
                     updateNotification(force = true)
                     requestTileRefresh()
                 }
@@ -108,7 +106,7 @@ class NullShieldVpnService : VpnService() {
                 if (running.get()) {
                     mainHandler.removeCallbacks(resumeRunnable)
                     pauseUntilMs = 0L
-                    RuntimeState.setVpnStatus(VpnStatus.ACTIVE, 0L, RoutingMode.LOCAL_VPN)
+                    RuntimeState.setVpnStatus(VpnStatus.ACTIVE, 0L)
                     updateNotification(force = true)
                     requestTileRefresh()
                 }
@@ -129,7 +127,7 @@ class NullShieldVpnService : VpnService() {
 
     private fun startOrRestartTunnel() {
         if (prepare(this) != null) {
-            RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L, RoutingMode.LOCAL_VPN)
+            RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L)
             stopSelf()
             return
         }
@@ -144,13 +142,6 @@ class NullShieldVpnService : VpnService() {
         closeTunnelResources()
 
         val config = app.configStore.current
-
-        // If Shizuku ADB is ready and Auto Private DNS is enabled, disable Android Private DNS automatically
-        if (config.shizukuAutoPrivateDns && app.shizukuManager.refreshStatusSync().isReady) {
-            app.appScope.launch {
-                app.shizukuManager.disablePrivateDnsForVpn()
-            }
-        }
 
         val builder = Builder()
             .setSession("NullShield DNS")
@@ -193,7 +184,7 @@ class NullShieldVpnService : VpnService() {
         }
 
         if (pfd == null) {
-            RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L, RoutingMode.LOCAL_VPN)
+            RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L)
             stopSelf()
             return
         }
@@ -206,10 +197,10 @@ class NullShieldVpnService : VpnService() {
 
         val now = System.currentTimeMillis()
         if (pauseUntilMs > now) {
-            RuntimeState.setVpnStatus(VpnStatus.PAUSED, pauseUntilMs, RoutingMode.LOCAL_VPN)
+            RuntimeState.setVpnStatus(VpnStatus.PAUSED, pauseUntilMs)
         } else {
             pauseUntilMs = 0L
-            RuntimeState.setVpnStatus(VpnStatus.ACTIVE, 0L, RoutingMode.LOCAL_VPN)
+            RuntimeState.setVpnStatus(VpnStatus.ACTIVE, 0L)
         }
 
         RuntimeState.refreshSystemNetworkFlags(this)
@@ -359,21 +350,7 @@ class NullShieldVpnService : VpnService() {
         mainHandler.removeCallbacks(resumeRunnable)
         pauseUntilMs = 0L
         closeTunnelResources()
-
-        // Restore Android Private DNS if NullShield previously auto-disabled it via Shizuku
-        val cfg = app.configStore.current
-        if (cfg.shizukuAutoPrivateDns &&
-            cfg.routingMode == RoutingMode.LOCAL_VPN &&
-            cfg.savedPrivateDnsMode.isNotBlank()
-        ) {
-            app.appScope.launch {
-                app.shizukuManager.restoreSavedPrivateDns()
-            }
-        }
-
-        if (RuntimeState.current.activeRoutingMode == RoutingMode.LOCAL_VPN) {
-            RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L, RoutingMode.LOCAL_VPN)
-        }
+        RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L)
         requestTileRefresh()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -410,9 +387,7 @@ class NullShieldVpnService : VpnService() {
         unregisterNetworkMonitor()
         mainHandler.removeCallbacks(resumeRunnable)
         closeTunnelResources()
-        if (RuntimeState.current.activeRoutingMode == RoutingMode.LOCAL_VPN) {
-            RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L, RoutingMode.LOCAL_VPN)
-        }
+        RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L)
         requestTileRefresh()
         super.onDestroy()
     }
@@ -558,8 +533,7 @@ class NullShieldVpnService : VpnService() {
         }
 
         fun reload(context: Context) {
-            val rt = RuntimeState.current
-            if (rt.vpnStatus != VpnStatus.INACTIVE && rt.activeRoutingMode == RoutingMode.LOCAL_VPN) {
+            if (RuntimeState.current.vpnStatus != VpnStatus.INACTIVE) {
                 val intent = Intent(context, NullShieldVpnService::class.java).setAction(ACTION_RELOAD)
                 ContextCompat.startForegroundService(context, intent)
             }

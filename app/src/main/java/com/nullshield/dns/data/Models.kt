@@ -18,11 +18,6 @@ enum class FilterProfile {
     CUSTOM
 }
 
-enum class RoutingMode {
-    LOCAL_VPN,
-    SHIZUKU_PRIVATE_DNS
-}
-
 /**
  * Exact 7 BlockAds accent color presets.
  */
@@ -62,21 +57,6 @@ enum class VpnStatus {
     INACTIVE,
     ACTIVE,
     PAUSED
-}
-
-data class ShizukuDotPreset(
-    val name: String,
-    val host: String
-)
-
-object ShizukuDotPresets {
-    val ALL: List<ShizukuDotPreset> = listOf(
-        ShizukuDotPreset("AdGuard DNS (Default)", "dns.adguard-dns.com"),
-        ShizukuDotPreset("Mullvad Base (Ads + Trackers)", "base.dns.mullvad.net"),
-        ShizukuDotPreset("ControlD (Ads & Trackers)", "p2.freedns.controld.com"),
-        ShizukuDotPreset("Quad9 (Malware Blocking)", "dns.quad9.net"),
-        ShizukuDotPreset("Cloudflare Security", "security.cloudflare-dns.com")
-    )
 }
 
 data class UpstreamPreset(
@@ -261,11 +241,6 @@ data class DomainRule(
 data class AppConfig(
     val profile: FilterProfile = FilterProfile.BALANCED,
     val accentColor: AccentColor = AccentColor.GREEN,
-    val routingMode: RoutingMode = RoutingMode.LOCAL_VPN,
-    val shizukuAutoPrivateDns: Boolean = true,
-    val shizukuDotHost: String = "dns.adguard-dns.com",
-    val savedPrivateDnsMode: String = "",
-    val savedPrivateDnsSpecifier: String = "",
     val upstreamId: String = "cloudflare_doh",
     val customUpstreamProtocol: DnsProtocol = DnsProtocol.DOH,
     val customUpstreamEndpoint: String = "https://cloudflare-dns.com/dns-query",

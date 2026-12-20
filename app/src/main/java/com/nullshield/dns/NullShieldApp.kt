@@ -8,7 +8,6 @@ import com.nullshield.dns.data.ActivityLogBuffer
 import com.nullshield.dns.data.ConfigStore
 import com.nullshield.dns.engine.DnsCache
 import com.nullshield.dns.engine.DomainEngine
-import com.nullshield.dns.shizuku.ShizukuManager
 import com.nullshield.dns.sync.ListSyncManager
 import com.nullshield.dns.sync.SyncScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -37,8 +36,6 @@ class NullShieldApp : Application() {
         private set
     lateinit var listSyncManager: ListSyncManager
         private set
-    lateinit var shizukuManager: ShizukuManager
-        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -50,8 +47,6 @@ class NullShieldApp : Application() {
         dnsCache = DnsCache(maxEntries = 2048)
         activityLog = ActivityLogBuffer(capacity = 500)
         listSyncManager = ListSyncManager(this, configStore, domainEngine, dnsCache)
-        shizukuManager = ShizukuManager(this, configStore)
-        shizukuManager.init()
 
         domainEngine.updateUserRules(configStore.current)
 
@@ -60,7 +55,6 @@ class NullShieldApp : Application() {
             if (loadedCount != configStore.current.compiledRuleCount && loadedCount > 0) {
                 configStore.update { it.copy(compiledRuleCount = loadedCount) }
             }
-            shizukuManager.refreshExtendedSystemState()
         }
 
         appScope.launch {

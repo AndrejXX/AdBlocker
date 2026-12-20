@@ -239,14 +239,9 @@ class ConfigStore(private val context: Context) {
 
     private fun toJson(cfg: AppConfig): JSONObject {
         val obj = JSONObject()
-        obj.put("schemaVersion", 2)
+        obj.put("schemaVersion", 3)
         obj.put("profile", cfg.profile.name)
         obj.put("accentColor", cfg.accentColor.name)
-        obj.put("routingMode", cfg.routingMode.name)
-        obj.put("shizukuAutoPrivateDns", cfg.shizukuAutoPrivateDns)
-        obj.put("shizukuDotHost", cfg.shizukuDotHost)
-        obj.put("savedPrivateDnsMode", cfg.savedPrivateDnsMode)
-        obj.put("savedPrivateDnsSpecifier", cfg.savedPrivateDnsSpecifier)
         obj.put("upstreamId", cfg.upstreamId)
         obj.put("customUpstreamProtocol", cfg.customUpstreamProtocol.name)
         obj.put("customUpstreamEndpoint", cfg.customUpstreamEndpoint)
@@ -342,11 +337,6 @@ class ConfigStore(private val context: Context) {
         return AppConfig(
             profile = runCatching { FilterProfile.valueOf(obj.optString("profile", "BALANCED")) }.getOrDefault(FilterProfile.BALANCED),
             accentColor = runCatching { AccentColor.valueOf(obj.optString("accentColor", "GREEN")) }.getOrDefault(AccentColor.GREEN),
-            routingMode = runCatching { RoutingMode.valueOf(obj.optString("routingMode", "LOCAL_VPN")) }.getOrDefault(RoutingMode.LOCAL_VPN),
-            shizukuAutoPrivateDns = obj.optBoolean("shizukuAutoPrivateDns", true),
-            shizukuDotHost = obj.optString("shizukuDotHost", "dns.adguard-dns.com").ifBlank { "dns.adguard-dns.com" },
-            savedPrivateDnsMode = obj.optString("savedPrivateDnsMode", ""),
-            savedPrivateDnsSpecifier = obj.optString("savedPrivateDnsSpecifier", ""),
             upstreamId = obj.optString("upstreamId", "cloudflare_doh"),
             customUpstreamProtocol = runCatching { DnsProtocol.valueOf(obj.optString("customUpstreamProtocol", "DOH")) }.getOrDefault(DnsProtocol.DOH),
             customUpstreamEndpoint = obj.optString("customUpstreamEndpoint", "https://cloudflare-dns.com/dns-query"),

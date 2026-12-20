@@ -1,14 +1,15 @@
 package com.nullshield.dns.ui
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -24,17 +25,11 @@ import com.nullshield.dns.data.AccentColor
 import com.nullshield.dns.data.AppConfig
 import com.nullshield.dns.data.BlockMode
 import com.nullshield.dns.data.DnsProtocol
-import com.nullshield.dns.data.RoutingMode
-import com.nullshield.dns.data.ShizukuDotPresets
 import com.nullshield.dns.data.UpstreamPresets
-import com.nullshield.dns.data.VpnStatus
 import com.nullshield.dns.databinding.DialogCustomDnsBinding
 import com.nullshield.dns.databinding.FragmentSettingsBinding
-import com.nullshield.dns.shizuku.ShizukuManager
-import com.nullshield.dns.shizuku.ShizukuStatus
 import com.nullshield.dns.sync.SyncScheduler
 import com.nullshield.dns.vpn.NullShieldVpnService
-import com.nullshield.dns.vpn.RuntimeState
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -100,19 +95,21 @@ class SettingsFragment : Fragment() {
 
         setupCrashLogButton()
         setupAccentSwatches()
-        setupShizukuControls()
         setupEngineControls()
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch {
-                    app.configStore.config.collect { cfg -> renderConfig(cfg) }
-                }
-                launch {
-                    app.shizukuManager.status.collect { st -> renderShizukuStatus(st) }
+                app.configStore.config.collect { cfg ->
+                    renderConfig(cfg)
+                    renderBatteryStatus(cfg.accentColor)
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        renderBatteryStatus(app.configStore.current.accentColor)
     }
 
     private fun setupCrashLogButton() {
@@ -158,78 +155,10 @@ class SettingsFragment : Fragment() {
         }
     }
 
-    private fun setupShizukuControls() {
-        binding.btnShizukuAction.setOnClickListener {
-            val st = app.shizukuManager.refreshStatusSync()
-            when {
-                !st.installed -> {
-                    Toast.makeText(
-                        requireContext(),
-                        "Install Shizuku app and start via Wireless Debugging",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/")))
-                    } catch (_: Exception) {
-                    }
-                }
-                !st.binderAlive -> {
-                    val launch = requireContext().packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                    if (launch != null) {
-                        startActivity(launch)
-                    } else {
-                        Toast.makeText(requireContext(), "Open Shizuku > Authorized apps and enable NullShield", Toast.LENGTH_LONG).show()
-                    }
-                }
-                !st.permissionGranted -> {
-                    val requested = app.shizukuManager.requestPermission()
-                    if (!requested) {
-                        Toast.makeText(requireContext(), "Unable to request Shizuku permission", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                else -> {
-                    viewLifecycleOwner.lifecycleScope.launch {
-                        app.shizukuManager.refreshExtendedSystemState()
-                        Toast.makeText(requireContext(), "Shizuku status refreshed", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-        }
-
-        binding.switchShizukuAutoPrivateDns.setOnCheckedChangeListener { _, isChecked ->
-            if (suppressUiListeners) return@setOnCheckedChangeListener
-            app.configStore.update { it.copy(shizukuAutoPrivateDns = isChecked) }
-        }
-
-        binding.rowShizukuDotHost.setOnClickListener {
-            showShizukuDotHostDialog()
-        }
-
-        binding.rowShizukuBattery.setOnClickListener {
-            if (app.shizukuManager.isIgnoringBatteryOptimizationsNative()) {
-                Toast.makeText(requireContext(), "NullShield is already whitelisted", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            val st = app.shizukuManager.refreshStatusSync()
-            if (!st.isReady) {
-                requestNativeBatteryExemption()
-                return@setOnClickListener
-            }
-            binding.tvBatteryWhitelistBadge.text = "…"
-            viewLifecycleOwner.lifecycleScope.launch {
-                val ok = app.shizukuManager.whitelistBatteryOptimization()
-                if (ok) {
-                    Toast.makeText(requireContext(), "NullShield added to battery whitelist", Toast.LENGTH_SHORT).show()
-                } else {
-                    requestNativeBatteryExemption()
-                }
-            }
-        }
-    }
-
     private fun setupEngineControls() {
         binding.rowUpstreamDns.setOnClickListener { showUpstreamSelectorDialog() }
         binding.rowBlockMode.setOnClickListener { showBlockModeDialog() }
+        binding.rowBatteryOptimization.setOnClickListener { requestNativeBatteryExemption() }
 
         binding.switchIpv6.setOnCheckedChangeListener { _, isChecked ->
             if (suppressUiListeners) return@setOnCheckedChangeListener
@@ -259,9 +188,6 @@ class SettingsFragment : Fragment() {
     private fun renderConfig(cfg: AppConfig) {
         suppressUiListeners = true
 
-        binding.switchShizukuAutoPrivateDns.isChecked = cfg.shizukuAutoPrivateDns
-        binding.tvShizukuDotHost.text = cfg.shizukuDotHost
-
         binding.tvAccentColorName.text = cfg.accentColor.displayName.uppercase(Locale.US)
         binding.tvAccentColorName.setTextColor(cfg.accentColor.primaryHex)
         binding.checkGreen.visibility = if (cfg.accentColor == AccentColor.GREEN) View.VISIBLE else View.GONE
@@ -287,106 +213,45 @@ class SettingsFragment : Fragment() {
         suppressUiListeners = false
     }
 
-    private fun renderShizukuStatus(st: ShizukuStatus) {
-        val ctx = requireContext()
-        val accent = app.configStore.current.accentColor
-        binding.tvShizukuStatusTitle.text = "Shizuku: ${st.privilegeLabel}"
-
-        when {
-            st.isReady -> {
-                if (st.lastError.isNotBlank()) {
-                    binding.tvShizukuStatusDesc.text = "ADB error: ${st.lastError}"
-                    binding.tvShizukuStatusDesc.setTextColor(ContextCompat.getColor(ctx, R.color.ba_orange))
-                } else {
-                    val dnsInfo = if (st.privateDnsMode == "hostname" && st.privateDnsSpecifier.isNotBlank()) {
-                        "System Private DNS: ${st.privateDnsSpecifier}"
-                    } else {
-                        "System Private DNS: ${st.privateDnsMode.ifBlank { "auto" }}"
-                    }
-                    binding.tvShizukuStatusDesc.text = dnsInfo
-                    binding.tvShizukuStatusDesc.setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_secondary))
-                }
-                binding.btnShizukuAction.text = "Refresh"
-                binding.btnShizukuAction.setTextColor(accent.primaryHex)
-            }
-            st.binderAlive && !st.permissionGranted -> {
-                binding.tvShizukuStatusDesc.text = "Binder active — enable NullShield in Shizuku > Authorized apps or tap Authorize."
-                binding.btnShizukuAction.text = "Authorize"
-                binding.btnShizukuAction.setTextColor(ContextCompat.getColor(ctx, R.color.ba_orange))
-            }
-            st.installed -> {
-                binding.tvShizukuStatusDesc.text = "Shizuku installed (binder not bound yet). Open Shizuku or tap Refresh."
-                binding.btnShizukuAction.text = "Open App"
-                binding.btnShizukuAction.setTextColor(ContextCompat.getColor(ctx, R.color.ba_blue))
-            }
-            else -> {
-                binding.tvShizukuStatusDesc.text = "Optional: install Shizuku for auto Private DNS & VPN-Free DoT mode."
-                binding.btnShizukuAction.text = "Get App"
-                binding.btnShizukuAction.setTextColor(ContextCompat.getColor(ctx, R.color.ba_blue))
-            }
-        }
-
-        if (st.batteryWhitelisted) {
-            binding.tvBatteryWhitelistStatus.text = "Exempted from Android Doze / battery killer"
-            binding.tvBatteryWhitelistBadge.text = "ACTIVE"
-            binding.tvBatteryWhitelistBadge.setTextColor(accent.primaryHex)
+    private fun renderBatteryStatus(accent: AccentColor) {
+        val ctx = context ?: return
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val unrestricted = pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true
+        if (unrestricted) {
+            binding.tvBatteryStatusDesc.text = "Unrestricted · Exempted from Android Doze"
+            binding.tvBatteryStatusBadge.text = "ACTIVE"
+            binding.tvBatteryStatusBadge.setTextColor(accent.primaryHex)
         } else {
-            binding.tvBatteryWhitelistStatus.text = "Tap to exempt NullShield via Shizuku (deviceidle)"
-            binding.tvBatteryWhitelistBadge.text = "APPLY"
-            binding.tvBatteryWhitelistBadge.setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_primary))
+            binding.tvBatteryStatusDesc.text = "Tap to set Unrestricted in Android settings"
+            binding.tvBatteryStatusBadge.text = "SET"
+            binding.tvBatteryStatusBadge.setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_primary))
         }
     }
 
-    private fun showShizukuDotHostDialog() {
-        val presets = ShizukuDotPresets.ALL
-        val labels = presets.map { "${it.name}\n${it.host}" }.toTypedArray() + "Custom DoT Hostname…"
-        val currentHost = app.configStore.current.shizukuDotHost
-        val selectedIdx = presets.indexOfFirst { it.host.equals(currentHost, ignoreCase = true) }
-            .let { if (it >= 0) it else presets.size }
-
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle("VPN-Free Private DNS Host")
-            .setSingleChoiceItems(labels, selectedIdx) { dialog, which ->
-                dialog.dismiss()
-                if (which == presets.size) {
-                    showCustomDotHostInputDialog()
-                } else {
-                    applyNewShizukuDotHost(presets[which].host)
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun showCustomDotHostInputDialog() {
-        val input = EditText(requireContext()).apply {
-            hint = "e.g. dns.adguard-dns.com"
-            setText(app.configStore.current.shizukuDotHost)
-            setPadding(48, 32, 48, 32)
-            setTextColor(ContextCompat.getColor(requireContext(), R.color.ba_text_primary))
-            setHintTextColor(ContextCompat.getColor(requireContext(), R.color.ba_text_tertiary))
+    private fun requestNativeBatteryExemption() {
+        val ctx = requireContext()
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true) {
+            Toast.makeText(ctx, "Battery optimization is already set to Unrestricted", Toast.LENGTH_SHORT).show()
+            return
         }
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle("Custom Private DNS Hostname")
-            .setView(input)
-            .setPositiveButton("Save") { _, _ ->
-                val sanitized = ShizukuManager.sanitizeHostname(input.text?.toString().orEmpty())
-                if (sanitized.isBlank()) {
-                    Toast.makeText(requireContext(), "Enter a valid hostname (no https://)", Toast.LENGTH_SHORT).show()
-                } else {
-                    applyNewShizukuDotHost(sanitized)
-                }
+        try {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:${ctx.packageName}")
             }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun applyNewShizukuDotHost(host: String) {
-        app.configStore.update { it.copy(shizukuDotHost = host) }
-        val rt = RuntimeState.current
-        if (rt.vpnStatus == VpnStatus.ACTIVE && rt.activeRoutingMode == RoutingMode.SHIZUKU_PRIVATE_DNS) {
-            viewLifecycleOwner.lifecycleScope.launch {
-                app.shizukuManager.enableVpnFreePrivateDns(host)
+            startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.parse("package:${ctx.packageName}")
+                        }
+                    )
+                } catch (_: Exception) {
+                }
             }
         }
     }
@@ -483,33 +348,6 @@ class SettingsFragment : Fragment() {
             }
             .setNegativeButton("Cancel", null)
             .show()
-    }
-
-    private fun requestNativeBatteryExemption() {
-        try {
-            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                data = Uri.parse("package:${requireContext().packageName}")
-            }
-            startActivity(intent)
-        } catch (_: Exception) {
-            try {
-                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-            } catch (_: Exception) {
-                try {
-                    startActivity(
-                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.parse("package:${requireContext().packageName}")
-                        }
-                    )
-                } catch (_: Exception) {
-                }
-            }
-        }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        app.shizukuManager.refreshStatusSync()
     }
 
     override fun onDestroyView() {

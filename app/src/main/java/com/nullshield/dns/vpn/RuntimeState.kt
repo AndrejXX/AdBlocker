@@ -5,7 +5,6 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.provider.Settings
-import com.nullshield.dns.data.RoutingMode
 import com.nullshield.dns.data.VpnStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,7 +12,6 @@ import kotlinx.coroutines.flow.asStateFlow
 
 data class RuntimeSnapshot(
     val vpnStatus: VpnStatus = VpnStatus.INACTIVE,
-    val activeRoutingMode: RoutingMode = RoutingMode.LOCAL_VPN,
     val pauseUntilMs: Long = 0L,
     val privateDnsActive: Boolean = false,
     val captivePortalDetected: Boolean = false
@@ -26,15 +24,10 @@ object RuntimeState {
     val current: RuntimeSnapshot
         get() = _state.value
 
-    fun setVpnStatus(
-        status: VpnStatus,
-        pauseUntilMs: Long = 0L,
-        routingMode: RoutingMode = _state.value.activeRoutingMode
-    ) {
+    fun setVpnStatus(status: VpnStatus, pauseUntilMs: Long = 0L) {
         _state.value = _state.value.copy(
             vpnStatus = status,
-            pauseUntilMs = pauseUntilMs,
-            activeRoutingMode = routingMode
+            pauseUntilMs = pauseUntilMs
         )
     }
 

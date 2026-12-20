@@ -31,46 +31,13 @@
                 android:textSize="20sp"
                 android:textStyle="bold" />
 
-            <!-- Shizuku Status Pill -->
-            <LinearLayout
-                android:id="@+id/pillShizuku"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_pill_neutral"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="9dp"
-                android:paddingVertical="4dp">
-
-                <ImageView
-                    android:id="@+id/ivShizukuDot"
-                    android:layout_width="13dp"
-                    android:layout_height="13dp"
-                    android:contentDescription="Shizuku status"
-                    android:src="@drawable/ic_shizuku" />
-
-                <TextView
-                    android:id="@+id/tvShizukuPill"
-                    style="@style/BaMonoCounter"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:text="SHIZUKU"
-                    android:textColor="@color/ba_text_secondary"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
             <TextView
                 android:id="@+id/tvProfileBadge"
                 style="@style/BaMonoCounter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_pill_neutral"
-                android:paddingHorizontal="9dp"
+                android:paddingHorizontal="10dp"
                 android:paddingVertical="4dp"
                 android:text="BALANCED"
                 android:textColor="@color/ba_text_secondary"
@@ -119,41 +86,19 @@
                 android:textColor="@color/ba_text_primary"
                 android:textSize="12sp" />
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnOpenNetworkSettings"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
                 android:layout_marginTop="10dp"
-                android:orientation="horizontal">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnFixPrivateDnsShizuku"
-                    style="@style/Widget.Material3.Button"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="8dp"
-                    android:minHeight="0dp"
-                    android:paddingHorizontal="12dp"
-                    android:text="@string/disable_via_shizuku"
-                    android:textColor="@color/ba_bg"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:visibility="gone"
-                    app:backgroundTint="@color/ba_orange"
-                    app:cornerRadius="8dp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnOpenNetworkSettings"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:minHeight="0dp"
-                    android:paddingHorizontal="12dp"
-                    android:text="@string/open_network_settings"
-                    android:textColor="@color/ba_orange"
-                    android:textSize="11sp"
-                    app:cornerRadius="8dp"
-                    app:strokeColor="@color/ba_orange" />
-            </LinearLayout>
+                android:minHeight="0dp"
+                android:paddingHorizontal="12dp"
+                android:text="@string/open_network_settings"
+                android:textColor="@color/ba_orange"
+                android:textSize="11sp"
+                app:cornerRadius="8dp"
+                app:strokeColor="@color/ba_orange" />
         </LinearLayout>
 
         <!-- Captive Portal Banner -->
@@ -184,7 +129,7 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- BlockAds Hero Section: Status Header + Routing Mode Selector + Pulsing PowerButton -->
+        <!-- BlockAds Hero Section: Status Header + Pulsing PowerButton -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -206,44 +151,12 @@
                 android:id="@+id/tvStatusSubtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="4dp"
                 android:gravity="center"
                 android:text="@string/subtitle_inactive"
                 android:textColor="@color/ba_text_secondary"
                 android:textSize="12sp" />
 
-            <!-- Clickable Routing Mode Selector Pill -->
-            <LinearLayout
-                android:id="@+id/btnRoutingModePill"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/bg_pill_mode"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="14dp"
-                android:paddingVertical="6dp">
-
-                <TextView
-                    android:id="@+id/tvRoutingModePill"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/mode_vpn_label"
-                    android:textColor="@color/ba_text_primary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <ImageView
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
-                    android:layout_marginStart="4dp"
-                    android:contentDescription="Switch routing mode"
-                    android:src="@drawable/ic_chevron_down" />
-            </LinearLayout>
-
-            <!-- Central Pulsing PowerButton -->
             <FrameLayout
                 android:id="@+id/powerButtonContainer"
                 android:layout_width="168dp"
@@ -253,7 +166,6 @@
                 android:contentDescription="Toggle Protection"
                 android:focusable="true">
 
-                <!-- Animated Outer Pulse Ring -->
                 <View
                     android:id="@+id/viewPowerPulse"
                     android:layout_width="156dp"
@@ -262,7 +174,6 @@
                     android:alpha="0.2"
                     android:background="@drawable/bg_power_pulse" />
 
-                <!-- Core Button Circle -->
                 <FrameLayout
                     android:id="@+id/viewPowerCore"
                     android:layout_width="126dp"
@@ -620,7 +531,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="1dp"
-                    android:text="Mode: 0.0.0.0"
+                    android:text="Block: 0.0.0.0 / ::"
                     android:textColor="@color/ba_text_tertiary"
                     android:textSize="11sp" />
             </LinearLayout>

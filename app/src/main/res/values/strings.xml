@@ -13,14 +13,9 @@
     <string name="status_protected">Protected</string>
     <string name="status_unprotected">Unprotected</string>
     <string name="status_paused">Paused</string>
-    <string name="status_vpn_free">VPN-Free Protected</string>
 
     <string name="subtitle_vpn_active">DNS-only local tunnel active</string>
-    <string name="subtitle_vpn_free_active">System Private DNS active via Shizuku</string>
     <string name="subtitle_inactive">Tap power button to start protection</string>
-
-    <string name="mode_vpn_label">DNS-only VPN</string>
-    <string name="mode_shizuku_label">Shizuku Private DNS</string>
 
     <string name="pause_5m">5m</string>
     <string name="pause_15m">15m</string>
@@ -40,9 +35,8 @@
 
     <!-- Warnings -->
     <string name="private_dns_title">Android Private DNS Active</string>
-    <string name="private_dns_desc">System Private DNS bypasses local DNS-only VPN filtering. Turn it off or let Shizuku disable it automatically.</string>
+    <string name="private_dns_desc">System Private DNS bypasses local DNS-only VPN filtering. Set Private DNS to Off in Network settings.</string>
     <string name="open_network_settings">Network Settings</string>
-    <string name="disable_via_shizuku">Disable via Shizuku</string>
 
     <string name="captive_portal_title">Captive Portal Detected</string>
     <string name="captive_portal_desc">Sign in to the Wi-Fi portal. DNS filtering is temporarily bypassed.</string>
@@ -80,14 +74,11 @@ Enable DNS-only VPN to monitor live queries.</string>
     <string name="add_custom_url">Add URL</string>
 
     <!-- Settings -->
-    <string name="section_shizuku">SHIZUKU (ADB / NO ROOT)</string>
     <string name="section_appearance">APPEARANCE</string>
     <string name="section_dns">DNS &amp; ENGINE</string>
     <string name="section_backup">BACKUP &amp; RESTORE</string>
 
-    <string name="shizuku_auto_private_dns">Auto-disable Private DNS on VPN</string>
-    <string name="shizuku_dot_host_label">VPN-Free Private DNS Host</string>
-    <string name="shizuku_battery_whitelist">Battery Optimization Whitelist</string>
+    <string name="battery_optimization_label">Battery Optimization</string>
     <string name="upstream_dns_label">Upstream DNS Resolver</string>
     <string name="block_response_label">Blocked Response Mode</string>
     <string name="ipv6_filtering_label">IPv6 DNS Filtering</string>
