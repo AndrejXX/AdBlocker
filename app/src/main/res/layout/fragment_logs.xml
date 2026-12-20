@@ -24,39 +24,79 @@
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/btnToggleGrouped"
+            style="@style/BaMonoCounter"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_pill_neutral"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="6dp"
+            android:text="LIVE"
+            android:textColor="@color/ba_text_primary"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnExportLogs"
+            style="@style/BaMonoCounter"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_pill_neutral"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="6dp"
+            android:text="EXPORT"
+            android:textColor="@color/ba_blue"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btnClearLog"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_pill_neutral"
+            android:contentDescription="Clear log"
+            android:padding="6dp"
+            android:src="@drawable/ic_clear" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <EditText
+            android:id="@+id/etSearchLog"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_ba_input"
+            android:hint="@string/search_domains_hint"
+            android:imeOptions="actionSearch"
+            android:inputType="textNoSuggestions"
+            android:paddingHorizontal="12dp"
+            android:singleLine="true"
+            android:textColor="@color/ba_text_primary"
+            android:textColorHint="@color/ba_text_tertiary"
+            android:textSize="13sp" />
+
+        <TextView
             android:id="@+id/tvLogCount"
             style="@style/BaMonoCounter"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="10dp"
+            android:layout_marginStart="8dp"
             android:text="0 / 500"
             android:textColor="@color/ba_text_secondary"
-            android:textSize="11sp" />
-
-        <ImageButton
-            android:id="@+id/btnClearLog"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="@drawable/bg_pill_neutral"
-            android:contentDescription="Clear log"
-            android:padding="7dp"
-            android:src="@drawable/ic_clear" />
+            android:textSize="10sp" />
     </LinearLayout>
-
-    <EditText
-        android:id="@+id/etSearchLog"
-        android:layout_width="match_parent"
-        android:layout_height="42dp"
-        android:layout_marginTop="10dp"
-        android:background="@drawable/bg_ba_input"
-        android:hint="@string/search_domains_hint"
-        android:imeOptions="actionSearch"
-        android:inputType="textNoSuggestions"
-        android:paddingHorizontal="12dp"
-        android:singleLine="true"
-        android:textColor="@color/ba_text_primary"
-        android:textColorHint="@color/ba_text_tertiary"
-        android:textSize="13sp" />
 
     <LinearLayout
         android:layout_width="match_parent"

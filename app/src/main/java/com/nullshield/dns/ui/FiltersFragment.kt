@@ -74,9 +74,8 @@ class FiltersFragment : Fragment() {
             SyncScheduler.scheduleDaily(requireContext(), isChecked)
         }
 
-        binding.btnAddCustomSource.setOnClickListener {
-            showAddSourceDialog()
-        }
+        binding.btnOverlapReport.setOnClickListener { showOverlapReportDialog() }
+        binding.btnAddCustomSource.setOnClickListener { showAddSourceDialog() }
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -146,10 +145,16 @@ class FiltersFragment : Fragment() {
             val itemBinding = ItemBlocklistSourceBinding.inflate(inflater, binding.containerSources, false)
             itemBinding.tvSourceName.text = source.name
             val countStr = if (source.domainCount > 0) "${numFmt.format(source.domainCount)} domains" else "Not synced"
+            val overlapStr = if (source.enabled && source.domainCount > 0 && (source.uniqueAddedCount > 0 || source.duplicateCount > 0)) {
+                val pct = ((source.duplicateCount * 100.0) / source.domainCount).toInt().coerceIn(0, 100)
+                " · +${numFmt.format(source.uniqueAddedCount)} unique (${pct}% overlap)"
+            } else {
+                ""
+            }
             itemBinding.tvSourceMeta.text = if (source.lastError != null) {
                 "Error: ${source.lastError} · $countStr"
             } else {
-                "$countStr · ${source.url}"
+                "$countStr$overlapStr"
             }
 
             itemBinding.switchSourceEnabled.setOnCheckedChangeListener(null)
@@ -169,6 +174,41 @@ class FiltersFragment : Fragment() {
 
             binding.containerSources.addView(itemBinding.root)
         }
+    }
+
+    private fun showOverlapReportDialog() {
+        val enabled = app.configStore.current.sources.filter { it.enabled }
+        val msg = if (enabled.isEmpty()) {
+            "No blocklists are currently enabled."
+        } else {
+            val totalRaw = enabled.sumOf { it.domainCount }
+            val totalUnique = enabled.sumOf { it.uniqueAddedCount }
+            val totalDups = enabled.sumOf { it.duplicateCount }
+            if (totalUnique == 0 && totalDups == 0) {
+                "Overlap statistics are computed during compilation. Tap 'Sync Now' (or Recompile) to calculate exact duplicate percentages per list."
+            } else {
+                buildString {
+                    appendLine("Total parsed: ${numFmt.format(totalRaw)}")
+                    appendLine("Unique compiled: ${numFmt.format(totalUnique)}")
+                    appendLine("Duplicates removed: ${numFmt.format(totalDups)}")
+                    appendLine()
+                    for (src in enabled) {
+                        val pct = if (src.domainCount > 0) ((src.duplicateCount * 100.0) / src.domainCount).toInt() else 0
+                        appendLine("• ${src.name}")
+                        appendLine("  Parsed: ${numFmt.format(src.domainCount)} | Unique added: +${numFmt.format(src.uniqueAddedCount)} | Overlap: $pct%")
+                    }
+                }.trim()
+            }
+        }
+
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("Blocklist Overlap Analysis")
+            .setMessage(msg)
+            .setPositiveButton("Close", null)
+            .setNeutralButton("Recompile Now") { _, _ ->
+                app.appScope.launch { app.listSyncManager.syncAll(forceRecompile = true) }
+            }
+            .show()
     }
 
     private fun showAddSourceDialog() {

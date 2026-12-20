@@ -8,6 +8,7 @@ import com.nullshield.dns.data.SyncUiState
 import com.nullshield.dns.engine.CompiledDatabase
 import com.nullshield.dns.engine.DnsCache
 import com.nullshield.dns.engine.DomainEngine
+import com.nullshield.dns.engine.MutableLongHashSet
 import com.nullshield.dns.engine.PrimitiveLongList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -113,11 +114,16 @@ class ListSyncManager(
             val exactBuf = PrimitiveLongList(65536)
             val wildcardBuf = PrimitiveLongList(131072)
             val exceptionBuf = PrimitiveLongList(2048)
+            val seenBlocks = MutableLongHashSet(262144)
+            val overlapMap = HashMap<String, SourceOverlapStats>()
 
             for (source in enabledSources) {
                 val cachedFile = sourceFile(source.id)
                 if (cachedFile.exists() && cachedFile.length() > 0L) {
-                    ListParser.parseIntoBuffers(cachedFile, exactBuf, wildcardBuf, exceptionBuf)
+                    val stats = ListParser.parseIntoBuffersWithOverlap(
+                        cachedFile, exactBuf, wildcardBuf, exceptionBuf, seenBlocks
+                    )
+                    overlapMap[source.id] = stats
                 }
             }
 
@@ -150,8 +156,23 @@ class ListSyncManager(
 
             val now = System.currentTimeMillis()
             val totalRules = compiledDb.totalBlockedRules
-            configStore.update {
-                it.copy(
+            configStore.update { cfgNow ->
+                val updatedSources = cfgNow.sources.map { s ->
+                    val ov = overlapMap[s.id]
+                    if (ov != null) {
+                        s.copy(
+                            domainCount = ov.totalParsed,
+                            uniqueAddedCount = ov.uniqueAdded,
+                            duplicateCount = ov.duplicateCount
+                        )
+                    } else if (!s.enabled) {
+                        s.copy(uniqueAddedCount = 0, duplicateCount = 0)
+                    } else {
+                        s
+                    }
+                }
+                cfgNow.copy(
+                    sources = updatedSources,
                     lastGlobalSyncMs = now,
                     compiledRuleCount = totalRules
                 )

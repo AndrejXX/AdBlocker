@@ -18,6 +18,12 @@ enum class FilterProfile {
     CUSTOM
 }
 
+enum class AppDnsPolicy {
+    FILTER,
+    BYPASS,
+    BLOCK_ALL
+}
+
 enum class AccentColor(
     val displayName: String,
     val primaryHex: Int,
@@ -39,8 +45,11 @@ enum class DnsAction {
 }
 
 enum class DnsReason {
+    TEMP_ALLOW,
     USER_WHITELIST,
     USER_BLACKLIST,
+    APP_BLOCKED,
+    ANTI_DOH_BYPASS,
     QUICK_BLOCK,
     CNAME_CLOAK,
     DNS_REWRITE,
@@ -59,6 +68,25 @@ enum class VpnStatus {
     INACTIVE,
     ACTIVE,
     PAUSED
+}
+
+data class CustomDnsProfile(
+    val id: String,
+    val name: String,
+    val protocol: DnsProtocol,
+    val endpoint: String,
+    val tlsHost: String = "",
+    val port: Int = 53
+) {
+    fun toUpstreamPreset(): UpstreamPreset = UpstreamPreset(
+        id = id,
+        name = "$name (${protocol.name})",
+        shortName = name,
+        protocol = protocol,
+        endpoint = endpoint,
+        tlsHost = tlsHost,
+        port = port
+    )
 }
 
 data class UpstreamPreset(
@@ -147,7 +175,14 @@ object UpstreamPresets {
         )
     )
 
+    fun allAvailable(config: AppConfig): List<UpstreamPreset> {
+        return ALL + config.customDnsProfiles.map { it.toUpstreamPreset() }
+    }
+
     fun resolve(config: AppConfig): UpstreamPreset {
+        config.customDnsProfiles.firstOrNull { it.id == config.upstreamId }?.let {
+            return it.toUpstreamPreset()
+        }
         if (config.upstreamId == CUSTOM_ID) {
             val proto = config.customUpstreamProtocol
             return UpstreamPreset(
@@ -166,8 +201,40 @@ object UpstreamPresets {
     fun resolveFallback(config: AppConfig): UpstreamPreset? {
         val id = config.fallbackUpstreamId
         if (id.isBlank() || id == NONE_ID || id == config.upstreamId) return null
+        config.customDnsProfiles.firstOrNull { it.id == id }?.let {
+            return it.toUpstreamPreset()
+        }
         return ALL.firstOrNull { it.id == id }
     }
+}
+
+object AntiDohDomains {
+    /**
+     * Well-known DoH bootstrap and browser canary domains blocked when Anti-DoH Bypass is enabled.
+     * NullShield itself is excluded from the VPN tunnel, so its own configured upstream DoH is unaffected.
+     */
+    val DOMAINS: Set<String> = setOf(
+        "use-application-dns.net",
+        "mask.icloud.com",
+        "mask-h2.icloud.com",
+        "dns.google",
+        "dns.google.com",
+        "cloudflare-dns.com",
+        "mozilla.cloudflare-dns.com",
+        "chrome.cloudflare-dns.com",
+        "one.one.one.one",
+        "dns.quad9.net",
+        "doh.opendns.com",
+        "dns.nextdns.io",
+        "dns.adguard-dns.com",
+        "dns.adguard.com",
+        "doh.cleanbrowsing.org",
+        "dns.mullvad.net",
+        "base.dns.mullvad.net",
+        "freedns.controld.com",
+        "dns.alidns.com",
+        "doh.pub"
+    )
 }
 
 data class QuickBlockService(
@@ -256,6 +323,8 @@ data class BlocklistSource(
     val lastModified: String? = null,
     val lastSyncMs: Long = 0L,
     val domainCount: Int = 0,
+    val uniqueAddedCount: Int = 0,
+    val duplicateCount: Int = 0,
     val lastError: String? = null
 )
 
@@ -346,8 +415,10 @@ data class AppConfig(
     val customUpstreamEndpoint: String = "https://cloudflare-dns.com/dns-query",
     val customUpstreamHost: String = "",
     val customUpstreamPort: Int = 853,
+    val customDnsProfiles: List<CustomDnsProfile> = emptyList(),
     val blockMode: BlockMode = BlockMode.ZERO_IP,
     val cnameCloakingEnabled: Boolean = true,
+    val antiDohBypassEnabled: Boolean = false,
     val ipv6Enabled: Boolean = true,
     val autoStartOnBoot: Boolean = true,
     val syncWifiOnly: Boolean = true,
@@ -357,9 +428,16 @@ data class AppConfig(
     val quickBlockIds: Set<String> = emptySet(),
     val dnsRewrites: List<DnsRewriteRule> = emptyList(),
     val excludedPackages: Set<String> = emptySet(),
+    val blockedPackages: Set<String> = emptySet(),
     val userWhitelist: List<DomainRule> = emptyList(),
     val userBlacklist: List<DomainRule> = emptyList(),
     val sources: List<BlocklistSource> = DefaultSources.createDefaultList(),
+    val showHomeBlockRate: Boolean = true,
+    val showHomeChart24h: Boolean = true,
+    val showHomeActiveDns: Boolean = true,
+    val showHomeTopInsights: Boolean = true,
+    val showHomeRecentBlocked: Boolean = true,
+    val updateRepo: String = "AndrejXX/AdBlocker",
     val lastGlobalSyncMs: Long = 0L,
     val compiledRuleCount: Int = 0
 )

@@ -10,6 +10,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
@@ -21,6 +22,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
+import com.nullshield.dns.data.AppDnsPolicy
 import com.nullshield.dns.data.DnsAction
 import com.nullshield.dns.data.DnsLogEntry
 import com.nullshield.dns.databinding.FragmentLogsBinding
@@ -35,6 +37,11 @@ class LogsFragment : Fragment() {
 
     private enum class LogFilter { ALL, BLOCKED, ALLOWED }
 
+    private data class DisplayRow(
+        val entry: DnsLogEntry,
+        val groupCount: Int = 1
+    )
+
     private var _binding: FragmentLogsBinding? = null
     private val binding get() = _binding!!
 
@@ -42,13 +49,31 @@ class LogsFragment : Fragment() {
         get() = requireActivity().application as NullShieldApp
 
     private var currentFilter = LogFilter.ALL
+    private var groupedMode = false
+    private var exportAsCsv = true
     private var selectedAppPkg: String = ""
-    private var selectedAppLabel: String = ""
     private var searchQuery = ""
     private var allEntries: List<DnsLogEntry> = emptyList()
+    private var lastFilteredRaw: List<DnsLogEntry> = emptyList()
 
     private val iconCache = LruCache<String, Drawable>(64)
     private lateinit var adapter: LogAdapter
+
+    private val exportLogsLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val text = buildExportPayload(lastFilteredRaw, exportAsCsv)
+            requireContext().contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(text.toByteArray(Charsets.UTF_8))
+            }
+            val fmt = if (exportAsCsv) "CSV" else "TXT"
+            Toast.makeText(requireContext(), "Exported ${lastFilteredRaw.size} entries ($fmt)", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(requireContext(), "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -93,6 +118,32 @@ class LogsFragment : Fragment() {
                 else -> LogFilter.ALL
             }
             applyFilter()
+        }
+
+        binding.btnToggleGrouped.setOnClickListener {
+            groupedMode = !groupedMode
+            val accent = app.configStore.current.accentColor.primaryHex
+            val muted = ContextCompat.getColor(requireContext(), R.color.ba_text_primary)
+            binding.btnToggleGrouped.text = if (groupedMode) "GROUPED" else "LIVE"
+            binding.btnToggleGrouped.setTextColor(if (groupedMode) accent else muted)
+            applyFilter()
+        }
+
+        binding.btnExportLogs.setOnClickListener {
+            if (lastFilteredRaw.isEmpty()) {
+                Toast.makeText(requireContext(), "No log entries to export", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val options = arrayOf("Export as CSV (spreadsheet)", "Export as TXT (plain log)")
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Export Filtered DNS Logs")
+                .setItems(options) { _, which ->
+                    exportAsCsv = (which == 0)
+                    val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                    val ext = if (exportAsCsv) "csv" else "txt"
+                    exportLogsLauncher.launch("nullshield-logs-$stamp.$ext")
+                }
+                .show()
         }
 
         binding.btnFilterApp.setOnClickListener { showAppFilterDialog() }
@@ -154,12 +205,10 @@ class LogsFragment : Fragment() {
                 dialog.dismiss()
                 if (which == 0) {
                     selectedAppPkg = ""
-                    selectedAppLabel = ""
                     binding.btnFilterApp.text = "APP: ALL"
                 } else {
                     val chosen = sortedApps[which - 1]
                     selectedAppPkg = chosen.key
-                    selectedAppLabel = chosen.value
                     binding.btnFilterApp.text = chosen.value
                 }
                 applyFilter()
@@ -182,12 +231,56 @@ class LogsFragment : Fragment() {
                 entry.appPackage.lowercase(Locale.ROOT).contains(searchQuery)
             matchesTab && matchesApp && matchesQuery
         }
-        adapter.submit(filtered)
-        binding.tvEmptyActivity.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+        lastFilteredRaw = filtered
+
+        val rows: List<DisplayRow> = if (!groupedMode) {
+            filtered.map { DisplayRow(it, 1) }
+        } else {
+            val map = LinkedHashMap<String, Pair<DnsLogEntry, Int>>()
+            for (e in filtered) {
+                val key = "${e.domain}|${e.action.name}"
+                val prev = map[key]
+                if (prev == null) {
+                    map[key] = Pair(e, 1)
+                } else {
+                    map[key] = Pair(prev.first, prev.second + 1)
+                }
+            }
+            map.values
+                .sortedByDescending { it.second }
+                .map { DisplayRow(it.first, it.second) }
+        }
+
+        adapter.submit(rows, groupedMode)
+        binding.tvEmptyActivity.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun buildExportPayload(entries: List<DnsLogEntry>, asCsv: Boolean): String {
+        val tsFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+        return buildString {
+            if (asCsv) {
+                appendLine("timestamp,domain,type,action,reason,latency_ms,app_label,app_package")
+                for (e in entries) {
+                    val ts = tsFmt.format(Date(e.timestampMs))
+                    val safeApp = e.appLabel.replace(",", " ")
+                    appendLine("$ts,${e.domain},${e.queryType},${e.action.name},${e.reason.name},${e.latencyMs},$safeApp,${e.appPackage}")
+                }
+            } else {
+                appendLine("# NullShield DNS Activity Log Export")
+                for (e in entries) {
+                    val ts = tsFmt.format(Date(e.timestampMs))
+                    val appPart = if (e.appLabel.isNotBlank()) " [${e.appLabel}]" else ""
+                    appendLine("$ts  ${e.action.name}  ${e.queryType}  ${e.domain}$appPart  (${e.reason.name}, ${e.latencyMs}ms)")
+                }
+            }
+        }
     }
 
     private fun showDomainOptionsDialog(entry: DnsLogEntry) {
         val items = mutableListOf(
+            "Temporary allow 5 min",
+            "Temporary allow 15 min",
+            "Temporary allow 60 min",
             "Allow exact (${entry.domain})",
             "Allow domain + subdomains (*.${entry.domain})",
             "Block exact (${entry.domain})",
@@ -195,9 +288,11 @@ class LogsFragment : Fragment() {
             "Test rule for ${entry.domain}",
             "Copy domain"
         )
-        val hasBypassableApp = entry.appPackage.isNotBlank() && entry.appPackage != "android"
-        if (hasBypassableApp) {
-            items.add("Bypass app (${entry.appLabel.ifBlank { entry.appPackage }})")
+        val hasControllableApp = entry.appPackage.isNotBlank() && entry.appPackage != "android"
+        if (hasControllableApp) {
+            val label = entry.appLabel.ifBlank { entry.appPackage }
+            items.add("Bypass app ($label)")
+            items.add("Block all DNS for app ($label)")
         }
 
         MaterialAlertDialogBuilder(requireContext())
@@ -205,35 +300,56 @@ class LogsFragment : Fragment() {
             .setItems(items.toTypedArray()) { _, which ->
                 when (which) {
                     0 -> {
+                        app.domainEngine.addTemporaryAllow(entry.domain, 5)
+                        app.dnsCache.clear()
+                        Toast.makeText(requireContext(), "Temporarily allowed (5m): ${entry.domain}", Toast.LENGTH_SHORT).show()
+                    }
+                    1 -> {
+                        app.domainEngine.addTemporaryAllow(entry.domain, 15)
+                        app.dnsCache.clear()
+                        Toast.makeText(requireContext(), "Temporarily allowed (15m): ${entry.domain}", Toast.LENGTH_SHORT).show()
+                    }
+                    2 -> {
+                        app.domainEngine.addTemporaryAllow(entry.domain, 60)
+                        app.dnsCache.clear()
+                        Toast.makeText(requireContext(), "Temporarily allowed (60m): ${entry.domain}", Toast.LENGTH_SHORT).show()
+                    }
+                    3 -> {
                         app.configStore.addWhitelist(entry.domain, includeSubdomains = false)
                         Toast.makeText(requireContext(), "Whitelisted exact: ${entry.domain}", Toast.LENGTH_SHORT).show()
                     }
-                    1 -> {
+                    4 -> {
                         app.configStore.addWhitelist(entry.domain, includeSubdomains = true)
                         Toast.makeText(requireContext(), "Whitelisted *.${entry.domain}", Toast.LENGTH_SHORT).show()
                     }
-                    2 -> {
+                    5 -> {
                         app.configStore.addBlacklist(entry.domain, includeSubdomains = false)
                         Toast.makeText(requireContext(), "Blacklisted exact: ${entry.domain}", Toast.LENGTH_SHORT).show()
                     }
-                    3 -> {
+                    6 -> {
                         app.configStore.addBlacklist(entry.domain, includeSubdomains = true)
                         Toast.makeText(requireContext(), "Blacklisted *.${entry.domain}", Toast.LENGTH_SHORT).show()
                     }
-                    4 -> {
-                        DomainTesterDialog.show(requireContext(), app, entry.domain)
-                    }
-                    5 -> {
+                    7 -> DomainTesterDialog.show(requireContext(), app, entry.domain)
+                    8 -> {
                         val cm = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("domain", entry.domain))
                         Toast.makeText(requireContext(), "Copied to clipboard", Toast.LENGTH_SHORT).show()
                     }
-                    6 -> if (hasBypassableApp) {
-                        app.configStore.setAppExcluded(entry.appPackage, true)
+                    9 -> if (hasControllableApp) {
+                        app.configStore.setAppPolicy(entry.appPackage, AppDnsPolicy.BYPASS)
                         NullShieldVpnService.reload(requireContext())
                         Toast.makeText(
                             requireContext(),
                             "${entry.appLabel.ifBlank { entry.appPackage }} now bypasses filtering",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    10 -> if (hasControllableApp) {
+                        app.configStore.setAppPolicy(entry.appPackage, AppDnsPolicy.BLOCK_ALL)
+                        Toast.makeText(
+                            requireContext(),
+                            "${entry.appLabel.ifBlank { entry.appPackage }}: DNS Kill-Switch enabled",
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -253,11 +369,13 @@ class LogsFragment : Fragment() {
         private val onRowClick: (DnsLogEntry) -> Unit
     ) : RecyclerView.Adapter<LogAdapter.VH>() {
 
-        private var items: List<DnsLogEntry> = emptyList()
+        private var items: List<DisplayRow> = emptyList()
+        private var isGrouped: Boolean = false
         private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
-        fun submit(newItems: List<DnsLogEntry>) {
+        fun submit(newItems: List<DisplayRow>, grouped: Boolean) {
             items = newItems
+            isGrouped = grouped
             notifyDataSetChanged()
         }
 
@@ -269,12 +387,20 @@ class LogsFragment : Fragment() {
         override fun getItemCount(): Int = items.size
 
         override fun onBindViewHolder(holder: VH, position: Int) {
-            val entry = items[position]
+            val row = items[position]
+            val entry = row.entry
             val ctx = holder.binding.root.context
             holder.binding.tvLogDomain.text = entry.domain
             val ts = timeFmt.format(Date(entry.timestampMs))
             val appPart = if (entry.appLabel.isNotBlank()) " · ${entry.appLabel}" else ""
             holder.binding.tvLogMeta.text = "$ts$appPart · ${entry.queryType} · ${entry.latencyMs}ms · ${entry.reason.name}"
+
+            if (isGrouped && row.groupCount > 1) {
+                holder.binding.tvLogGroupCount.text = "×${row.groupCount}"
+                holder.binding.tvLogGroupCount.visibility = View.VISIBLE
+            } else {
+                holder.binding.tvLogGroupCount.visibility = View.GONE
+            }
 
             val icon = iconResolver(entry.appPackage)
             if (icon != null) {

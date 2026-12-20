@@ -303,6 +303,7 @@
 
         <!-- Block Rate Card -->
         <LinearLayout
+            android:id="@+id/cardBlockRate"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_ba_card"
@@ -523,6 +524,7 @@
 
         <!-- 24-Hour Activity Bar Chart Card (Canvas) -->
         <LinearLayout
+            android:id="@+id/cardHourlyChart"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
@@ -642,6 +644,7 @@
 
         <!-- Top Insights Card (Top Blocked Domains / Top Tracker Apps) -->
         <LinearLayout
+            android:id="@+id/cardTopInsights"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
@@ -715,6 +718,7 @@
 
         <!-- Recent Blocked Card (Last 5) -->
         <LinearLayout
+            android:id="@+id/cardRecentBlocked"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"

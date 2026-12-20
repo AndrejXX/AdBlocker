@@ -290,6 +290,26 @@ class NullShieldVpnService : VpnService() {
             return
         }
 
+        // 1b. Per-App DNS Kill-Switch (Block All DNS for selected apps, Android 10+)
+        if (appPkg.isNotBlank() && appPkg in config.blockedPackages) {
+            val blockedResp = DnsCodec.buildBlockedResponse(query, packet.dnsPayload, config.blockMode)
+            writeBackToTun(packet, blockedResp, activePfd)
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            app.activityLog.record(
+                domain = query.domain,
+                queryType = query.qtypeName,
+                action = DnsAction.BLOCKED,
+                reason = DnsReason.APP_BLOCKED,
+                latencyMs = elapsedMs,
+                fromCache = false,
+                appPackage = appPkg,
+                appLabel = appLabel
+            )
+            updateNotification(force = false)
+            refreshTileAndWidget(force = false)
+            return
+        }
+
         // 2. Local DNS Rewrites (domain -> custom LAN/IPv4/IPv6 IP)
         val rewrite = app.domainEngine.lookupRewrite(query.domain)
         if (rewrite != null) {
@@ -339,7 +359,7 @@ class NullShieldVpnService : VpnService() {
                 domain = query.domain,
                 queryType = query.qtypeName,
                 action = DnsAction.ALLOWED,
-                reason = if (decision.reason == DnsReason.USER_WHITELIST) DnsReason.USER_WHITELIST else DnsReason.CACHE,
+                reason = if (decision.reason == DnsReason.USER_WHITELIST || decision.reason == DnsReason.TEMP_ALLOW) decision.reason else DnsReason.CACHE,
                 latencyMs = elapsedMs,
                 fromCache = true,
                 appPackage = appPkg,
@@ -358,7 +378,10 @@ class NullShieldVpnService : VpnService() {
             val upstreamResp = resolution.response
 
             // 6. CNAME Cloaking Protection (skip if user explicitly whitelisted the queried domain)
-            if (config.cnameCloakingEnabled && decision.reason != DnsReason.USER_WHITELIST) {
+            if (config.cnameCloakingEnabled &&
+                decision.reason != DnsReason.USER_WHITELIST &&
+                decision.reason != DnsReason.TEMP_ALLOW
+            ) {
                 val cnames = DnsCodec.extractCnameTargets(upstreamResp)
                 val cloaked = cnames.any { cname ->
                     app.domainEngine.evaluate(cname).action == DnsAction.BLOCKED

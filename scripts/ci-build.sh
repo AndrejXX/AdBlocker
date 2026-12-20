@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Clean up any legacy files from earlier versions
 rm -rf app/src/main/java/com/nullshield/dns/shizuku \
        app/src/main/aidl \
        app/src/main/res/layout/sheet_routing_mode.xml
@@ -16,8 +15,8 @@ else
   export SIGNING_KEYSTORE_PATH="$PWD/signing/nullshield.jks"
 fi
 
-VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "1.3.0")
-VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts || echo "9")
+VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "1.4.0")
+VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts || echo "10")
 APK_NAME="NullShield-v${VERSION_NAME}-b${VERSION_CODE}"
 
 echo "Building ${APK_NAME}..."

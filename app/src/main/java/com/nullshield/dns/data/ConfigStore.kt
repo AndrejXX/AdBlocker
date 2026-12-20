@@ -101,7 +101,7 @@ class ConfigStore(private val context: Context) {
 
     fun addTrustedWifi(rawSsid: String): Boolean {
         val clean = rawSsid.trim().trim('"')
-        if (clean.isBlank() || clean == "<unknown ssid>") return false
+        if (clean.isBlank() || clean.equals("<unknown ssid>", ignoreCase = true)) return false
         update { cfg ->
             cfg.copy(trustedWifiSsids = cfg.trustedWifiSsids + clean)
         }
@@ -114,11 +114,80 @@ class ConfigStore(private val context: Context) {
         }
     }
 
-    fun setAppExcluded(packageName: String, excluded: Boolean) {
+    fun setAppPolicy(packageName: String, policy: AppDnsPolicy) {
         update { cfg ->
-            val next = cfg.excludedPackages.toMutableSet()
-            if (excluded) next.add(packageName) else next.remove(packageName)
-            cfg.copy(excludedPackages = next)
+            val nextExcluded = cfg.excludedPackages.toMutableSet()
+            val nextBlocked = cfg.blockedPackages.toMutableSet()
+            when (policy) {
+                AppDnsPolicy.FILTER -> {
+                    nextExcluded.remove(packageName)
+                    nextBlocked.remove(packageName)
+                }
+                AppDnsPolicy.BYPASS -> {
+                    nextExcluded.add(packageName)
+                    nextBlocked.remove(packageName)
+                }
+                AppDnsPolicy.BLOCK_ALL -> {
+                    nextExcluded.remove(packageName)
+                    nextBlocked.add(packageName)
+                }
+            }
+            cfg.copy(excludedPackages = nextExcluded, blockedPackages = nextBlocked)
+        }
+    }
+
+    fun getAppPolicy(packageName: String): AppDnsPolicy {
+        val cfg = current
+        return when {
+            packageName in cfg.excludedPackages -> AppDnsPolicy.BYPASS
+            packageName in cfg.blockedPackages -> AppDnsPolicy.BLOCK_ALL
+            else -> AppDnsPolicy.FILTER
+        }
+    }
+
+    fun setAppExcluded(packageName: String, excluded: Boolean) {
+        setAppPolicy(packageName, if (excluded) AppDnsPolicy.BYPASS else AppDnsPolicy.FILTER)
+    }
+
+    fun addOrUpdateCustomDnsProfile(
+        existingId: String?,
+        name: String,
+        protocol: DnsProtocol,
+        endpoint: String,
+        tlsHost: String,
+        port: Int,
+        selectAsPrimary: Boolean = true
+    ): CustomDnsProfile {
+        val id = existingId?.takeIf { it.isNotBlank() } ?: ("custom_" + UUID.randomUUID().toString().take(8))
+        val cleanName = name.trim().ifBlank { "Custom ${protocol.name}" }
+        val profile = CustomDnsProfile(
+            id = id,
+            name = cleanName,
+            protocol = protocol,
+            endpoint = endpoint.trim(),
+            tlsHost = tlsHost.trim(),
+            port = port
+        )
+        update { cfg ->
+            val updated = cfg.customDnsProfiles.filterNot { it.id == id } + profile
+            cfg.copy(
+                customDnsProfiles = updated.sortedBy { it.name.lowercase(Locale.ROOT) },
+                upstreamId = if (selectAsPrimary) id else cfg.upstreamId
+            )
+        }
+        return profile
+    }
+
+    fun removeCustomDnsProfile(profileId: String) {
+        update { cfg ->
+            val updated = cfg.customDnsProfiles.filterNot { it.id == profileId }
+            val nextPrimary = if (cfg.upstreamId == profileId) "cloudflare_doh" else cfg.upstreamId
+            val nextFallback = if (cfg.fallbackUpstreamId == profileId) UpstreamPresets.NONE_ID else cfg.fallbackUpstreamId
+            cfg.copy(
+                customDnsProfiles = updated,
+                upstreamId = nextPrimary,
+                fallbackUpstreamId = nextFallback
+            )
         }
     }
 
@@ -281,7 +350,7 @@ class ConfigStore(private val context: Context) {
 
     private fun toJson(cfg: AppConfig): JSONObject {
         val obj = JSONObject()
-        obj.put("schemaVersion", 4)
+        obj.put("schemaVersion", 5)
         obj.put("profile", cfg.profile.name)
         obj.put("accentColor", cfg.accentColor.name)
         obj.put("upstreamId", cfg.upstreamId)
@@ -292,13 +361,33 @@ class ConfigStore(private val context: Context) {
         obj.put("customUpstreamPort", cfg.customUpstreamPort)
         obj.put("blockMode", cfg.blockMode.name)
         obj.put("cnameCloakingEnabled", cfg.cnameCloakingEnabled)
+        obj.put("antiDohBypassEnabled", cfg.antiDohBypassEnabled)
         obj.put("ipv6Enabled", cfg.ipv6Enabled)
         obj.put("autoStartOnBoot", cfg.autoStartOnBoot)
         obj.put("syncWifiOnly", cfg.syncWifiOnly)
         obj.put("autoPauseCaptivePortal", cfg.autoPauseCaptivePortal)
         obj.put("trustedWifiEnabled", cfg.trustedWifiEnabled)
+        obj.put("showHomeBlockRate", cfg.showHomeBlockRate)
+        obj.put("showHomeChart24h", cfg.showHomeChart24h)
+        obj.put("showHomeActiveDns", cfg.showHomeActiveDns)
+        obj.put("showHomeTopInsights", cfg.showHomeTopInsights)
+        obj.put("showHomeRecentBlocked", cfg.showHomeRecentBlocked)
+        obj.put("updateRepo", cfg.updateRepo)
         obj.put("lastGlobalSyncMs", cfg.lastGlobalSyncMs)
         obj.put("compiledRuleCount", cfg.compiledRuleCount)
+
+        val customDnsArr = JSONArray()
+        cfg.customDnsProfiles.forEach { p ->
+            val po = JSONObject()
+            po.put("id", p.id)
+            po.put("name", p.name)
+            po.put("protocol", p.protocol.name)
+            po.put("endpoint", p.endpoint)
+            po.put("tlsHost", p.tlsHost)
+            po.put("port", p.port)
+            customDnsArr.put(po)
+        }
+        obj.put("customDnsProfiles", customDnsArr)
 
         val trustedArr = JSONArray()
         cfg.trustedWifiSsids.sorted().forEach { trustedArr.put(it) }
@@ -322,6 +411,10 @@ class ConfigStore(private val context: Context) {
         cfg.excludedPackages.sorted().forEach { excludedArr.put(it) }
         obj.put("excludedPackages", excludedArr)
 
+        val blockedArr = JSONArray()
+        cfg.blockedPackages.sorted().forEach { blockedArr.put(it) }
+        obj.put("blockedPackages", blockedArr)
+
         obj.put("userWhitelist", rulesToJson(cfg.userWhitelist))
         obj.put("userBlacklist", rulesToJson(cfg.userBlacklist))
 
@@ -337,6 +430,8 @@ class ConfigStore(private val context: Context) {
             if (s.lastModified != null) so.put("lastModified", s.lastModified)
             so.put("lastSyncMs", s.lastSyncMs)
             so.put("domainCount", s.domainCount)
+            so.put("uniqueAddedCount", s.uniqueAddedCount)
+            so.put("duplicateCount", s.duplicateCount)
             if (s.lastError != null) so.put("lastError", s.lastError)
             srcArr.put(so)
         }
@@ -377,6 +472,8 @@ class ConfigStore(private val context: Context) {
                         lastModified = if (so.has("lastModified")) so.optString("lastModified") else null,
                         lastSyncMs = so.optLong("lastSyncMs", 0L),
                         domainCount = so.optInt("domainCount", 0),
+                        uniqueAddedCount = so.optInt("uniqueAddedCount", 0),
+                        duplicateCount = so.optInt("duplicateCount", 0),
                         lastError = if (so.has("lastError")) so.optString("lastError") else null
                     )
                 )
@@ -388,7 +485,50 @@ class ConfigStore(private val context: Context) {
             parsedSources.addAll(defaultSources)
         }
 
+        val customProfiles = mutableListOf<CustomDnsProfile>()
+        val cpArr = obj.optJSONArray("customDnsProfiles")
+        if (cpArr != null) {
+            for (i in 0 until cpArr.length()) {
+                val po = cpArr.optJSONObject(i) ?: continue
+                val id = po.optString("id").takeIf { it.isNotBlank() } ?: continue
+                val ep = po.optString("endpoint").takeIf { it.isNotBlank() } ?: continue
+                customProfiles.add(
+                    CustomDnsProfile(
+                        id = id,
+                        name = po.optString("name", "Custom DNS"),
+                        protocol = runCatching { DnsProtocol.valueOf(po.optString("protocol", "DOH")) }.getOrDefault(DnsProtocol.DOH),
+                        endpoint = ep,
+                        tlsHost = po.optString("tlsHost", ""),
+                        port = po.optInt("port", 853)
+                    )
+                )
+            }
+        }
+
+        var upstreamId = obj.optString("upstreamId", "cloudflare_doh")
+        val legacyProto = runCatching { DnsProtocol.valueOf(obj.optString("customUpstreamProtocol", "DOH")) }.getOrDefault(DnsProtocol.DOH)
+        val legacyEndpoint = obj.optString("customUpstreamEndpoint", "https://cloudflare-dns.com/dns-query")
+        val legacyHost = obj.optString("customUpstreamHost", "")
+        val legacyPort = obj.optInt("customUpstreamPort", 853)
+
+        // Seamless migration of legacy single custom upstream into saved customDnsProfiles
+        if (upstreamId == UpstreamPresets.CUSTOM_ID && customProfiles.isEmpty() && legacyEndpoint.isNotBlank()) {
+            val migratedId = "custom_migrated"
+            customProfiles.add(
+                CustomDnsProfile(
+                    id = migratedId,
+                    name = "Custom ${legacyProto.name}",
+                    protocol = legacyProto,
+                    endpoint = legacyEndpoint,
+                    tlsHost = legacyHost,
+                    port = legacyPort
+                )
+            )
+            upstreamId = migratedId
+        }
+
         val excluded = readStringSet(obj.optJSONArray("excludedPackages"))
+        val blocked = readStringSet(obj.optJSONArray("blockedPackages")) - excluded
         val trustedSsids = readStringSet(obj.optJSONArray("trustedWifiSsids"))
         val quickBlockIds = readStringSet(obj.optJSONArray("quickBlockIds"))
 
@@ -406,14 +546,16 @@ class ConfigStore(private val context: Context) {
         return AppConfig(
             profile = runCatching { FilterProfile.valueOf(obj.optString("profile", "BALANCED")) }.getOrDefault(FilterProfile.BALANCED),
             accentColor = runCatching { AccentColor.valueOf(obj.optString("accentColor", "GREEN")) }.getOrDefault(AccentColor.GREEN),
-            upstreamId = obj.optString("upstreamId", "cloudflare_doh"),
+            upstreamId = upstreamId,
             fallbackUpstreamId = obj.optString("fallbackUpstreamId", "cloudflare_udp"),
-            customUpstreamProtocol = runCatching { DnsProtocol.valueOf(obj.optString("customUpstreamProtocol", "DOH")) }.getOrDefault(DnsProtocol.DOH),
-            customUpstreamEndpoint = obj.optString("customUpstreamEndpoint", "https://cloudflare-dns.com/dns-query"),
-            customUpstreamHost = obj.optString("customUpstreamHost", ""),
-            customUpstreamPort = obj.optInt("customUpstreamPort", 853),
+            customUpstreamProtocol = legacyProto,
+            customUpstreamEndpoint = legacyEndpoint,
+            customUpstreamHost = legacyHost,
+            customUpstreamPort = legacyPort,
+            customDnsProfiles = customProfiles.sortedBy { it.name.lowercase(Locale.ROOT) },
             blockMode = runCatching { BlockMode.valueOf(obj.optString("blockMode", "ZERO_IP")) }.getOrDefault(BlockMode.ZERO_IP),
             cnameCloakingEnabled = obj.optBoolean("cnameCloakingEnabled", true),
+            antiDohBypassEnabled = obj.optBoolean("antiDohBypassEnabled", false),
             ipv6Enabled = obj.optBoolean("ipv6Enabled", true),
             autoStartOnBoot = obj.optBoolean("autoStartOnBoot", true),
             syncWifiOnly = obj.optBoolean("syncWifiOnly", true),
@@ -423,9 +565,16 @@ class ConfigStore(private val context: Context) {
             quickBlockIds = quickBlockIds,
             dnsRewrites = rewrites.sortedBy { it.domain },
             excludedPackages = excluded,
+            blockedPackages = blocked,
             userWhitelist = parseRules(obj.optJSONArray("userWhitelist")),
             userBlacklist = parseRules(obj.optJSONArray("userBlacklist")),
             sources = parsedSources,
+            showHomeBlockRate = obj.optBoolean("showHomeBlockRate", true),
+            showHomeChart24h = obj.optBoolean("showHomeChart24h", true),
+            showHomeActiveDns = obj.optBoolean("showHomeActiveDns", true),
+            showHomeTopInsights = obj.optBoolean("showHomeTopInsights", true),
+            showHomeRecentBlocked = obj.optBoolean("showHomeRecentBlocked", true),
+            updateRepo = obj.optString("updateRepo", "AndrejXX/AdBlocker").ifBlank { "AndrejXX/AdBlocker" },
             lastGlobalSyncMs = obj.optLong("lastGlobalSyncMs", 0L),
             compiledRuleCount = obj.optInt("compiledRuleCount", 0)
         )

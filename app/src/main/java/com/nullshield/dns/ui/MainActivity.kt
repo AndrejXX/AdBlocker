@@ -1,11 +1,8 @@
 package com.nullshield.dns.ui
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
 import android.net.VpnService
-import android.os.Build
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -46,12 +43,6 @@ class MainActivity : AppCompatActivity() {
         if (result.resultCode == RESULT_OK) {
             startVpnAndEnsureLists()
         }
-    }
-
-    private val notifPermLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { _ ->
-        launchVpnConsentOrStart()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -221,17 +212,13 @@ class MainActivity : AppCompatActivity() {
         else -> "tab_home"
     }
 
+    fun navigateToRulesApps() {
+        navigateToTab(TAB_RULES)
+        supportFragmentManager.executePendingTransactions()
+        (supportFragmentManager.findFragmentByTag(tagForIndex(TAB_RULES)) as? RulesFragment)?.openAppsTab()
+    }
+
     fun requestStartVpn() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                return
-            }
-        }
         launchVpnConsentOrStart()
     }
 

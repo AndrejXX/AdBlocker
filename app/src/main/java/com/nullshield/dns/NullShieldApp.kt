@@ -70,6 +70,8 @@ class NullShieldApp : Application() {
             var prevUpstream = configStore.current.upstreamId
             var prevFallback = configStore.current.fallbackUpstreamId
             var prevCname = configStore.current.cnameCloakingEnabled
+            var prevAntiDoh = configStore.current.antiDohBypassEnabled
+            var prevCustomDns = configStore.current.customDnsProfiles
 
             configStore.config.collectLatest { cfg ->
                 domainEngine.updateUserRules(cfg)
@@ -80,7 +82,9 @@ class NullShieldApp : Application() {
                     cfg.blockMode != prevBlockMode ||
                     cfg.upstreamId != prevUpstream ||
                     cfg.fallbackUpstreamId != prevFallback ||
-                    cfg.cnameCloakingEnabled != prevCname
+                    cfg.cnameCloakingEnabled != prevCname ||
+                    cfg.antiDohBypassEnabled != prevAntiDoh ||
+                    cfg.customDnsProfiles != prevCustomDns
                 ) {
                     dnsCache.clear()
                     prevWhitelist = cfg.userWhitelist
@@ -91,6 +95,8 @@ class NullShieldApp : Application() {
                     prevUpstream = cfg.upstreamId
                     prevFallback = cfg.fallbackUpstreamId
                     prevCname = cfg.cnameCloakingEnabled
+                    prevAntiDoh = cfg.antiDohBypassEnabled
+                    prevCustomDns = cfg.customDnsProfiles
                 }
             }
         }

@@ -1,6 +1,7 @@
 package com.nullshield.dns.sync
 
 import com.nullshield.dns.engine.CompactHashSet64
+import com.nullshield.dns.engine.MutableLongHashSet
 import com.nullshield.dns.engine.PrimitiveLongList
 import java.io.BufferedReader
 import java.io.File
@@ -11,6 +12,12 @@ import java.util.Locale
 data class ParseFileStats(
     val validDomains: Int,
     val isHtmlOrInvalid: Boolean
+)
+
+data class SourceOverlapStats(
+    val totalParsed: Int,
+    val uniqueAdded: Int,
+    val duplicateCount: Int
 )
 
 /**
@@ -73,6 +80,53 @@ object ListParser {
             return ParseFileStats(0, true)
         }
         return ParseFileStats(validCount, validCount == 0)
+    }
+
+    fun parseIntoBuffersWithOverlap(
+        file: File,
+        exactOut: PrimitiveLongList,
+        wildcardOut: PrimitiveLongList,
+        exceptionOut: PrimitiveLongList,
+        seenBlocks: MutableLongHashSet
+    ): SourceOverlapStats {
+        if (!file.exists()) return SourceOverlapStats(0, 0, 0)
+        var total = 0
+        var unique = 0
+        var dups = 0
+        BufferedReader(InputStreamReader(FileInputStream(file), Charsets.UTF_8), 65536).use { reader ->
+            var line = reader.readLine()
+            while (line != null) {
+                val parsed = parseLine(line)
+                if (parsed != null) {
+                    val hash = CompactHashSet64.hashDomain(parsed.domain)
+                    when (parsed.kind) {
+                        RuleKind.EXACT_BLOCK -> {
+                            total++
+                            if (seenBlocks.add(hash)) {
+                                exactOut.add(hash)
+                                unique++
+                            } else {
+                                dups++
+                            }
+                        }
+                        RuleKind.WILDCARD_BLOCK -> {
+                            total++
+                            if (seenBlocks.add(hash)) {
+                                wildcardOut.add(hash)
+                                unique++
+                            } else {
+                                dups++
+                            }
+                        }
+                        RuleKind.WILDCARD_EXCEPTION -> {
+                            exceptionOut.add(hash)
+                        }
+                    }
+                }
+                line = reader.readLine()
+            }
+        }
+        return SourceOverlapStats(total, unique, dups)
     }
 
     fun parseIntoBuffers(

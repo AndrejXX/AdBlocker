@@ -190,6 +190,20 @@
                 android:text="@string/section_sources" />
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnOverlapReport"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginEnd="6dp"
+                android:minHeight="0dp"
+                android:paddingHorizontal="10dp"
+                android:text="@string/overlap_report"
+                android:textColor="@color/ba_purple"
+                android:textSize="11sp"
+                app:cornerRadius="10dp"
+                app:strokeColor="@color/ba_outline" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnAddCustomSource"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="wrap_content"

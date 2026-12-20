@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
@@ -17,8 +18,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
+import com.nullshield.dns.data.AppDnsPolicy
 import com.nullshield.dns.data.DnsRewriteRule
 import com.nullshield.dns.data.DomainRule
 import com.nullshield.dns.databinding.FragmentRulesBinding
@@ -107,6 +110,14 @@ class RulesFragment : Fragment() {
             DomainTesterDialog.show(requireContext(), app)
         }
 
+        binding.btnClearTempAllows.setOnClickListener {
+            app.domainEngine.clearAllTemporaryAllows()
+            app.dnsCache.clear()
+            Toast.makeText(requireContext(), "Cleared all temporary allows", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.cardTempAllows.setOnClickListener { showActiveTempAllowsDialog() }
+
         domainAdapter = DomainRuleAdapter { rule ->
             if (currentTab == RulesTab.WHITELIST) {
                 app.configStore.removeWhitelist(rule.domain)
@@ -123,13 +134,17 @@ class RulesFragment : Fragment() {
         binding.rvRewrites.layoutManager = LinearLayoutManager(requireContext())
         binding.rvRewrites.adapter = rewriteAdapter
 
-        appsAdapter = AppsAdapter { entry, excluded ->
-            app.configStore.setAppExcluded(entry.packageName, excluded)
-            NullShieldVpnService.reload(requireContext())
-            val msg = if (excluded) {
-                "${entry.label}: bypasses filtering"
-            } else {
-                "${entry.label}: filtering enabled"
+        appsAdapter = AppsAdapter { entry, nextPolicy ->
+            val prevPolicy = app.configStore.getAppPolicy(entry.packageName)
+            app.configStore.setAppPolicy(entry.packageName, nextPolicy)
+            // Only reload TUN when entering/leaving BYPASS (addDisallowedApplication)
+            if (prevPolicy == AppDnsPolicy.BYPASS || nextPolicy == AppDnsPolicy.BYPASS) {
+                NullShieldVpnService.reload(requireContext())
+            }
+            val msg = when (nextPolicy) {
+                AppDnsPolicy.FILTER -> "${entry.label}: normal DNS filtering"
+                AppDnsPolicy.BYPASS -> "${entry.label}: bypasses VPN filtering"
+                AppDnsPolicy.BLOCK_ALL -> "${entry.label}: DNS Kill-Switch ON (all blocked)"
             }
             Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
         }
@@ -195,9 +210,16 @@ class RulesFragment : Fragment() {
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                app.configStore.config.collect { cfg ->
-                    binding.btnAddDomain.backgroundTintList = ColorStateList.valueOf(cfg.accentColor.primaryHex)
-                    renderCurrentData()
+                launch {
+                    app.configStore.config.collect { cfg ->
+                        binding.btnAddDomain.backgroundTintList = ColorStateList.valueOf(cfg.accentColor.primaryHex)
+                        renderCurrentData()
+                    }
+                }
+                launch {
+                    app.domainEngine.tempAllowCount.collect { count ->
+                        renderTempAllowBanner(count)
+                    }
                 }
             }
         }
@@ -218,16 +240,44 @@ class RulesFragment : Fragment() {
         binding.chipGroupRulesTab.check(R.id.chipTabApps)
     }
 
+    private fun renderTempAllowBanner(count: Int) {
+        val show = count > 0 && currentTab == RulesTab.WHITELIST
+        binding.cardTempAllows.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) {
+            binding.tvTempAllowsInfo.text = "$count temporary allow(s) active · Tap to inspect"
+        }
+    }
+
+    private fun showActiveTempAllowsDialog() {
+        val active = app.domainEngine.getActiveTemporaryAllows()
+        if (active.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val msg = active.joinToString("\n") { item ->
+            val mins = ((item.expiresAtMs - now) / 60_000L).coerceAtLeast(0L) + 1L
+            "• ${item.domain} (${mins}m left)"
+        }
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("Active Temporary Allows")
+            .setMessage(msg)
+            .setPositiveButton("Close", null)
+            .setNeutralButton("Clear All") { _, _ ->
+                app.domainEngine.clearAllTemporaryAllows()
+                app.dnsCache.clear()
+            }
+            .show()
+    }
+
     private fun renderTabVisibility() {
         binding.panelDomainRules.visibility =
             if (currentTab == RulesTab.WHITELIST || currentTab == RulesTab.BLACKLIST) View.VISIBLE else View.GONE
         binding.panelRewrites.visibility = if (currentTab == RulesTab.REWRITES) View.VISIBLE else View.GONE
         binding.panelApps.visibility = if (currentTab == RulesTab.APPS) View.VISIBLE else View.GONE
+        renderTempAllowBanner(app.domainEngine.tempAllowCount.value)
 
         if (currentTab == RulesTab.APPS && !appsLoaded) {
             loadInstalledApps()
         } else if (currentTab == RulesTab.WHITELIST) {
-            binding.tvRulePriorityHint.text = "Priority #1: Whitelist always overrides Blacklist, Quick Block & external lists."
+            binding.tvRulePriorityHint.text = "Priority #1: Whitelist always overrides Blacklist, Anti-DoH, Quick Block & external lists."
         } else if (currentTab == RulesTab.BLACKLIST) {
             binding.tvRulePriorityHint.text = "Priority #2: Blacklist overrides external lists (but yields to Whitelist)."
         }
@@ -249,7 +299,7 @@ class RulesFragment : Fragment() {
                 binding.tvEmptyRewrites.visibility = if (cfg.dnsRewrites.isEmpty()) View.VISIBLE else View.GONE
             }
             RulesTab.APPS -> {
-                binding.tvExcludedAppsCount.text = "${cfg.excludedPackages.size} apps bypassing filter"
+                binding.tvExcludedAppsCount.text = "${cfg.excludedPackages.size} bypassed · ${cfg.blockedPackages.size} blocked"
                 renderAppsList()
             }
         }
@@ -286,21 +336,29 @@ class RulesFragment : Fragment() {
 
     private fun renderAppsList() {
         if (!appsLoaded) return
-        val excluded = app.configStore.current.excludedPackages
-        binding.tvExcludedAppsCount.text = "${excluded.size} apps bypassing filter"
+        val cfg = app.configStore.current
+        val excluded = cfg.excludedPackages
+        val blocked = cfg.blockedPackages
+        binding.tvExcludedAppsCount.text = "${excluded.size} bypassed · ${blocked.size} blocked"
 
         val filtered = installedApps.filter { entry ->
-            val sysOk = showSystemApps || !entry.isHeadlessSystem || entry.packageName in excluded
+            val hasCustom = entry.packageName in excluded || entry.packageName in blocked
+            val sysOk = showSystemApps || !entry.isHeadlessSystem || hasCustom
             val queryOk = appSearchQuery.isEmpty() ||
                 entry.label.lowercase(Locale.ROOT).contains(appSearchQuery) ||
                 entry.packageName.lowercase(Locale.ROOT).contains(appSearchQuery)
             sysOk && queryOk
         }.sortedWith(
-            compareByDescending<AppEntry> { it.packageName in excluded }
-                .thenBy { it.label.lowercase(Locale.ROOT) }
+            compareByDescending<AppEntry> {
+                when {
+                    it.packageName in blocked -> 2
+                    it.packageName in excluded -> 1
+                    else -> 0
+                }
+            }.thenBy { it.label.lowercase(Locale.ROOT) }
         )
 
-        appsAdapter.submit(filtered, excluded)
+        appsAdapter.submit(filtered, excluded, blocked)
     }
 
     override fun onDestroyView() {
@@ -365,15 +423,17 @@ class RulesFragment : Fragment() {
     }
 
     private class AppsAdapter(
-        private val onToggle: (AppEntry, Boolean) -> Unit
+        private val onPolicyChange: (AppEntry, AppDnsPolicy) -> Unit
     ) : RecyclerView.Adapter<AppsAdapter.VH>() {
 
         private var items: List<AppEntry> = emptyList()
         private var excludedSet: Set<String> = emptySet()
+        private var blockedSet: Set<String> = emptySet()
 
-        fun submit(newItems: List<AppEntry>, excluded: Set<String>) {
+        fun submit(newItems: List<AppEntry>, excluded: Set<String>, blocked: Set<String>) {
             items = newItems
             excludedSet = excluded
+            blockedSet = blocked
             notifyDataSetChanged()
         }
 
@@ -386,19 +446,45 @@ class RulesFragment : Fragment() {
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val entry = items[position]
+            val ctx = holder.binding.root.context
             holder.binding.ivAppIcon.setImageDrawable(entry.icon)
             holder.binding.tvAppName.text = entry.label
             holder.binding.tvAppPackage.text = entry.packageName
 
-            val bypassed = entry.packageName in excludedSet
-            holder.binding.switchBypassApp.setOnCheckedChangeListener(null)
-            holder.binding.switchBypassApp.isChecked = bypassed
-            holder.binding.switchBypassApp.setOnCheckedChangeListener { _, isChecked ->
-                onToggle(entry, isChecked)
+            val policy = when {
+                entry.packageName in blockedSet -> AppDnsPolicy.BLOCK_ALL
+                entry.packageName in excludedSet -> AppDnsPolicy.BYPASS
+                else -> AppDnsPolicy.FILTER
             }
-            holder.binding.root.setOnClickListener {
-                holder.binding.switchBypassApp.toggle()
+
+            when (policy) {
+                AppDnsPolicy.FILTER -> {
+                    holder.binding.btnAppPolicy.text = "FILTER"
+                    holder.binding.btnAppPolicy.setBackgroundResource(R.drawable.bg_pill_neutral)
+                    holder.binding.btnAppPolicy.setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_secondary))
+                }
+                AppDnsPolicy.BYPASS -> {
+                    holder.binding.btnAppPolicy.text = "BYPASS"
+                    holder.binding.btnAppPolicy.setBackgroundResource(R.drawable.bg_pill_allow)
+                    holder.binding.btnAppPolicy.setTextColor(ContextCompat.getColor(ctx, R.color.ba_green))
+                }
+                AppDnsPolicy.BLOCK_ALL -> {
+                    holder.binding.btnAppPolicy.text = "BLOCK ALL"
+                    holder.binding.btnAppPolicy.setBackgroundResource(R.drawable.bg_pill_block)
+                    holder.binding.btnAppPolicy.setTextColor(ContextCompat.getColor(ctx, R.color.ba_danger))
+                }
             }
+
+            val cycleClick = View.OnClickListener {
+                val next = when (policy) {
+                    AppDnsPolicy.FILTER -> AppDnsPolicy.BYPASS
+                    AppDnsPolicy.BYPASS -> AppDnsPolicy.BLOCK_ALL
+                    AppDnsPolicy.BLOCK_ALL -> AppDnsPolicy.FILTER
+                }
+                onPolicyChange(entry, next)
+            }
+            holder.binding.root.setOnClickListener(cycleClick)
+            holder.binding.btnAppPolicy.setOnClickListener(cycleClick)
         }
 
         class VH(val binding: ItemAppEntryBinding) : RecyclerView.ViewHolder(binding.root)

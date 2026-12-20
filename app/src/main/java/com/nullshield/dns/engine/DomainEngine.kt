@@ -1,17 +1,22 @@
 package com.nullshield.dns.engine
 
 import android.content.Context
+import com.nullshield.dns.data.AntiDohDomains
 import com.nullshield.dns.data.AppConfig
 import com.nullshield.dns.data.DnsAction
 import com.nullshield.dns.data.DnsReason
 import com.nullshield.dns.data.DnsRewriteRule
 import com.nullshield.dns.data.QuickBlockCatalog
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 
 data class EvalDecision(
@@ -25,6 +30,11 @@ data class RuleTestResult(
     val reason: DnsReason,
     val matchedDetail: String,
     val elapsedMicros: Long
+)
+
+data class TempAllowEntry(
+    val domain: String,
+    val expiresAtMs: Long
 )
 
 data class CompiledDatabase(
@@ -49,8 +59,9 @@ private data class UserRulesSnapshot(
     val whitelistSubdomain: Set<String> = emptySet(),
     val blacklistExact: Set<String> = emptySet(),
     val blacklistSubdomain: Set<String> = emptySet(),
-    val quickBlockMap: Map<String, String> = emptyMap(), // domain -> service name
-    val rewriteMap: Map<String, DnsRewriteRule> = emptyMap()
+    val quickBlockMap: Map<String, String> = emptyMap(),
+    val rewriteMap: Map<String, DnsRewriteRule> = emptyMap(),
+    val antiDohBypassEnabled: Boolean = false
 )
 
 class DomainEngine(private val context: Context) {
@@ -58,11 +69,67 @@ class DomainEngine(private val context: Context) {
     private val dbFile = File(context.filesDir, "blocklist.nsdb")
     private val compiledRef = AtomicReference(CompiledDatabase.EMPTY)
     private val userRulesRef = AtomicReference(UserRulesSnapshot())
+    private val tempAllows = ConcurrentHashMap<String, Long>()
+
+    private val _tempAllowCount = MutableStateFlow(0)
+    val tempAllowCount: StateFlow<Int> = _tempAllowCount.asStateFlow()
 
     val compiledRuleCount: Int
         get() = compiledRef.get().totalBlockedRules
 
     fun hasCompiledDatabaseOnDisk(): Boolean = dbFile.exists() && dbFile.length() > 16L
+
+    fun addTemporaryAllow(rawDomain: String, durationMinutes: Int) {
+        val domain = rawDomain.trim().trimEnd('.').lowercase(Locale.ROOT)
+        if (domain.isBlank()) return
+        val expiresAt = System.currentTimeMillis() + (durationMinutes.coerceIn(1, 240) * 60_000L)
+        tempAllows[domain] = expiresAt
+        pruneExpiredTempAllows()
+    }
+
+    fun clearAllTemporaryAllows() {
+        tempAllows.clear()
+        _tempAllowCount.value = 0
+    }
+
+    fun getActiveTemporaryAllows(): List<TempAllowEntry> {
+        pruneExpiredTempAllows()
+        return tempAllows.entries
+            .map { TempAllowEntry(it.key, it.value) }
+            .sortedBy { it.expiresAtMs }
+    }
+
+    private fun pruneExpiredTempAllows() {
+        val now = System.currentTimeMillis()
+        val iter = tempAllows.entries.iterator()
+        while (iter.hasNext()) {
+            if (iter.next().value <= now) iter.remove()
+        }
+        _tempAllowCount.value = tempAllows.size
+    }
+
+    private fun isTemporarilyAllowed(domain: String): Boolean {
+        if (tempAllows.isEmpty()) return false
+        val now = System.currentTimeMillis()
+        val exactExp = tempAllows[domain]
+        if (exactExp != null) {
+            if (exactExp > now) return true
+            tempAllows.remove(domain)
+            _tempAllowCount.value = tempAllows.size
+        }
+        var dot = domain.indexOf('.')
+        while (dot != -1 && dot + 1 < domain.length) {
+            val parent = domain.substring(dot + 1)
+            val exp = tempAllows[parent]
+            if (exp != null) {
+                if (exp > now) return true
+                tempAllows.remove(parent)
+                _tempAllowCount.value = tempAllows.size
+            }
+            dot = domain.indexOf('.', dot + 1)
+        }
+        return false
+    }
 
     fun updateUserRules(config: AppConfig) {
         val wExact = HashSet<String>()
@@ -86,7 +153,17 @@ class DomainEngine(private val context: Context) {
         for (rw in config.dnsRewrites) {
             rwMap[rw.domain] = rw
         }
-        userRulesRef.set(UserRulesSnapshot(wExact, wSub, bExact, bSub, qbMap, rwMap))
+        userRulesRef.set(
+            UserRulesSnapshot(
+                whitelistExact = wExact,
+                whitelistSubdomain = wSub,
+                blacklistExact = bExact,
+                blacklistSubdomain = bSub,
+                quickBlockMap = qbMap,
+                rewriteMap = rwMap,
+                antiDohBypassEnabled = config.antiDohBypassEnabled
+            )
+        )
     }
 
     fun swapCompiledDatabase(db: CompiledDatabase) {
@@ -139,14 +216,20 @@ class DomainEngine(private val context: Context) {
 
     /**
      * Strict priority evaluation:
+     * 0. Temporary Allow (5/15/60m)
      * 1. User Whitelist (exact or domain + subdomains)
      * 2. User Blacklist (exact or domain + subdomains)
-     * 3. Quick Block Services
-     * 4. External compiled database (exceptions -> exact -> wildcard suffixes)
+     * 3. Anti-DoH Bypass (if enabled)
+     * 4. Quick Block Services
+     * 5. External compiled database (exceptions -> exact -> wildcard suffixes)
      */
     fun evaluate(rawDomain: String): EvalDecision {
         val domain = rawDomain.trimEnd('.').lowercase(Locale.ROOT)
         if (domain.isEmpty()) return EvalDecision(DnsAction.ALLOWED, DnsReason.DEFAULT)
+
+        if (isTemporarilyAllowed(domain)) {
+            return EvalDecision(DnsAction.ALLOWED, DnsReason.TEMP_ALLOW)
+        }
 
         val user = userRulesRef.get()
 
@@ -156,6 +239,10 @@ class DomainEngine(private val context: Context) {
 
         if (domain in user.blacklistExact || matchesSuffixSet(domain, user.blacklistSubdomain) != null) {
             return EvalDecision(DnsAction.BLOCKED, DnsReason.USER_BLACKLIST)
+        }
+
+        if (user.antiDohBypassEnabled && matchesSuffixSet(domain, AntiDohDomains.DOMAINS) != null) {
+            return EvalDecision(DnsAction.BLOCKED, DnsReason.ANTI_DOH_BYPASS)
         }
 
         if (user.quickBlockMap.isNotEmpty() && matchesSuffixMap(domain, user.quickBlockMap) != null) {
@@ -182,9 +269,6 @@ class DomainEngine(private val context: Context) {
         return EvalDecision(DnsAction.ALLOWED, DnsReason.DEFAULT)
     }
 
-    /**
-     * Detailed rule explanation for the built-in Domain / Rule Tester.
-     */
     fun explain(rawDomain: String): RuleTestResult {
         val startNs = System.nanoTime()
         val domain = rawDomain.trim().trimEnd('.').lowercase(Locale.ROOT)
@@ -198,6 +282,11 @@ class DomainEngine(private val context: Context) {
         if (rw != null) {
             val us = (System.nanoTime() - startNs) / 1000L
             return RuleTestResult(domain, DnsAction.ALLOWED, DnsReason.DNS_REWRITE, "Local DNS Rewrite -> ${rw.targetIp}", us)
+        }
+
+        if (isTemporarilyAllowed(domain)) {
+            val us = (System.nanoTime() - startNs) / 1000L
+            return RuleTestResult(domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, "Temporary Allow active", us)
         }
 
         if (domain in user.whitelistExact) {
@@ -218,6 +307,14 @@ class DomainEngine(private val context: Context) {
         if (blMatch != null) {
             val us = (System.nanoTime() - startNs) / 1000L
             return RuleTestResult(domain, DnsAction.BLOCKED, DnsReason.USER_BLACKLIST, "Wildcard Blacklist: *.$blMatch", us)
+        }
+
+        if (user.antiDohBypassEnabled) {
+            val dohMatch = matchesSuffixSet(domain, AntiDohDomains.DOMAINS)
+            if (dohMatch != null) {
+                val us = (System.nanoTime() - startNs) / 1000L
+                return RuleTestResult(domain, DnsAction.BLOCKED, DnsReason.ANTI_DOH_BYPASS, "Anti-DoH Bypass: $dohMatch", us)
+            }
         }
 
         val qbMatch = matchesSuffixMap(domain, user.quickBlockMap)

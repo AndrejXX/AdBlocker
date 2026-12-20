@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
@@ -74,6 +75,20 @@
             </intent-filter>
         </receiver>
 
+        <!-- Tasker / MacroDroid Automation Receiver -->
+        <receiver
+            android:name=".vpn.AutomationReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.nullshield.dns.CONTROL_START" />
+                <action android:name="com.nullshield.dns.CONTROL_STOP" />
+                <action android:name="com.nullshield.dns.CONTROL_TOGGLE" />
+                <action android:name="com.nullshield.dns.CONTROL_PAUSE" />
+                <action android:name="com.nullshield.dns.CONTROL_RESUME" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".widget.NullShieldWidgetProvider"
             android:exported="true"
@@ -86,6 +101,16 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_nullshield_info" />
         </receiver>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
     </application>
 </manifest>

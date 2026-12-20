@@ -5,10 +5,24 @@
     android:orientation="vertical"
     android:padding="18dp">
 
+    <EditText
+        android:id="@+id/etCustomDnsName"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:background="@drawable/bg_ba_input"
+        android:hint="Profile name (e.g. NextDNS, Home Pi-hole)"
+        android:inputType="textCapWords"
+        android:paddingHorizontal="12dp"
+        android:singleLine="true"
+        android:textColor="@color/ba_text_primary"
+        android:textColorHint="@color/ba_text_tertiary"
+        android:textSize="13sp" />
+
     <RadioGroup
         android:id="@+id/rgCustomProtocol"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
         android:orientation="horizontal">
 
         <RadioButton
@@ -43,7 +57,7 @@
         android:layout_height="44dp"
         android:layout_marginTop="10dp"
         android:background="@drawable/bg_ba_input"
-        android:hint="https://dns.example.com/dns-query or 1.1.1.1"
+        android:hint="https://dns.nextdns.io/abc123 or 192.168.1.10"
         android:inputType="textUri|textNoSuggestions"
         android:paddingHorizontal="12dp"
         android:singleLine="true"

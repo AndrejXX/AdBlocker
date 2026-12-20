@@ -160,6 +160,26 @@ class ActivityLogBuffer(
         _entries.value = emptyList()
     }
 
+    fun resetStats() {
+        synchronized(lock) {
+            currentDay = LocalDate.now().toString()
+            blockedToday = 0L
+            totalQueriesToday = 0L
+            cacheHitsToday = 0L
+            cacheLookupsToday = 0L
+            lastLatencyMs = 0L
+            hourlyBlocked.fill(0L)
+            hourlyAllowed.fill(0L)
+            dailyHistory.clear()
+            dailyHistory[currentDay] = DailyTotals()
+            domainBlockCounts.clear()
+            appBlockCounts.clear()
+            appLabels.clear()
+        }
+        persistStatsNow()
+        forceRefreshFlows()
+    }
+
     fun getBlockedToday(): Long = synchronized(lock) { blockedToday }
 
     fun persistStatsNow() {

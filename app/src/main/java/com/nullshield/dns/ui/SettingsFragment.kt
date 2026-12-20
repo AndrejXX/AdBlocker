@@ -2,6 +2,8 @@ package com.nullshield.dns.ui
 
 import android.Manifest
 import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,6 +15,7 @@ import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -30,6 +33,7 @@ import com.nullshield.dns.R
 import com.nullshield.dns.data.AccentColor
 import com.nullshield.dns.data.AppConfig
 import com.nullshield.dns.data.BlockMode
+import com.nullshield.dns.data.CustomDnsProfile
 import com.nullshield.dns.data.DnsAction
 import com.nullshield.dns.data.DnsProtocol
 import com.nullshield.dns.data.UpstreamPresets
@@ -39,6 +43,8 @@ import com.nullshield.dns.databinding.FragmentSettingsBinding
 import com.nullshield.dns.engine.DnsCodec
 import com.nullshield.dns.engine.DnsUpstreamResolver
 import com.nullshield.dns.sync.SyncScheduler
+import com.nullshield.dns.update.UpdateChecker
+import com.nullshield.dns.vpn.AutomationReceiver
 import com.nullshield.dns.vpn.NullShieldVpnService
 import com.nullshield.dns.vpn.RuntimeState
 import com.nullshield.dns.widget.NullShieldWidgetProvider
@@ -186,6 +192,7 @@ class SettingsFragment : Fragment() {
     }
 
     private fun setupEngineControls() {
+        binding.rowCustomizeHome.setOnClickListener { showCustomizeHomeDialog() }
         binding.rowUpstreamDns.setOnClickListener { showUpstreamSelectorDialog() }
         binding.rowFallbackDns.setOnClickListener { showFallbackSelectorDialog() }
         binding.rowBlockMode.setOnClickListener { showBlockModeDialog() }
@@ -198,9 +205,40 @@ class SettingsFragment : Fragment() {
         binding.rowSelfTest.setOnClickListener { runSelfTest() }
         binding.rowDomainTester.setOnClickListener { DomainTesterDialog.show(requireContext(), app) }
 
+        binding.rowClearCache.setOnClickListener {
+            app.dnsCache.clear()
+            Toast.makeText(requireContext(), "Local DNS cache cleared", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.rowResetStats.setOnClickListener {
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Reset Statistics")
+                .setMessage("Clear today's counters, 7-day history, 24h chart, and top domains/apps?")
+                .setPositiveButton("Reset") { _, _ ->
+                    app.activityLog.resetStats()
+                    NullShieldWidgetProvider.refreshAll(requireContext())
+                    Toast.makeText(requireContext(), "Statistics reset", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+
+        binding.rowCheckUpdates.setOnClickListener { checkForUpdates() }
+        binding.rowCheckUpdates.setOnLongClickListener {
+            showEditUpdateRepoDialog()
+            true
+        }
+
+        binding.rowAutomationIntents.setOnClickListener { showAutomationIntentsDialog() }
+
         binding.switchCnameCloaking.setOnCheckedChangeListener { _, isChecked ->
             if (suppressUiListeners) return@setOnCheckedChangeListener
             app.configStore.update { it.copy(cnameCloakingEnabled = isChecked) }
+        }
+
+        binding.switchAntiDohBypass.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressUiListeners) return@setOnCheckedChangeListener
+            app.configStore.update { it.copy(antiDohBypassEnabled = isChecked) }
         }
 
         binding.switchIpv6.setOnCheckedChangeListener { _, isChecked ->
@@ -241,23 +279,31 @@ class SettingsFragment : Fragment() {
         binding.checkTeal.visibility = if (cfg.accentColor == AccentColor.TEAL) View.VISIBLE else View.GONE
         binding.checkGrey.visibility = if (cfg.accentColor == AccentColor.GREY) View.VISIBLE else View.GONE
 
+        val visibleCount = listOf(
+            cfg.showHomeBlockRate,
+            cfg.showHomeChart24h,
+            cfg.showHomeActiveDns,
+            cfg.showHomeTopInsights,
+            cfg.showHomeRecentBlocked
+        ).count { it }
+        binding.tvHomeCardsSummary.text = "$visibleCount / 5 cards visible on Home"
+
         binding.switchCnameCloaking.isChecked = cfg.cnameCloakingEnabled
+        binding.switchAntiDohBypass.isChecked = cfg.antiDohBypassEnabled
         binding.switchIpv6.isChecked = cfg.ipv6Enabled
         binding.switchAutoBoot.isChecked = cfg.autoStartOnBoot
         binding.switchAutoCaptive.isChecked = cfg.autoPauseCaptivePortal
 
-        val bypassedCount = cfg.excludedPackages.size
-        binding.tvBypassedAppsSummary.text = if (bypassedCount == 1) {
-            "1 app bypassing filter"
-        } else {
-            "$bypassedCount apps bypassing filter"
-        }
+        binding.tvBypassedAppsSummary.text =
+            "${cfg.excludedPackages.size} bypassed · ${cfg.blockedPackages.size} DNS-blocked"
 
         binding.tvTrustedWifiSummary.text = if (cfg.trustedWifiEnabled) {
             "Enabled · ${cfg.trustedWifiSsids.size} trusted Wi-Fi network(s)"
         } else {
             "Off · Auto-pause on selected Wi-Fi SSIDs"
         }
+
+        binding.tvUpdateRepoSubtitle.text = "GitHub Releases · ${cfg.updateRepo}"
 
         val upstream = UpstreamPresets.resolve(cfg)
         binding.tvCurrentUpstream.text = upstream.name
@@ -272,6 +318,162 @@ class SettingsFragment : Fragment() {
         }
 
         suppressUiListeners = false
+    }
+
+    private fun showCustomizeHomeDialog() {
+        val cfg = app.configStore.current
+        val labels = arrayOf(
+            "Block Rate Card",
+            "24h DNS Activity Chart",
+            "Active DNS Card",
+            "Top Insights (Domains / Apps)",
+            "Recent Blocked Card"
+        )
+        val checked = booleanArrayOf(
+            cfg.showHomeBlockRate,
+            cfg.showHomeChart24h,
+            cfg.showHomeActiveDns,
+            cfg.showHomeTopInsights,
+            cfg.showHomeRecentBlocked
+        )
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("Customize Home Cards")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                checked[which] = isChecked
+            }
+            .setPositiveButton("Save") { _, _ ->
+                app.configStore.update {
+                    it.copy(
+                        showHomeBlockRate = checked[0],
+                        showHomeChart24h = checked[1],
+                        showHomeActiveDns = checked[2],
+                        showHomeTopInsights = checked[3],
+                        showHomeRecentBlocked = checked[4]
+                    )
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun checkForUpdates() {
+        val ctx = requireContext()
+        val repo = app.configStore.current.updateRepo
+        Toast.makeText(ctx, "Checking GitHub Releases ($repo)…", Toast.LENGTH_SHORT).show()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val res = UpdateChecker.checkLatestRelease(repo)
+            if (!isAdded) return@launch
+            res.onSuccess { rel ->
+                val title = if (rel.isNewer) "Update Available: ${rel.tagName}" else "Up to Date (${BuildConfig.VERSION_NAME})"
+                val body = buildString {
+                    appendLine("Installed: v${BuildConfig.VERSION_NAME} (b${BuildConfig.VERSION_CODE})")
+                    appendLine("Latest Release: ${rel.tagName}")
+                    if (rel.notes.isNotBlank()) {
+                        appendLine()
+                        append(rel.notes.take(600))
+                    }
+                }
+                val builder = MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(title)
+                    .setMessage(body)
+                    .setNegativeButton("Close", null)
+                    .setNeutralButton("Open GitHub") { _, _ ->
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rel.htmlUrl)))
+                        } catch (_: Exception) {
+                        }
+                    }
+
+                val apkUrl = rel.apkDownloadUrl
+                if (apkUrl != null) {
+                    val btnLabel = if (rel.isNewer) "Download & Install" else "Reinstall APK"
+                    builder.setPositiveButton(btnLabel) { _, _ ->
+                        downloadAndInstallApk(apkUrl)
+                    }
+                }
+                builder.show()
+            }.onFailure { err ->
+                MaterialAlertDialogBuilder(requireContext())
+                    .setTitle("Update Check")
+                    .setMessage(
+                        "${err.message ?: "Unable to reach GitHub"}\n\n" +
+                            "Tip: Long-press 'Check for Updates' to edit the repository slug (currently $repo)."
+                    )
+                    .setPositiveButton("Open Repo") { _, _ ->
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/$repo/releases")))
+                        } catch (_: Exception) {
+                        }
+                    }
+                    .setNegativeButton("Close", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun downloadAndInstallApk(apkUrl: String) {
+        val ctx = requireContext()
+        Toast.makeText(ctx, "Downloading APK update…", Toast.LENGTH_SHORT).show()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val res = UpdateChecker.downloadAndPrepareApk(ctx, apkUrl)
+            if (!isAdded) return@launch
+            res.onSuccess { apkFile ->
+                try {
+                    startActivity(UpdateChecker.buildInstallIntent(requireContext(), apkFile))
+                } catch (e: Exception) {
+                    Toast.makeText(requireContext(), "Install launch failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }.onFailure { err ->
+                Toast.makeText(requireContext(), "Download failed: ${err.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun showEditUpdateRepoDialog() {
+        val input = EditText(requireContext()).apply {
+            setText(app.configStore.current.updateRepo)
+            hint = "owner/repo"
+            setPadding(48, 32, 48, 32)
+            setTextColor(ContextCompat.getColor(requireContext(), R.color.ba_text_primary))
+        }
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("GitHub Releases Repository")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val v = input.text?.toString()?.trim().orEmpty()
+                if (v.contains('/')) {
+                    app.configStore.update { it.copy(updateRepo = v) }
+                } else {
+                    Toast.makeText(requireContext(), "Format must be owner/repo", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showAutomationIntentsDialog() {
+        val actions = buildString {
+            appendLine("Package: ${requireContext().packageName}")
+            appendLine("Receiver: ${AutomationReceiver::class.java.name}")
+            appendLine()
+            appendLine("Broadcast Actions:")
+            appendLine("• ${AutomationReceiver.ACTION_CONTROL_START}")
+            appendLine("• ${AutomationReceiver.ACTION_CONTROL_STOP}")
+            appendLine("• ${AutomationReceiver.ACTION_CONTROL_TOGGLE}")
+            appendLine("• ${AutomationReceiver.ACTION_CONTROL_PAUSE}")
+            appendLine("   Extra (Int): minutes = 15")
+            append("• ${AutomationReceiver.ACTION_CONTROL_RESUME}")
+        }
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("Tasker / MacroDroid Intents")
+            .setMessage(actions)
+            .setPositiveButton("Copy Actions") { _, _ ->
+                val cm = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("NullShield Intents", actions))
+                Toast.makeText(requireContext(), "Automation intents copied", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun showTrustedWifiDialog() {
@@ -396,6 +598,7 @@ class SettingsFragment : Fragment() {
                     appendLine("Private DNS Conflict: ${if (rt.privateDnsActive) "WARNING (Active)" else "OK (Off)"}")
                     appendLine("IPv6 Filtering: ${if (cfg.ipv6Enabled) "Enabled" else "Disabled"}")
                     appendLine("CNAME Cloaking: ${if (cfg.cnameCloakingEnabled) "Enabled" else "Disabled"}")
+                    appendLine("Anti-DoH Bypass: ${if (cfg.antiDohBypassEnabled) "Enabled" else "Disabled"}")
                     appendLine("Compiled Rules: ${app.domainEngine.compiledRuleCount}")
                     appendLine("Block Test (ad.doubleclick.net): ${if (blockOk) "BLOCKED (${testBlock.reason.name})" else "NOT BLOCKED (sync lists!)"}")
                     appendLine("Primary DNS (${primary.shortName}): ${if (pResp != null) "OK (${pMs} ms)" else "FAILED"}")
@@ -493,39 +696,74 @@ class SettingsFragment : Fragment() {
     }
 
     private fun showUpstreamSelectorDialog() {
-        val presets = UpstreamPresets.ALL
-        val labels = presets.map { it.name }.toTypedArray() + "Custom Resolver (DoH / DoT / UDP)…"
-        val currentId = app.configStore.current.upstreamId
-        val selectedIdx = if (currentId == UpstreamPresets.CUSTOM_ID) {
-            presets.size
+        val cfg = app.configStore.current
+        val available = UpstreamPresets.allAvailable(cfg)
+        val labels = available.map { it.name }.toMutableList()
+        val addIdx = labels.size
+        labels.add("+ Add Custom DNS Profile…")
+        val manageIdx = if (cfg.customDnsProfiles.isNotEmpty()) {
+            labels.add("Manage Saved Custom Profiles (${cfg.customDnsProfiles.size})…")
+            labels.size - 1
         } else {
-            presets.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+            -1
         }
+
+        val currentId = cfg.upstreamId
+        val selectedIdx = available.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
 
         MaterialAlertDialogBuilder(requireContext())
             .setTitle("Primary Upstream DNS")
-            .setSingleChoiceItems(labels, selectedIdx) { dialog, which ->
+            .setSingleChoiceItems(labels.toTypedArray(), selectedIdx) { dialog, which ->
                 dialog.dismiss()
-                if (which == presets.size) {
-                    showCustomDnsDialog()
-                } else {
-                    val chosen = presets[which]
-                    app.configStore.update { it.copy(upstreamId = chosen.id) }
-                    app.dnsCache.clear()
+                when (which) {
+                    addIdx -> showCustomDnsDialog(existing = null)
+                    manageIdx -> showManageCustomProfilesDialog()
+                    else -> {
+                        val chosen = available[which]
+                        app.configStore.update { it.copy(upstreamId = chosen.id) }
+                        app.dnsCache.clear()
+                    }
                 }
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
+    private fun showManageCustomProfilesDialog() {
+        val profiles = app.configStore.current.customDnsProfiles
+        if (profiles.isEmpty()) return
+        val names = profiles.map { "${it.name} (${it.protocol.name}: ${it.endpoint})" }.toTypedArray()
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("Saved Custom DNS Profiles")
+            .setItems(names) { _, which ->
+                val prof = profiles[which]
+                val actions = arrayOf("Edit profile", "Delete profile")
+                MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(prof.name)
+                    .setItems(actions) { _, act ->
+                        if (act == 0) {
+                            showCustomDnsDialog(existing = prof)
+                        } else {
+                            app.configStore.removeCustomDnsProfile(prof.id)
+                            Toast.makeText(requireContext(), "Deleted ${prof.name}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .show()
+            }
+            .setPositiveButton("Add New") { _, _ -> showCustomDnsDialog(existing = null) }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
     private fun showFallbackSelectorDialog() {
-        val presets = UpstreamPresets.ALL
-        val labels = arrayOf("Disabled (no fallback)") + presets.map { it.name }.toTypedArray()
-        val currentId = app.configStore.current.fallbackUpstreamId
+        val cfg = app.configStore.current
+        val available = UpstreamPresets.allAvailable(cfg)
+        val labels = arrayOf("Disabled (no fallback)") + available.map { it.name }.toTypedArray()
+        val currentId = cfg.fallbackUpstreamId
         val selectedIdx = if (currentId == UpstreamPresets.NONE_ID || currentId.isBlank()) {
             0
         } else {
-            val idx = presets.indexOfFirst { it.id == currentId }
+            val idx = available.indexOfFirst { it.id == currentId }
             if (idx >= 0) idx + 1 else 0
         }
 
@@ -533,7 +771,7 @@ class SettingsFragment : Fragment() {
             .setTitle("Fallback DNS Resolver")
             .setSingleChoiceItems(labels, selectedIdx) { dialog, which ->
                 dialog.dismiss()
-                val nextId = if (which == 0) UpstreamPresets.NONE_ID else presets[which - 1].id
+                val nextId = if (which == 0) UpstreamPresets.NONE_ID else available[which - 1].id
                 app.configStore.update { it.copy(fallbackUpstreamId = nextId) }
                 app.dnsCache.clear()
             }
@@ -541,22 +779,28 @@ class SettingsFragment : Fragment() {
             .show()
     }
 
-    private fun showCustomDnsDialog() {
-        val cfg = app.configStore.current
+    private fun showCustomDnsDialog(existing: CustomDnsProfile?) {
         val dlgBinding = DialogCustomDnsBinding.inflate(layoutInflater)
-        when (cfg.customUpstreamProtocol) {
-            DnsProtocol.DOH -> dlgBinding.rbProtoDoh.isChecked = true
-            DnsProtocol.DOT -> dlgBinding.rbProtoDot.isChecked = true
-            DnsProtocol.UDP -> dlgBinding.rbProtoUdp.isChecked = true
+        if (existing != null) {
+            dlgBinding.etCustomDnsName.setText(existing.name)
+            when (existing.protocol) {
+                DnsProtocol.DOH -> dlgBinding.rbProtoDoh.isChecked = true
+                DnsProtocol.DOT -> dlgBinding.rbProtoDot.isChecked = true
+                DnsProtocol.UDP -> dlgBinding.rbProtoUdp.isChecked = true
+            }
+            dlgBinding.etCustomDnsEndpoint.setText(existing.endpoint)
+            dlgBinding.etCustomDnsHost.setText(existing.tlsHost)
+            dlgBinding.etCustomDnsPort.setText(existing.port.toString())
+        } else {
+            dlgBinding.rbProtoDoh.isChecked = true
+            dlgBinding.etCustomDnsPort.setText("853")
         }
-        dlgBinding.etCustomDnsEndpoint.setText(cfg.customUpstreamEndpoint)
-        dlgBinding.etCustomDnsHost.setText(cfg.customUpstreamHost)
-        dlgBinding.etCustomDnsPort.setText(cfg.customUpstreamPort.toString())
 
         MaterialAlertDialogBuilder(requireContext())
-            .setTitle("Custom Upstream DNS")
+            .setTitle(if (existing != null) "Edit Custom DNS Profile" else "Add Custom DNS Profile")
             .setView(dlgBinding.root)
             .setPositiveButton("Save") { _, _ ->
+                val name = dlgBinding.etCustomDnsName.text?.toString()?.trim().orEmpty()
                 val proto = when (dlgBinding.rgCustomProtocol.checkedRadioButtonId) {
                     R.id.rbProtoDot -> DnsProtocol.DOT
                     R.id.rbProtoUdp -> DnsProtocol.UDP
@@ -576,16 +820,17 @@ class SettingsFragment : Fragment() {
                     return@setPositiveButton
                 }
 
-                app.configStore.update {
-                    it.copy(
-                        upstreamId = UpstreamPresets.CUSTOM_ID,
-                        customUpstreamProtocol = proto,
-                        customUpstreamEndpoint = endpoint,
-                        customUpstreamHost = host,
-                        customUpstreamPort = port
-                    )
-                }
+                app.configStore.addOrUpdateCustomDnsProfile(
+                    existingId = existing?.id,
+                    name = name,
+                    protocol = proto,
+                    endpoint = endpoint,
+                    tlsHost = host,
+                    port = port,
+                    selectAsPrimary = true
+                )
                 app.dnsCache.clear()
+                Toast.makeText(requireContext(), "Saved custom DNS profile", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Cancel", null)
             .show()

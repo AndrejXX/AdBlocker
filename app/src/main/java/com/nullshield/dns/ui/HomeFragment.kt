@@ -21,6 +21,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
 import com.nullshield.dns.data.AccentColor
@@ -209,6 +210,12 @@ class HomeFragment : Fragment() {
 
         binding.tvUpstreamSummary.text = UpstreamPresets.resolve(cfg).name
         updateDnsSubMeta(cfg, app.activityLog.stats.value.lastLatencyMs)
+
+        binding.cardBlockRate.visibility = if (cfg.showHomeBlockRate) View.VISIBLE else View.GONE
+        binding.cardHourlyChart.visibility = if (cfg.showHomeChart24h) View.VISIBLE else View.GONE
+        binding.cardActiveDns.visibility = if (cfg.showHomeActiveDns) View.VISIBLE else View.GONE
+        binding.cardTopInsights.visibility = if (cfg.showHomeTopInsights) View.VISIBLE else View.GONE
+        binding.cardRecentBlocked.visibility = if (cfg.showHomeRecentBlocked) View.VISIBLE else View.GONE
 
         binding.ivBlockRateShield.setColorFilter(accent.primaryHex)
         binding.pbBlockRate.progressTintList = ColorStateList.valueOf(accent.primaryHex)
@@ -403,6 +410,42 @@ class HomeFragment : Fragment() {
             row.btnRecentAllow.setOnClickListener {
                 app.configStore.addWhitelist(entry.domain, includeSubdomains = false)
                 Toast.makeText(requireContext(), "Allowed: ${entry.domain}", Toast.LENGTH_SHORT).show()
+            }
+            row.root.setOnClickListener {
+                val opts = arrayOf(
+                    "Temporary allow 5 min",
+                    "Temporary allow 15 min",
+                    "Temporary allow 60 min",
+                    "Allow permanently (Whitelist)",
+                    "Test rule"
+                )
+                MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(entry.domain)
+                    .setItems(opts) { _, which ->
+                        when (which) {
+                            0 -> {
+                                app.domainEngine.addTemporaryAllow(entry.domain, 5)
+                                app.dnsCache.clear()
+                                Toast.makeText(requireContext(), "Allowed for 5m: ${entry.domain}", Toast.LENGTH_SHORT).show()
+                            }
+                            1 -> {
+                                app.domainEngine.addTemporaryAllow(entry.domain, 15)
+                                app.dnsCache.clear()
+                                Toast.makeText(requireContext(), "Allowed for 15m: ${entry.domain}", Toast.LENGTH_SHORT).show()
+                            }
+                            2 -> {
+                                app.domainEngine.addTemporaryAllow(entry.domain, 60)
+                                app.dnsCache.clear()
+                                Toast.makeText(requireContext(), "Allowed for 60m: ${entry.domain}", Toast.LENGTH_SHORT).show()
+                            }
+                            3 -> {
+                                app.configStore.addWhitelist(entry.domain, includeSubdomains = false)
+                                Toast.makeText(requireContext(), "Whitelisted: ${entry.domain}", Toast.LENGTH_SHORT).show()
+                            }
+                            4 -> DomainTesterDialog.show(requireContext(), app, entry.domain)
+                        }
+                    }
+                    .show()
             }
             binding.containerRecentBlocked.addView(row.root)
         }

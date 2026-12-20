@@ -57,7 +57,7 @@ Enable DNS-only VPN to monitor live queries.</string>
     <string name="tab_whitelist">Whitelist</string>
     <string name="tab_blacklist">Blacklist</string>
     <string name="tab_rewrites">Rewrites</string>
-    <string name="tab_apps">Bypass Apps</string>
+    <string name="tab_apps">App Control</string>
     <string name="add_domain_hint">example.com</string>
     <string name="rewrite_domain_hint">nas.local</string>
     <string name="rewrite_ip_hint">192.168.1.50</string>
@@ -81,6 +81,7 @@ Enable DNS-only VPN to monitor live queries.</string>
     <string name="sync_now">Sync Now</string>
     <string name="sync_wifi_only">Auto-sync on Wi-Fi / unmetered only</string>
     <string name="add_custom_url">Add URL</string>
+    <string name="overlap_report">Overlap</string>
 
     <!-- Settings -->
     <string name="section_appearance">APPEARANCE</string>
@@ -88,19 +89,25 @@ Enable DNS-only VPN to monitor live queries.</string>
     <string name="section_diagnostics">DIAGNOSTICS &amp; TOOLS</string>
     <string name="section_backup">BACKUP &amp; RESTORE</string>
 
+    <string name="home_cards_label">Customize Home Cards</string>
     <string name="battery_optimization_label">Battery Optimization</string>
     <string name="status_notification_label">Status Notification</string>
-    <string name="bypassed_apps_label">App Bypass (Split Tunneling)</string>
+    <string name="bypassed_apps_label">Per-App Control (Bypass / Kill-Switch)</string>
     <string name="upstream_dns_label">Primary Upstream DNS</string>
     <string name="fallback_dns_label">Fallback DNS Resolver</string>
     <string name="block_response_label">Blocked Response Mode</string>
     <string name="cname_cloaking_label">CNAME Cloaking Protection</string>
+    <string name="anti_doh_bypass_label">Anti-DoH Bypass Protection</string>
     <string name="ipv6_filtering_label">IPv6 DNS Filtering</string>
     <string name="auto_start_boot_label">Auto-start on device boot</string>
     <string name="auto_pause_captive_label">Auto-bypass on Captive Portal</string>
     <string name="trusted_wifi_label">Trusted Wi-Fi (Auto-pause)</string>
     <string name="self_test_label">Shield &amp; DNS Self-Test</string>
     <string name="rule_tester_label">Domain / Rule Tester</string>
+    <string name="clear_cache_label">Clear DNS Cache</string>
+    <string name="reset_stats_label">Reset Statistics</string>
+    <string name="check_updates_label">Check for Updates (GitHub)</string>
+    <string name="automation_intents_label">Tasker / MacroDroid Intents</string>
     <string name="export_json">Export JSON</string>
     <string name="import_json">Import JSON</string>
 
