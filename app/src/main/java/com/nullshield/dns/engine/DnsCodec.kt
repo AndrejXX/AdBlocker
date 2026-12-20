@@ -62,14 +62,11 @@ object DnsCodec {
         )
     }
 
-    /**
-     * Builds a standard DNS query wire packet (used for built-in DNS Self-Test).
-     */
     fun buildSimpleQuery(domain: String, qtype: Int = 1, txId: Int = 0x4E53): ByteArray {
         val out = ByteArrayOutputStream(64)
         writeShort(out, txId)
-        writeShort(out, 0x0100) // Standard query, RD=1
-        writeShort(out, 1)      // QDCOUNT = 1
+        writeShort(out, 0x0100)
+        writeShort(out, 1)
         writeShort(out, 0)
         writeShort(out, 0)
         writeShort(out, 0)
@@ -78,13 +75,10 @@ object DnsCodec {
         }
         out.write(0x00)
         writeShort(out, qtype)
-        writeShort(out, 1) // IN
+        writeShort(out, 1)
         return out.toByteArray()
     }
 
-    /**
-     * Synthesizes a local DNS Rewrite response (domain -> custom LAN/IPv4/IPv6 IP).
-     */
     fun buildRewriteResponse(query: DnsQuery, rawQuery: ByteArray, targetIp: String): ByteArray {
         val addr = try {
             InetAddress.getByName(targetIp)
@@ -131,7 +125,6 @@ object DnsCodec {
             return out.toByteArray()
         }
 
-        // Non-matching RR type for a rewritten domain -> NOERROR NODATA + SOA (no upstream leak)
         writeShort(out, query.txId)
         writeShort(out, 0x8080 or rdBit)
         writeShort(out, 1)
@@ -143,10 +136,6 @@ object DnsCodec {
         return out.toByteArray()
     }
 
-    /**
-     * Extracts all CNAME target hostnames from the Answer section of an upstream DNS response
-     * for CNAME Cloaking detection.
-     */
     fun extractCnameTargets(response: ByteArray): List<String> {
         if (response.size < 12) return emptyList()
         val qdCount = ((response[4].toInt() and 0xFF) shl 8) or (response[5].toInt() and 0xFF)
@@ -168,7 +157,7 @@ object DnsCodec {
             val rdLen = ((response[offset + 8].toInt() and 0xFF) shl 8) or (response[offset + 9].toInt() and 0xFF)
             val rdataStart = offset + 10
             if (rdataStart + rdLen > response.size) break
-            if (rrType == 5 && rdLen > 0) { // TYPE CNAME = 5
+            if (rrType == 5 && rdLen > 0) {
                 val target = readDomainName(response, rdataStart)?.first?.lowercase(Locale.ROOT)
                 if (!target.isNullOrBlank()) {
                     cnames.add(target)

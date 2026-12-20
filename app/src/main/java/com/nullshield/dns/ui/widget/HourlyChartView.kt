@@ -8,6 +8,7 @@ import android.util.AttributeSet
 import android.view.View
 import androidx.core.content.ContextCompat
 import com.nullshield.dns.R
+import com.nullshield.dns.data.DailyTrendPoint
 import java.time.LocalTime
 import kotlin.math.max
 
@@ -17,8 +18,10 @@ class HourlyChartView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
+    private var showSevenDayMode = false
     private var blockedData: List<Long> = List(24) { 0L }
     private var allowedData: List<Long> = List(24) { 0L }
+    private var dailyPoints: List<DailyTrendPoint> = emptyList()
     private var accentColor: Int = ContextCompat.getColor(context, R.color.ba_green)
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -47,8 +50,16 @@ class HourlyChartView @JvmOverloads constructor(
     private val rect = RectF()
 
     fun setData(blocked: List<Long>, allowed: List<Long>, accent: Int) {
+        showSevenDayMode = false
         blockedData = if (blocked.size == 24) blocked else List(24) { 0L }
         allowedData = if (allowed.size == 24) allowed else List(24) { 0L }
+        accentColor = accent
+        invalidate()
+    }
+
+    fun setDailyData(points: List<DailyTrendPoint>, accent: Int) {
+        showSevenDayMode = true
+        dailyPoints = points
         accentColor = accent
         invalidate()
     }
@@ -67,6 +78,21 @@ class HourlyChartView @JvmOverloads constructor(
         val topPad = 4f * dp
         val chartHeight = (h - bottomLabelHeight - topPad).coerceAtLeast(12f * dp)
 
+        if (showSevenDayMode) {
+            drawSevenDayBars(canvas, w, h, dp, topPad, chartHeight)
+        } else {
+            drawHourlyBars(canvas, w, h, dp, topPad, chartHeight)
+        }
+    }
+
+    private fun drawHourlyBars(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        dp: Float,
+        topPad: Float,
+        chartHeight: Float
+    ) {
         var maxTotal = 1L
         for (i in 0 until 24) {
             val sum = blockedData[i] + allowedData[i]
@@ -84,7 +110,6 @@ class HourlyChartView @JvmOverloads constructor(
             val right = left + barW
             val bottom = topPad + chartHeight
 
-            // Subtle background bar slot
             rect.set(left, topPad, right, bottom)
             canvas.drawRoundRect(rect, radius, radius, trackPaint)
 
@@ -109,6 +134,52 @@ class HourlyChartView @JvmOverloads constructor(
                 val paint = if (i == currentHour) activeLabelPaint else labelPaint
                 canvas.drawText(String.format("%02d", i), cx, h - 2f * dp, paint)
             }
+        }
+    }
+
+    private fun drawSevenDayBars(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        dp: Float,
+        topPad: Float,
+        chartHeight: Float
+    ) {
+        val points = if (dailyPoints.size == 7) dailyPoints else List(7) { DailyTrendPoint("-", 0L, 0L) }
+        var maxTotal = 1L
+        for (p in points) {
+            val sum = p.blocked + p.allowed
+            if (sum > maxTotal) maxTotal = sum
+        }
+
+        val slotW = w / 7f
+        val barW = (slotW * 0.42f).coerceIn(10f * dp, 22f * dp)
+        val radius = 5f * dp
+
+        points.forEachIndexed { idx, p ->
+            val left = idx * slotW + (slotW - barW) / 2f
+            val right = left + barW
+            val bottom = topPad + chartHeight
+
+            rect.set(left, topPad, right, bottom)
+            canvas.drawRoundRect(rect, radius, radius, trackPaint)
+
+            val total = p.blocked + p.allowed
+            if (total > 0L) {
+                val totalH = ((total.toFloat() / maxTotal.toFloat()) * chartHeight).coerceAtLeast(4f * dp)
+                rect.set(left, bottom - totalH, right, bottom)
+                canvas.drawRoundRect(rect, radius, radius, allowedPaint)
+
+                if (p.blocked > 0L) {
+                    val blockedH = ((p.blocked.toFloat() / maxTotal.toFloat()) * chartHeight).coerceAtLeast(4f * dp)
+                    rect.set(left, bottom - blockedH, right, bottom)
+                    canvas.drawRoundRect(rect, radius, radius, blockedPaint)
+                }
+            }
+
+            val cx = idx * slotW + slotW / 2f
+            val paint = if (idx == points.lastIndex) activeLabelPaint else labelPaint
+            canvas.drawText(p.dayLabel, cx, h - 2f * dp, paint)
         }
     }
 }

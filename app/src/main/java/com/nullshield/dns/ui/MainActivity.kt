@@ -9,6 +9,7 @@ import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -32,6 +33,9 @@ class MainActivity : AppCompatActivity() {
 
     private var activeTabIndex = TAB_HOME
     private var currentAccent: AccentColor = AccentColor.GREEN
+    private var isUnlockedThisSession = false
+    private var lastBackgroundMs = 0L
+    private var authInProgress = false
 
     private lateinit var tabContainers: List<View>
     private lateinit var tabIcons: List<ImageView>
@@ -42,6 +46,17 @@ class MainActivity : AppCompatActivity() {
     ) { result ->
         if (result.resultCode == RESULT_OK) {
             startVpnAndEnsureLists()
+        }
+    }
+
+    private val lockCredentialLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        authInProgress = false
+        if (result.resultCode == RESULT_OK) {
+            onUnlockSuccess()
+        } else {
+            binding.lockOverlay.visibility = View.VISIBLE
         }
     }
 
@@ -78,6 +93,7 @@ class MainActivity : AppCompatActivity() {
                 .commit()
         } else {
             activeTabIndex = savedInstanceState.getInt(STATE_ACTIVE_TAB, TAB_HOME)
+            isUnlockedThisSession = savedInstanceState.getBoolean(STATE_UNLOCKED, false)
         }
 
         tabContainers.forEachIndexed { index, view ->
@@ -85,6 +101,10 @@ class MainActivity : AppCompatActivity() {
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 navigateToTab(index)
             }
+        }
+
+        binding.btnUnlockNow.setOnClickListener {
+            triggerAppLockPrompt()
         }
 
         binding.capsuleTabsRow.post {
@@ -98,6 +118,9 @@ class MainActivity : AppCompatActivity() {
                     if (cfg.accentColor != currentAccent) {
                         currentAccent = cfg.accentColor
                         updateCapsuleColors()
+                    }
+                    if (!cfg.appLockEnabled) {
+                        binding.lockOverlay.visibility = View.GONE
                     }
                 }
             }
@@ -115,11 +138,67 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         RuntimeState.refreshSystemNetworkFlags(this)
+        enforceAppLockIfNeeded()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        lastBackgroundMs = System.currentTimeMillis()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_ACTIVE_TAB, activeTabIndex)
+        outState.putBoolean(STATE_UNLOCKED, isUnlockedThisSession)
+    }
+
+    private fun enforceAppLockIfNeeded() {
+        if (!app.configStore.current.appLockEnabled) {
+            binding.lockOverlay.visibility = View.GONE
+            return
+        }
+        val elapsedBg = if (lastBackgroundMs > 0L) System.currentTimeMillis() - lastBackgroundMs else Long.MAX_VALUE
+        if (!isUnlockedThisSession || elapsedBg > LOCK_GRACE_MS) {
+            isUnlockedThisSession = false
+            binding.lockOverlay.visibility = View.VISIBLE
+            if (!authInProgress) {
+                triggerAppLockPrompt()
+            }
+        }
+    }
+
+    private fun triggerAppLockPrompt() {
+        if (authInProgress) return
+        authInProgress = true
+        AppLockHelper.authenticate(
+            context = this,
+            onSuccess = {
+                authInProgress = false
+                onUnlockSuccess()
+            },
+            onFallbackIntent = { intent ->
+                lockCredentialLauncher.launch(intent)
+            },
+            onError = { err ->
+                authInProgress = false
+                binding.lockOverlay.visibility = View.VISIBLE
+                if (err.isNotBlank()) {
+                    Toast.makeText(this, err, Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
+
+    private fun onUnlockSuccess() {
+        isUnlockedThisSession = true
+        lastBackgroundMs = 0L
+        binding.lockOverlay.visibility = View.GONE
+    }
+
+    fun markAppLockAuthenticated() {
+        isUnlockedThisSession = true
+        lastBackgroundMs = 0L
+        binding.lockOverlay.visibility = View.GONE
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
@@ -243,6 +322,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_REQUEST_VPN = "extra_request_vpn"
         private const val STATE_ACTIVE_TAB = "active_tab_index"
+        private const val STATE_UNLOCKED = "state_unlocked"
+        private const val LOCK_GRACE_MS = 30_000L
 
         const val TAB_HOME = 0
         const val TAB_FILTERS = 1

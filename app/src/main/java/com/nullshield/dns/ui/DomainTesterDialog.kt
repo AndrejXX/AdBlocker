@@ -41,12 +41,14 @@ object DomainTesterDialog {
                 }
                 val res = app.domainEngine.explain(normalized)
                 val verdictText = when {
-                    res.reason == DnsReason.DNS_REWRITE -> "REWRITTEN (${res.elapsedMicros} µs)"
+                    res.reason == DnsReason.DNS_REWRITE || res.reason == DnsReason.SAFESEARCH ->
+                        "REWRITTEN (${res.elapsedMicros} µs)"
                     res.action == DnsAction.BLOCKED -> "BLOCKED (${res.elapsedMicros} µs)"
                     else -> "ALLOWED (${res.elapsedMicros} µs)"
                 }
                 val verdictColor = when {
-                    res.reason == DnsReason.DNS_REWRITE -> ContextCompat.getColor(context, R.color.ba_purple)
+                    res.reason == DnsReason.DNS_REWRITE || res.reason == DnsReason.SAFESEARCH ->
+                        ContextCompat.getColor(context, R.color.ba_purple)
                     res.action == DnsAction.BLOCKED -> ContextCompat.getColor(context, R.color.ba_danger)
                     else -> ContextCompat.getColor(context, R.color.ba_green)
                 }

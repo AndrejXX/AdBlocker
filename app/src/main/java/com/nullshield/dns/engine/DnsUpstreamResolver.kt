@@ -21,13 +21,6 @@ data class UpstreamResolution(
     val usedFallback: Boolean
 )
 
-/**
- * High-speed pure JDK upstream DNS resolver:
- * - DoH (RFC 8484) with genuine HTTP/TLS Keep-Alive connection reuse (no forced disconnect).
- * - DoT (RFC 7858) with lock-free concurrent TLS socket pool (up to 4 parallel sockets).
- * - Plain UDP/53 with socket VPN protection.
- * - Instant connection reset on Wi-Fi <-> Cellular handoff.
- */
 class DnsUpstreamResolver(
     private val protectDatagram: (DatagramSocket) -> Boolean = { true }
 ) {
@@ -67,9 +60,6 @@ class DnsUpstreamResolver(
         }
     }
 
-    /**
-     * Immediately invalidates and closes all pooled DoT TLS sockets on network changes.
-     */
     fun resetConnections() {
         poolGeneration.incrementAndGet()
         while (true) {
@@ -90,7 +80,7 @@ class DnsUpstreamResolver(
                 setRequestProperty("Content-Type", "application/dns-message")
                 setRequestProperty("Accept", "application/dns-message")
                 setRequestProperty("Connection", "keep-alive")
-                setRequestProperty("User-Agent", "NullShield/2.0")
+                setRequestProperty("User-Agent", "NullShield/2.1")
                 setFixedLengthStreamingMode(queryPacket.size)
             }
             conn.outputStream.use { os ->
@@ -99,10 +89,8 @@ class DnsUpstreamResolver(
             }
             val code = conn.responseCode
             if (code == 200) {
-                // Closing inputStream without calling conn.disconnect() allows JDK HTTP keep-alive reuse!
                 conn.inputStream.use { it.readBytes() }.takeIf { it.size >= 12 }
             } else {
-                // Drain error stream so the underlying socket can still be returned to the keep-alive pool
                 runCatching { conn.errorStream?.use { it.readBytes() } }
                 null
             }

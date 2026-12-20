@@ -275,7 +275,6 @@ class NullShieldVpnService : VpnService() {
         val isCaptiveBypass = config.autoPauseCaptivePortal && runtime.captivePortalDetected
         val isTrustedWifiBypass = config.trustedWifiEnabled && runtime.trustedWifiBypass
 
-        // 1. Pass-through modes (Paused, Captive Portal, Trusted Wi-Fi)
         if (isPaused || isCaptiveBypass || isTrustedWifiBypass) {
             val primary = UpstreamPresets.resolve(config)
             val fallback = UpstreamPresets.resolveFallback(config)
@@ -301,7 +300,6 @@ class NullShieldVpnService : VpnService() {
             return
         }
 
-        // 1b. Per-App DNS Kill-Switch (Block All DNS for selected apps, Android 10+)
         if (appPkg.isNotBlank() && appPkg in config.blockedPackages) {
             val blockedResp = DnsCodec.buildBlockedResponse(query, packet.dnsPayload, config.blockMode)
             writeBackToTun(packet, blockedResp, activePfd)
@@ -321,7 +319,6 @@ class NullShieldVpnService : VpnService() {
             return
         }
 
-        // 2. Local DNS Rewrites (domain -> custom LAN/IPv4/IPv6 IP)
         val rewrite = app.domainEngine.lookupRewrite(query.domain)
         if (rewrite != null) {
             val rwResp = DnsCodec.buildRewriteResponse(query, packet.dnsPayload, rewrite.targetIp)
@@ -340,7 +337,6 @@ class NullShieldVpnService : VpnService() {
             return
         }
 
-        // 3. Domain Filtering (Temp Allow -> Whitelist -> Blacklist -> Anti-DoH -> Quick Block -> Schedule -> External DB)
         val decision = app.domainEngine.evaluate(query.domain)
         if (decision.action == DnsAction.BLOCKED) {
             val blockedResp = DnsCodec.buildBlockedResponse(query, packet.dnsPayload, config.blockMode)
@@ -363,7 +359,6 @@ class NullShieldVpnService : VpnService() {
 
         val explicitlyAllowed = decision.reason == DnsReason.USER_WHITELIST || decision.reason == DnsReason.TEMP_ALLOW
 
-        // 3b. Block HTTPS (65) / SVCB (64) records with instant NOERROR NODATA + SOA
         if (config.blockHttpsSvcb && !explicitlyAllowed && (query.qtype == 65 || query.qtype == 64)) {
             val nodataResp = DnsCodec.buildBlockedResponse(query, packet.dnsPayload, BlockMode.ZERO_IP)
             writeBackToTun(packet, nodataResp, activePfd)
@@ -381,7 +376,6 @@ class NullShieldVpnService : VpnService() {
             return
         }
 
-        // 3c. SafeSearch & YouTube Restricted Mode (DNS-level rewrite)
         if (!explicitlyAllowed) {
             val safeRewrite = app.domainEngine.lookupSafeSearchRewrite(query.domain)
             if (safeRewrite != null) {
@@ -402,7 +396,6 @@ class NullShieldVpnService : VpnService() {
             }
         }
 
-        // 4. Local TTL-aware LRU DNS Cache (with Stale-While-Revalidate support)
         val cacheHit = app.dnsCache.getWithSwr(query.domain, query.qtype, query.txId, config.swrCacheEnabled)
         if (cacheHit != null) {
             writeBackToTun(packet, cacheHit.responseBytes, activePfd)
@@ -423,7 +416,6 @@ class NullShieldVpnService : VpnService() {
                 appLabel = appLabel
             )
 
-            // Silent background revalidation when serving a stale SWR entry
             if (cacheHit.shouldRevalidate) {
                 val payloadCopy = packet.dnsPayload.copyOf()
                 val domainCopy = query.domain
@@ -451,7 +443,6 @@ class NullShieldVpnService : VpnService() {
             return
         }
 
-        // 5. Forward to Primary Upstream (with automatic Fallback DNS if primary fails)
         val primary = UpstreamPresets.resolve(config)
         val fallback = UpstreamPresets.resolveFallback(config)
         val resolution = upstreamResolver?.resolveWithFallback(packet.dnsPayload, primary, fallback)
@@ -460,7 +451,6 @@ class NullShieldVpnService : VpnService() {
         if (resolution != null) {
             val upstreamResp = resolution.response
 
-            // 6. CNAME Cloaking Protection
             if (config.cnameCloakingEnabled && !explicitlyAllowed) {
                 val cnames = DnsCodec.extractCnameTargets(upstreamResp)
                 val cloaked = cnames.any { cname ->

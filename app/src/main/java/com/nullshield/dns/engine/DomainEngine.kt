@@ -7,6 +7,8 @@ import com.nullshield.dns.data.DnsAction
 import com.nullshield.dns.data.DnsReason
 import com.nullshield.dns.data.DnsRewriteRule
 import com.nullshield.dns.data.QuickBlockCatalog
+import com.nullshield.dns.data.RuleMatchType
+import com.nullshield.dns.data.SafeSearchCatalog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,6 +17,7 @@ import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.time.LocalTime
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
@@ -54,14 +57,28 @@ data class CompiledDatabase(
     }
 }
 
+private data class CompiledPattern(
+    val source: String,
+    val isRegex: Boolean,
+    val regex: Regex
+)
+
 private data class UserRulesSnapshot(
     val whitelistExact: Set<String> = emptySet(),
     val whitelistSubdomain: Set<String> = emptySet(),
+    val whitelistPatterns: List<CompiledPattern> = emptyList(),
     val blacklistExact: Set<String> = emptySet(),
     val blacklistSubdomain: Set<String> = emptySet(),
+    val blacklistPatterns: List<CompiledPattern> = emptyList(),
     val quickBlockMap: Map<String, String> = emptyMap(),
+    val scheduleEnabled: Boolean = false,
+    val scheduleStartMinutes: Int = 22 * 60,
+    val scheduleEndMinutes: Int = 7 * 60,
+    val scheduleMap: Map<String, String> = emptyMap(),
     val rewriteMap: Map<String, DnsRewriteRule> = emptyMap(),
-    val antiDohBypassEnabled: Boolean = false
+    val antiDohBypassEnabled: Boolean = false,
+    val safeSearchEnabled: Boolean = false,
+    val youtubeRestrictedEnabled: Boolean = false
 )
 
 class DomainEngine(private val context: Context) {
@@ -134,14 +151,28 @@ class DomainEngine(private val context: Context) {
     fun updateUserRules(config: AppConfig) {
         val wExact = HashSet<String>()
         val wSub = HashSet<String>()
+        val wPat = ArrayList<CompiledPattern>()
         for (rule in config.userWhitelist) {
-            if (rule.includeSubdomains) wSub.add(rule.domain) else wExact.add(rule.domain)
+            when (rule.matchType) {
+                RuleMatchType.EXACT -> wExact.add(rule.domain)
+                RuleMatchType.SUBDOMAIN -> wSub.add(rule.domain)
+                RuleMatchType.WILDCARD -> compileWildcard(rule.domain)?.let { wPat.add(it) }
+                RuleMatchType.REGEX -> compileRegex(rule.domain)?.let { wPat.add(it) }
+            }
         }
+
         val bExact = HashSet<String>()
         val bSub = HashSet<String>()
+        val bPat = ArrayList<CompiledPattern>()
         for (rule in config.userBlacklist) {
-            if (rule.includeSubdomains) bSub.add(rule.domain) else bExact.add(rule.domain)
+            when (rule.matchType) {
+                RuleMatchType.EXACT -> bExact.add(rule.domain)
+                RuleMatchType.SUBDOMAIN -> bSub.add(rule.domain)
+                RuleMatchType.WILDCARD -> compileWildcard(rule.domain)?.let { bPat.add(it) }
+                RuleMatchType.REGEX -> compileRegex(rule.domain)?.let { bPat.add(it) }
+            }
         }
+
         val qbMap = HashMap<String, String>()
         for (svcId in config.quickBlockIds) {
             val svc = QuickBlockCatalog.byId(svcId) ?: continue
@@ -149,19 +180,39 @@ class DomainEngine(private val context: Context) {
                 qbMap[d] = svc.name
             }
         }
+
+        val schedMap = HashMap<String, String>()
+        if (config.scheduleEnabled) {
+            for (svcId in config.scheduleServiceIds) {
+                val svc = QuickBlockCatalog.byId(svcId) ?: continue
+                for (d in svc.domains) {
+                    schedMap[d] = svc.name
+                }
+            }
+        }
+
         val rwMap = HashMap<String, DnsRewriteRule>()
         for (rw in config.dnsRewrites) {
             rwMap[rw.domain] = rw
         }
+
         userRulesRef.set(
             UserRulesSnapshot(
                 whitelistExact = wExact,
                 whitelistSubdomain = wSub,
+                whitelistPatterns = wPat,
                 blacklistExact = bExact,
                 blacklistSubdomain = bSub,
+                blacklistPatterns = bPat,
                 quickBlockMap = qbMap,
+                scheduleEnabled = config.scheduleEnabled,
+                scheduleStartMinutes = config.scheduleStartMinutes,
+                scheduleEndMinutes = config.scheduleEndMinutes,
+                scheduleMap = schedMap,
                 rewriteMap = rwMap,
-                antiDohBypassEnabled = config.antiDohBypassEnabled
+                antiDohBypassEnabled = config.antiDohBypassEnabled,
+                safeSearchEnabled = config.safeSearchEnabled,
+                youtubeRestrictedEnabled = config.youtubeRestrictedEnabled
             )
         )
     }
@@ -214,15 +265,27 @@ class DomainEngine(private val context: Context) {
         return userRulesRef.get().rewriteMap[domain]
     }
 
-    /**
-     * Strict priority evaluation:
-     * 0. Temporary Allow (5/15/60m)
-     * 1. User Whitelist (exact or domain + subdomains)
-     * 2. User Blacklist (exact or domain + subdomains)
-     * 3. Anti-DoH Bypass (if enabled)
-     * 4. Quick Block Services
-     * 5. External compiled database (exceptions -> exact -> wildcard suffixes)
-     */
+    fun lookupSafeSearchRewrite(rawDomain: String): Pair<String, String>? {
+        val domain = rawDomain.trimEnd('.').lowercase(Locale.ROOT)
+        if (domain.isEmpty()) return null
+        val user = userRulesRef.get()
+        if (user.safeSearchEnabled) {
+            if (domain in SafeSearchCatalog.GOOGLE_DOMAINS) return Pair("Google SafeSearch", SafeSearchCatalog.GOOGLE_SAFE_IP)
+            if (domain in SafeSearchCatalog.BING_DOMAINS) return Pair("Bing SafeSearch", SafeSearchCatalog.BING_SAFE_IP)
+            if (domain in SafeSearchCatalog.DDG_DOMAINS) return Pair("DuckDuckGo SafeSearch", SafeSearchCatalog.DDG_SAFE_IP)
+        }
+        if (user.youtubeRestrictedEnabled && domain in SafeSearchCatalog.YOUTUBE_DOMAINS) {
+            return Pair("YouTube Restricted", SafeSearchCatalog.YOUTUBE_RESTRICT_IP)
+        }
+        return null
+    }
+
+    fun isScheduleActiveNow(): Boolean {
+        val user = userRulesRef.get()
+        if (!user.scheduleEnabled || user.scheduleMap.isEmpty()) return false
+        return isWithinSchedule(user.scheduleStartMinutes, user.scheduleEndMinutes)
+    }
+
     fun evaluate(rawDomain: String): EvalDecision {
         val domain = rawDomain.trimEnd('.').lowercase(Locale.ROOT)
         if (domain.isEmpty()) return EvalDecision(DnsAction.ALLOWED, DnsReason.DEFAULT)
@@ -233,11 +296,17 @@ class DomainEngine(private val context: Context) {
 
         val user = userRulesRef.get()
 
-        if (domain in user.whitelistExact || matchesSuffixSet(domain, user.whitelistSubdomain) != null) {
+        if (domain in user.whitelistExact ||
+            matchesSuffixSet(domain, user.whitelistSubdomain) != null ||
+            matchesPatterns(domain, user.whitelistPatterns) != null
+        ) {
             return EvalDecision(DnsAction.ALLOWED, DnsReason.USER_WHITELIST)
         }
 
-        if (domain in user.blacklistExact || matchesSuffixSet(domain, user.blacklistSubdomain) != null) {
+        if (domain in user.blacklistExact ||
+            matchesSuffixSet(domain, user.blacklistSubdomain) != null ||
+            matchesPatterns(domain, user.blacklistPatterns) != null
+        ) {
             return EvalDecision(DnsAction.BLOCKED, DnsReason.USER_BLACKLIST)
         }
 
@@ -247,6 +316,14 @@ class DomainEngine(private val context: Context) {
 
         if (user.quickBlockMap.isNotEmpty() && matchesSuffixMap(domain, user.quickBlockMap) != null) {
             return EvalDecision(DnsAction.BLOCKED, DnsReason.QUICK_BLOCK)
+        }
+
+        if (user.scheduleEnabled &&
+            user.scheduleMap.isNotEmpty() &&
+            isWithinSchedule(user.scheduleStartMinutes, user.scheduleEndMinutes) &&
+            matchesSuffixMap(domain, user.scheduleMap) != null
+        ) {
+            return EvalDecision(DnsAction.BLOCKED, DnsReason.SCHEDULE_BLOCK)
         }
 
         val db = compiledRef.get()
@@ -293,40 +370,60 @@ class DomainEngine(private val context: Context) {
             val us = (System.nanoTime() - startNs) / 1000L
             return RuleTestResult(domain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, "Exact Whitelist: $domain", us)
         }
-        val wlMatch = matchesSuffixSet(domain, user.whitelistSubdomain)
-        if (wlMatch != null) {
+        matchesSuffixSet(domain, user.whitelistSubdomain)?.let { wlMatch ->
             val us = (System.nanoTime() - startNs) / 1000L
             return RuleTestResult(domain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, "Wildcard Whitelist: *.$wlMatch", us)
+        }
+        matchesPatterns(domain, user.whitelistPatterns)?.let { pat ->
+            val us = (System.nanoTime() - startNs) / 1000L
+            val kind = if (pat.isRegex) "Regex Whitelist: /${pat.source}/" else "Wildcard Whitelist: ${pat.source}"
+            return RuleTestResult(domain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, kind, us)
         }
 
         if (domain in user.blacklistExact) {
             val us = (System.nanoTime() - startNs) / 1000L
             return RuleTestResult(domain, DnsAction.BLOCKED, DnsReason.USER_BLACKLIST, "Exact Blacklist: $domain", us)
         }
-        val blMatch = matchesSuffixSet(domain, user.blacklistSubdomain)
-        if (blMatch != null) {
+        matchesSuffixSet(domain, user.blacklistSubdomain)?.let { blMatch ->
             val us = (System.nanoTime() - startNs) / 1000L
             return RuleTestResult(domain, DnsAction.BLOCKED, DnsReason.USER_BLACKLIST, "Wildcard Blacklist: *.$blMatch", us)
         }
+        matchesPatterns(domain, user.blacklistPatterns)?.let { pat ->
+            val us = (System.nanoTime() - startNs) / 1000L
+            val kind = if (pat.isRegex) "Regex Blacklist: /${pat.source}/" else "Wildcard Blacklist: ${pat.source}"
+            return RuleTestResult(domain, DnsAction.BLOCKED, DnsReason.USER_BLACKLIST, kind, us)
+        }
+
+        lookupSafeSearchRewrite(domain)?.let { ss ->
+            val us = (System.nanoTime() - startNs) / 1000L
+            return RuleTestResult(domain, DnsAction.ALLOWED, DnsReason.SAFESEARCH, "${ss.first} -> ${ss.second}", us)
+        }
 
         if (user.antiDohBypassEnabled) {
-            val dohMatch = matchesSuffixSet(domain, AntiDohDomains.DOMAINS)
-            if (dohMatch != null) {
+            matchesSuffixSet(domain, AntiDohDomains.DOMAINS)?.let { dohMatch ->
                 val us = (System.nanoTime() - startNs) / 1000L
                 return RuleTestResult(domain, DnsAction.BLOCKED, DnsReason.ANTI_DOH_BYPASS, "Anti-DoH Bypass: $dohMatch", us)
             }
         }
 
-        val qbMatch = matchesSuffixMap(domain, user.quickBlockMap)
-        if (qbMatch != null) {
+        matchesSuffixMap(domain, user.quickBlockMap)?.let { qbMatch ->
             val us = (System.nanoTime() - startNs) / 1000L
             return RuleTestResult(domain, DnsAction.BLOCKED, DnsReason.QUICK_BLOCK, "Quick Block: ${qbMatch.second} (*.${qbMatch.first})", us)
         }
 
+        if (user.scheduleEnabled &&
+            user.scheduleMap.isNotEmpty() &&
+            isWithinSchedule(user.scheduleStartMinutes, user.scheduleEndMinutes)
+        ) {
+            matchesSuffixMap(domain, user.scheduleMap)?.let { scMatch ->
+                val us = (System.nanoTime() - startNs) / 1000L
+                return RuleTestResult(domain, DnsAction.BLOCKED, DnsReason.SCHEDULE_BLOCK, "Focus Schedule: ${scMatch.second} (*.${scMatch.first})", us)
+            }
+        }
+
         val db = compiledRef.get()
         if (db.totalBlockedRules > 0) {
-            val exMatch = matchesSuffixCompact(domain, db.wildcardExceptions)
-            if (exMatch != null) {
+            matchesSuffixCompact(domain, db.wildcardExceptions)?.let { exMatch ->
                 val us = (System.nanoTime() - startNs) / 1000L
                 return RuleTestResult(domain, DnsAction.ALLOWED, DnsReason.LIST_EXCEPTION, "List Exception: @@||$exMatch^", us)
             }
@@ -334,8 +431,7 @@ class DomainEngine(private val context: Context) {
                 val us = (System.nanoTime() - startNs) / 1000L
                 return RuleTestResult(domain, DnsAction.BLOCKED, DnsReason.BLOCKLIST, "External Blocklist (exact): $domain", us)
             }
-            val wcMatch = matchesSuffixCompact(domain, db.wildcardBlocked)
-            if (wcMatch != null) {
+            matchesSuffixCompact(domain, db.wildcardBlocked)?.let { wcMatch ->
                 val us = (System.nanoTime() - startNs) / 1000L
                 return RuleTestResult(domain, DnsAction.BLOCKED, DnsReason.BLOCKLIST, "External Blocklist: ||$wcMatch^", us)
             }
@@ -348,6 +444,47 @@ class DomainEngine(private val context: Context) {
             "No blocking rule matched — forwarded to Upstream DNS"
         }
         return RuleTestResult(domain, DnsAction.ALLOWED, DnsReason.DEFAULT, detail, us)
+    }
+
+    private fun isWithinSchedule(startMin: Int, endMin: Int): Boolean {
+        val now = LocalTime.now()
+        val cur = now.hour * 60 + now.minute
+        return if (startMin == endMin) {
+            true
+        } else if (startMin < endMin) {
+            cur in startMin until endMin
+        } else {
+            cur >= startMin || cur < endMin
+        }
+    }
+
+    private fun compileWildcard(pattern: String): CompiledPattern? {
+        val sb = StringBuilder("^")
+        for (c in pattern) {
+            when (c) {
+                '*' -> sb.append(".*")
+                '.' -> sb.append("\\.")
+                else -> sb.append(Regex.escape(c.toString()))
+            }
+        }
+        sb.append("$")
+        return runCatching {
+            CompiledPattern(pattern, false, Regex(sb.toString(), RegexOption.IGNORE_CASE))
+        }.getOrNull()
+    }
+
+    private fun compileRegex(pattern: String): CompiledPattern? {
+        return runCatching {
+            CompiledPattern(pattern, true, Regex(pattern, RegexOption.IGNORE_CASE))
+        }.getOrNull()
+    }
+
+    private fun matchesPatterns(domain: String, patterns: List<CompiledPattern>): CompiledPattern? {
+        if (patterns.isEmpty()) return null
+        for (p in patterns) {
+            if (p.regex.containsMatchIn(domain)) return p
+        }
+        return null
     }
 
     private fun matchesSuffixSet(domain: String, set: Set<String>): String? {

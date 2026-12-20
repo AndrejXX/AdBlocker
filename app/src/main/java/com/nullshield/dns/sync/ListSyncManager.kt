@@ -4,6 +4,7 @@ import android.content.Context
 import com.nullshield.dns.BuildConfig
 import com.nullshield.dns.data.BlocklistSource
 import com.nullshield.dns.data.ConfigStore
+import com.nullshield.dns.data.SourceHealthResult
 import com.nullshield.dns.data.SyncUiState
 import com.nullshield.dns.engine.CompiledDatabase
 import com.nullshield.dns.engine.DnsCache
@@ -34,6 +35,51 @@ class ListSyncManager(
 
     private val _syncState = MutableStateFlow(SyncUiState())
     val syncState: StateFlow<SyncUiState> = _syncState.asStateFlow()
+
+    suspend fun checkSourcesHealth(): List<SourceHealthResult> = withContext(Dispatchers.IO) {
+        val enabled = configStore.current.sources.filter { it.enabled }
+        enabled.map { src -> probeSourceUrl(src) }
+    }
+
+    private fun probeSourceUrl(source: BlocklistSource): SourceHealthResult {
+        val startNs = System.nanoTime()
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(source.url).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 8000
+                readTimeout = 8000
+                requestMethod = "HEAD"
+                setRequestProperty("User-Agent", "NullShield/${BuildConfig.VERSION_NAME}")
+            }
+            var code = conn.responseCode
+            if (code == 405 || code == 403 || code == 400) {
+                conn.disconnect()
+                conn = (URL(source.url).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    requestMethod = "GET"
+                    setRequestProperty("Range", "bytes=0-1023")
+                    setRequestProperty("User-Agent", "NullShield/${BuildConfig.VERSION_NAME}")
+                }
+                code = conn.responseCode
+            }
+            val ms = (System.nanoTime() - startNs) / 1_000_000L
+            val ok = code in 200..399
+            val speedLabel = when {
+                !ok -> "HTTP $code"
+                ms > 2500L -> "OK (Slow: ${ms} ms)"
+                else -> "OK (${ms} ms)"
+            }
+            SourceHealthResult(source.name, source.url, ok, code, ms, speedLabel)
+        } catch (e: Exception) {
+            val ms = (System.nanoTime() - startNs) / 1_000_000L
+            SourceHealthResult(source.name, source.url, false, -1, ms, e.message ?: "Unreachable")
+        } finally {
+            conn?.disconnect()
+        }
+    }
 
     suspend fun syncAll(forceRecompile: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         if (!syncMutex.tryLock()) return@withContext false
@@ -76,7 +122,6 @@ class ListSyncManager(
                 if (outcome.usable) anySucceeded = true else errorCount++
             }
 
-            // Persist per-source metadata (ETag, Last-Modified, counts, errors)
             configStore.update { currentCfg ->
                 val merged = currentCfg.sources.map { s -> updatedMap[s.id] ?: s }
                 currentCfg.copy(sources = merged)
@@ -105,7 +150,6 @@ class ListSyncManager(
                 return@withContext false
             }
 
-            // Compile all valid cached files of enabled sources into compact binary DB
             _syncState.value = SyncUiState(
                 isSyncing = true,
                 progressText = "Compiling domain hash index…"
@@ -133,7 +177,6 @@ class ListSyncManager(
                 wildcardExceptions = exceptionBuf.toCompactSet()
             )
 
-            // Rollback protection: never replace a good database with an empty one
             if (compiledDb.totalBlockedRules == 0) {
                 _syncState.value = SyncUiState(
                     isSyncing = false,
@@ -260,7 +303,6 @@ class ListSyncManager(
                 )
             }
 
-            // Stream download with 45 MB safety limit
             var totalBytes = 0L
             val maxBytes = 45L * 1024L * 1024L
             BufferedInputStream(conn.inputStream, 32768).use { input ->
@@ -278,7 +320,6 @@ class ListSyncManager(
                 }
             }
 
-            // Validate before replacing cached source file
             val validation = ListParser.validateDownloadedFile(tmpFile)
             if (validation.isHtmlOrInvalid || validation.validDomains == 0) {
                 tmpFile.delete()

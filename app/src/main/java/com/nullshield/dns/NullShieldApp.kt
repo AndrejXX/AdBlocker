@@ -72,6 +72,11 @@ class NullShieldApp : Application() {
             var prevCname = configStore.current.cnameCloakingEnabled
             var prevAntiDoh = configStore.current.antiDohBypassEnabled
             var prevCustomDns = configStore.current.customDnsProfiles
+            var prevSafeSearch = configStore.current.safeSearchEnabled
+            var prevYtRestrict = configStore.current.youtubeRestrictedEnabled
+            var prevHttpsSvcb = configStore.current.blockHttpsSvcb
+            var prevSchedEnabled = configStore.current.scheduleEnabled
+            var prevSchedServices = configStore.current.scheduleServiceIds
 
             configStore.config.collectLatest { cfg ->
                 domainEngine.updateUserRules(cfg)
@@ -84,7 +89,12 @@ class NullShieldApp : Application() {
                     cfg.fallbackUpstreamId != prevFallback ||
                     cfg.cnameCloakingEnabled != prevCname ||
                     cfg.antiDohBypassEnabled != prevAntiDoh ||
-                    cfg.customDnsProfiles != prevCustomDns
+                    cfg.customDnsProfiles != prevCustomDns ||
+                    cfg.safeSearchEnabled != prevSafeSearch ||
+                    cfg.youtubeRestrictedEnabled != prevYtRestrict ||
+                    cfg.blockHttpsSvcb != prevHttpsSvcb ||
+                    cfg.scheduleEnabled != prevSchedEnabled ||
+                    cfg.scheduleServiceIds != prevSchedServices
                 ) {
                     dnsCache.clear()
                     prevWhitelist = cfg.userWhitelist
@@ -97,6 +107,11 @@ class NullShieldApp : Application() {
                     prevCname = cfg.cnameCloakingEnabled
                     prevAntiDoh = cfg.antiDohBypassEnabled
                     prevCustomDns = cfg.customDnsProfiles
+                    prevSafeSearch = cfg.safeSearchEnabled
+                    prevYtRestrict = cfg.youtubeRestrictedEnabled
+                    prevHttpsSvcb = cfg.blockHttpsSvcb
+                    prevSchedEnabled = cfg.scheduleEnabled
+                    prevSchedServices = cfg.scheduleServiceIds
                 }
             }
         }
@@ -104,9 +119,6 @@ class NullShieldApp : Application() {
         SyncScheduler.scheduleDaily(this, configStore.current.syncWifiOnly)
     }
 
-    /**
-     * Resolves an Android UID to (packageName, appLabel) with in-memory caching.
-     */
     fun resolveUidToApp(uid: Int): Pair<String, String> {
         if (uid <= 0) return Pair("", "")
         uidAppCache[uid]?.let { return it }

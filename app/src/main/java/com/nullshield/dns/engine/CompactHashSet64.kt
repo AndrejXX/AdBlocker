@@ -3,10 +3,6 @@ package com.nullshield.dns.engine
 import java.io.DataInputStream
 import java.io.DataOutputStream
 
-/**
- * Ultra-compact open-addressed 64-bit hash set backed by a single primitive LongArray.
- * Supports 300,000+ domains in ~4-8 MB RAM with sub-microsecond, zero-allocation lookups.
- */
 class CompactHashSet64 private constructor(
     private val table: LongArray,
     val size: Int
@@ -118,9 +114,6 @@ class PrimitiveLongList(initialCapacity: Int = 1024) {
     fun toCompactSet(): CompactHashSet64 = CompactHashSet64.fromHashes(array, size)
 }
 
-/**
- * Lightweight mutable primitive Long hash set for tracking cross-list duplicates & overlap during sync.
- */
 class MutableLongHashSet(initialPowerOfTwo: Int = 65536) {
     private var table: LongArray
     private var mask: Int

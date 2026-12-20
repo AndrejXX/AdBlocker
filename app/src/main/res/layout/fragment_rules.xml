@@ -99,7 +99,6 @@
         </com.google.android.material.chip.ChipGroup>
     </HorizontalScrollView>
 
-    <!-- Domain Rules Panel (Whitelist / Blacklist + Wildcard / Regex) -->
     <LinearLayout
         android:id="@+id/panelDomainRules"
         android:layout_width="match_parent"
@@ -225,7 +224,6 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Active Temporary Allows Banner -->
         <LinearLayout
             android:id="@+id/cardTempAllows"
             android:layout_width="match_parent"
@@ -294,7 +292,6 @@
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Local DNS Rewrites Panel -->
     <LinearLayout
         android:id="@+id/panelRewrites"
         android:layout_width="match_parent"
@@ -416,7 +413,6 @@
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Per-App Control Panel -->
     <LinearLayout
         android:id="@+id/panelApps"
         android:layout_width="match_parent"

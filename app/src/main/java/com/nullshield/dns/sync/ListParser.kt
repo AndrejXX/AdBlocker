@@ -20,10 +20,6 @@ data class SourceOverlapStats(
     val duplicateCount: Int
 )
 
-/**
- * Universal streaming blocklist parser supporting hosts, Adblock DNS (||, @@||),
- * wildcards, and plain domain lists with HTML/captive portal rejection.
- */
 object ListParser {
 
     private val IGNORED_HOSTS = setOf(

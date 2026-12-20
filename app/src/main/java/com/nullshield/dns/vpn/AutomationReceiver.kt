@@ -6,15 +6,6 @@ import android.content.Intent
 import android.net.VpnService
 import com.nullshield.dns.data.VpnStatus
 
-/**
- * Public BroadcastReceiver for Tasker, MacroDroid, Automate, and ADB automation.
- * Supported actions:
- * - com.nullshield.dns.CONTROL_START
- * - com.nullshield.dns.CONTROL_STOP
- * - com.nullshield.dns.CONTROL_TOGGLE
- * - com.nullshield.dns.CONTROL_PAUSE (optional int extra: "minutes", default 15)
- * - com.nullshield.dns.CONTROL_RESUME
- */
 class AutomationReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {

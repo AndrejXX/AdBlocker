@@ -65,7 +65,6 @@ class HomeFragment : Fragment() {
     private var showChart7d = false
     private var currentStormApp: RetryStormAlert? = null
 
-    // Diff signatures to avoid calling removeAllViews() on every 180ms stats tick
     private var lastRecentSignature: String = ""
     private var lastInsightsSignature: String = ""
 
@@ -164,7 +163,7 @@ class HomeFragment : Fragment() {
         val options = arrayOf(
             "Light (StevenBlack + Peter Lowe)",
             "Balanced (HaGeZi Normal + OISD Small)",
-            "Strict (HaGeZi Pro + OISD Big + AdGuard)",
+            "Strict (HaGeZi Pro + Threat Intel + OISD Big + AdGuard)",
             "Manage Custom Lists (Open Filters)…"
         )
         val selectedIdx = when (current) {

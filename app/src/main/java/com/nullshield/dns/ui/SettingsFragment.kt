@@ -125,6 +125,7 @@ class SettingsFragment : Fragment() {
 
         binding.tvVersionFooter.text = "NullShield v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
 
+        setupHelpButtons()
         setupCrashLogButton()
         setupAccentSwatches()
         setupEngineControls()
@@ -145,6 +146,34 @@ class SettingsFragment : Fragment() {
         val accent = app.configStore.current.accentColor
         renderBatteryStatus(accent)
         renderNotificationStatus(accent)
+    }
+
+    private fun setupHelpButtons() {
+        val ctx = { requireContext() }
+        binding.helpAccentColor.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.ACCENT_COLOR_TITLE, HelpDialog.ACCENT_COLOR_MSG) }
+        binding.helpHomeCards.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.HOME_CARDS_TITLE, HelpDialog.HOME_CARDS_MSG) }
+        binding.helpPrimaryDns.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.PRIMARY_DNS_TITLE, HelpDialog.PRIMARY_DNS_MSG) }
+        binding.helpFallbackDns.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.FALLBACK_DNS_TITLE, HelpDialog.FALLBACK_DNS_MSG) }
+        binding.helpBlockMode.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.BLOCK_MODE_TITLE, HelpDialog.BLOCK_MODE_MSG) }
+        binding.helpBatteryOpt.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.BATTERY_OPT_TITLE, HelpDialog.BATTERY_OPT_MSG) }
+        binding.helpStatusNotif.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.STATUS_NOTIF_TITLE, HelpDialog.STATUS_NOTIF_MSG) }
+        binding.helpAppControl.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.APP_CONTROL_TITLE, HelpDialog.APP_CONTROL_MSG) }
+        binding.helpTrustedWifi.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.TRUSTED_WIFI_TITLE, HelpDialog.TRUSTED_WIFI_MSG) }
+        binding.helpSwrCache.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.SWR_CACHE_TITLE, HelpDialog.SWR_CACHE_MSG) }
+        binding.helpBlockHttpsSvcb.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.HTTPS_SVCB_TITLE, HelpDialog.HTTPS_SVCB_MSG) }
+        binding.helpCnameCloaking.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.CNAME_CLOAKING_TITLE, HelpDialog.CNAME_CLOAKING_MSG) }
+        binding.helpAntiDohBypass.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.ANTI_DOH_TITLE, HelpDialog.ANTI_DOH_MSG) }
+        binding.helpIpv6.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.IPV6_TITLE, HelpDialog.IPV6_MSG) }
+        binding.helpAutoBoot.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.AUTO_BOOT_TITLE, HelpDialog.AUTO_BOOT_MSG) }
+        binding.helpAutoCaptive.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.CAPTIVE_PORTAL_TITLE, HelpDialog.CAPTIVE_PORTAL_MSG) }
+        binding.helpAppLock.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.APP_LOCK_TITLE, HelpDialog.APP_LOCK_MSG) }
+        binding.helpSelfTest.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.SELF_TEST_TITLE, HelpDialog.SELF_TEST_MSG) }
+        binding.helpRuleTester.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.RULE_TESTER_TITLE, HelpDialog.RULE_TESTER_MSG) }
+        binding.helpClearCache.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.CLEAR_CACHE_TITLE, HelpDialog.CLEAR_CACHE_MSG) }
+        binding.helpResetStats.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.RESET_STATS_TITLE, HelpDialog.RESET_STATS_MSG) }
+        binding.helpCheckUpdates.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.CHECK_UPDATES_TITLE, HelpDialog.CHECK_UPDATES_MSG) }
+        binding.helpAutomation.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.AUTOMATION_TITLE, HelpDialog.AUTOMATION_MSG) }
+        binding.helpBackup.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.BACKUP_TITLE, HelpDialog.BACKUP_MSG) }
     }
 
     private fun setupCrashLogButton() {
@@ -231,6 +260,16 @@ class SettingsFragment : Fragment() {
 
         binding.rowAutomationIntents.setOnClickListener { showAutomationIntentsDialog() }
 
+        binding.switchSwrCache.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressUiListeners) return@setOnCheckedChangeListener
+            app.configStore.update { it.copy(swrCacheEnabled = isChecked) }
+        }
+
+        binding.switchBlockHttpsSvcb.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressUiListeners) return@setOnCheckedChangeListener
+            app.configStore.update { it.copy(blockHttpsSvcb = isChecked) }
+        }
+
         binding.switchCnameCloaking.setOnCheckedChangeListener { _, isChecked ->
             if (suppressUiListeners) return@setOnCheckedChangeListener
             app.configStore.update { it.copy(cnameCloakingEnabled = isChecked) }
@@ -255,6 +294,25 @@ class SettingsFragment : Fragment() {
         binding.switchAutoCaptive.setOnCheckedChangeListener { _, isChecked ->
             if (suppressUiListeners) return@setOnCheckedChangeListener
             app.configStore.update { it.copy(autoPauseCaptivePortal = isChecked) }
+        }
+
+        binding.switchAppLock.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressUiListeners) return@setOnCheckedChangeListener
+            if (isChecked && !AppLockHelper.isDeviceSecure(requireContext())) {
+                suppressUiListeners = true
+                binding.switchAppLock.isChecked = false
+                suppressUiListeners = false
+                Toast.makeText(
+                    requireContext(),
+                    "Set a screen lock (PIN, pattern, or fingerprint) in Android Settings first",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@setOnCheckedChangeListener
+            }
+            app.configStore.update { it.copy(appLockEnabled = isChecked) }
+            if (isChecked) {
+                (activity as? MainActivity)?.markAppLockAuthenticated()
+            }
         }
 
         binding.btnExportJson.setOnClickListener {
@@ -288,11 +346,14 @@ class SettingsFragment : Fragment() {
         ).count { it }
         binding.tvHomeCardsSummary.text = "$visibleCount / 5 cards visible on Home"
 
+        binding.switchSwrCache.isChecked = cfg.swrCacheEnabled
+        binding.switchBlockHttpsSvcb.isChecked = cfg.blockHttpsSvcb
         binding.switchCnameCloaking.isChecked = cfg.cnameCloakingEnabled
         binding.switchAntiDohBypass.isChecked = cfg.antiDohBypassEnabled
         binding.switchIpv6.isChecked = cfg.ipv6Enabled
         binding.switchAutoBoot.isChecked = cfg.autoStartOnBoot
         binding.switchAutoCaptive.isChecked = cfg.autoPauseCaptivePortal
+        binding.switchAppLock.isChecked = cfg.appLockEnabled
 
         binding.tvBypassedAppsSummary.text =
             "${cfg.excludedPackages.size} bypassed · ${cfg.blockedPackages.size} DNS-blocked"
@@ -323,8 +384,8 @@ class SettingsFragment : Fragment() {
     private fun showCustomizeHomeDialog() {
         val cfg = app.configStore.current
         val labels = arrayOf(
-            "Block Rate Card",
-            "24h DNS Activity Chart",
+            "Block Rate & Data Saved Card",
+            "24h / 7d DNS Activity Chart",
             "Active DNS Card",
             "Top Insights (Domains / Apps)",
             "Recent Blocked Card"
@@ -596,9 +657,11 @@ class SettingsFragment : Fragment() {
                 buildString {
                     appendLine("VPN Tunnel: ${rt.vpnStatus.name}")
                     appendLine("Private DNS Conflict: ${if (rt.privateDnsActive) "WARNING (Active)" else "OK (Off)"}")
-                    appendLine("IPv6 Filtering: ${if (cfg.ipv6Enabled) "Enabled" else "Disabled"}")
+                    appendLine("SWR Cache: ${if (cfg.swrCacheEnabled) "Enabled" else "Disabled"}")
+                    appendLine("Block HTTPS/SVCB: ${if (cfg.blockHttpsSvcb) "Enabled" else "Disabled"}")
                     appendLine("CNAME Cloaking: ${if (cfg.cnameCloakingEnabled) "Enabled" else "Disabled"}")
                     appendLine("Anti-DoH Bypass: ${if (cfg.antiDohBypassEnabled) "Enabled" else "Disabled"}")
+                    appendLine("IPv6 Filtering: ${if (cfg.ipv6Enabled) "Enabled" else "Disabled"}")
                     appendLine("Compiled Rules: ${app.domainEngine.compiledRuleCount}")
                     appendLine("Block Test (ad.doubleclick.net): ${if (blockOk) "BLOCKED (${testBlock.reason.name})" else "NOT BLOCKED (sync lists!)"}")
                     appendLine("Primary DNS (${primary.shortName}): ${if (pResp != null) "OK (${pMs} ms)" else "FAILED"}")

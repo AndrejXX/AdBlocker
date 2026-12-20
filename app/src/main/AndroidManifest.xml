@@ -75,7 +75,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- Tasker / MacroDroid Automation Receiver -->
         <receiver
             android:name=".vpn.AutomationReceiver"
             android:enabled="true"

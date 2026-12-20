@@ -32,7 +32,6 @@ class ActivityLogBuffer(
     private var size = 0
     private val idGen = AtomicLong(1L)
 
-    // Dedicated low-priority background writer so DNS worker threads NEVER touch flash storage
     private val diskWriter = Executors.newSingleThreadExecutor { r ->
         Thread(r, "NullShield-Stats-IO").apply {
             isDaemon = true
@@ -40,7 +39,6 @@ class ActivityLogBuffer(
         }
     }
 
-    // Cached calendar boundaries to avoid LocalDate.now()/LocalTime.now() allocations on every DNS query
     private var currentDay = LocalDate.now().toString()
     private var nextDayStartMs = 0L
     private var cachedHour = 0
