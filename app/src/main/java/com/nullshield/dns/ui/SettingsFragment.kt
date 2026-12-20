@@ -206,10 +206,13 @@ class SettingsFragment : Fragment() {
         }
 
         binding.rowShizukuBattery.setOnClickListener {
+            if (app.shizukuManager.isIgnoringBatteryOptimizationsNative()) {
+                Toast.makeText(requireContext(), "NullShield is already whitelisted", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             val st = app.shizukuManager.refreshStatusSync()
             if (!st.isReady) {
-                Toast.makeText(requireContext(), "Shizuku not ready — opening system battery settings", Toast.LENGTH_SHORT).show()
-                openSystemBatterySettings()
+                requestNativeBatteryExemption()
                 return@setOnClickListener
             }
             binding.tvBatteryWhitelistBadge.text = "…"
@@ -218,9 +221,7 @@ class SettingsFragment : Fragment() {
                 if (ok) {
                     Toast.makeText(requireContext(), "NullShield added to battery whitelist", Toast.LENGTH_SHORT).show()
                 } else {
-                    val err = app.shizukuManager.status.value.lastError.ifBlank { "command failed" }
-                    Toast.makeText(requireContext(), "Shizuku battery whitelist failed ($err) — opening settings", Toast.LENGTH_LONG).show()
-                    openSystemBatterySettings()
+                    requestNativeBatteryExemption()
                 }
             }
         }
@@ -293,13 +294,18 @@ class SettingsFragment : Fragment() {
 
         when {
             st.isReady -> {
-                val dnsInfo = when {
-                    st.lastError.isNotBlank() -> "Shell error: ${st.lastError}"
-                    st.privateDnsMode == "hostname" && st.privateDnsSpecifier.isNotBlank() ->
+                if (st.lastError.isNotBlank()) {
+                    binding.tvShizukuStatusDesc.text = "ADB error: ${st.lastError}"
+                    binding.tvShizukuStatusDesc.setTextColor(ContextCompat.getColor(ctx, R.color.ba_orange))
+                } else {
+                    val dnsInfo = if (st.privateDnsMode == "hostname" && st.privateDnsSpecifier.isNotBlank()) {
                         "System Private DNS: ${st.privateDnsSpecifier}"
-                    else -> "System Private DNS: ${st.privateDnsMode.ifBlank { "auto" }}"
+                    } else {
+                        "System Private DNS: ${st.privateDnsMode.ifBlank { "auto" }}"
+                    }
+                    binding.tvShizukuStatusDesc.text = dnsInfo
+                    binding.tvShizukuStatusDesc.setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_secondary))
                 }
-                binding.tvShizukuStatusDesc.text = dnsInfo
                 binding.btnShizukuAction.text = "Refresh"
                 binding.btnShizukuAction.setTextColor(accent.primaryHex)
             }
@@ -479,19 +485,31 @@ class SettingsFragment : Fragment() {
             .show()
     }
 
-    private fun openSystemBatterySettings() {
+    private fun requestNativeBatteryExemption() {
         try {
-            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:${requireContext().packageName}")
+            }
+            startActivity(intent)
         } catch (_: Exception) {
             try {
-                startActivity(
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.parse("package:${requireContext().packageName}")
-                    }
-                )
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             } catch (_: Exception) {
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.parse("package:${requireContext().packageName}")
+                        }
+                    )
+                } catch (_: Exception) {
+                }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        app.shizukuManager.refreshStatusSync()
     }
 
     override fun onDestroyView() {

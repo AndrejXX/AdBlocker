@@ -1,5 +1,6 @@
 package com.nullshield.dns.shizuku
 
+import android.Manifest
 import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
@@ -8,6 +9,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.provider.Settings
 import android.service.quicksettings.TileService
+import androidx.core.content.ContextCompat
 import com.nullshield.dns.BuildConfig
 import com.nullshield.dns.data.ConfigStore
 import com.nullshield.dns.data.RoutingMode
@@ -58,7 +60,21 @@ data class ShellResult(
     val output: String
 ) {
     val isSuccess: Boolean
-        get() = exitCode == 0
+        get() = exitCode == 0 && !containsErrorMarker(output)
+
+    companion object {
+        fun containsErrorMarker(out: String): Boolean {
+            if (out.isBlank()) return false
+            val lower = out.lowercase()
+            return lower.contains("securityexception") ||
+                lower.contains("permission denial") ||
+                lower.contains("not allowed to") ||
+                lower.contains("operation not permitted") ||
+                lower.contains("exception occurred") ||
+                lower.contains("unknown command") ||
+                lower.contains("cannot grant")
+        }
+    }
 }
 
 class ShizukuManager(
@@ -163,7 +179,7 @@ class ShizukuManager(
             binderAlive = alive,
             permissionGranted = granted,
             uid = uid,
-            batteryWhitelisted = nativeBatteryOk || _status.value.batteryWhitelisted,
+            batteryWhitelisted = nativeBatteryOk,
             privateDnsMode = nativeMode.ifBlank { _status.value.privateDnsMode },
             privateDnsSpecifier = nativeSpec.ifBlank { _status.value.privateDnsSpecifier }
         )
@@ -188,7 +204,16 @@ class ShizukuManager(
         }
     }
 
-    suspend fun refreshExtendedSystemState() = withContext(Dispatchers.IO) {
+    fun isIgnoringBatteryOptimizationsNative(): Boolean {
+        return try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+            pm.isIgnoringBatteryOptimizations(context.packageName)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun refreshExtendedSystemState(preserveError: Boolean = false) = withContext(Dispatchers.IO) {
         val st = refreshStatusSync()
         val nativeBattery = isIgnoringBatteryOptimizationsNative()
         val nativeMode = readGlobalSettingNative("private_dns_mode")
@@ -199,7 +224,7 @@ class ShizukuManager(
                 batteryWhitelisted = nativeBattery,
                 privateDnsMode = nativeMode,
                 privateDnsSpecifier = nativeSpec,
-                lastError = ""
+                lastError = if (preserveError) _status.value.lastError else ""
             )
             return@withContext
         }
@@ -210,21 +235,25 @@ class ShizukuManager(
 
         val mode = if (modeRes.isSuccess) cleanSettingVal(modeRes.output) else nativeMode
         val spec = if (specRes.isSuccess) cleanSettingVal(specRes.output) else nativeSpec
-        val whitelisted = nativeBattery || (idleRes.isSuccess && idleRes.output.contains(context.packageName))
-        val err = when {
-            !modeRes.isSuccess -> modeRes.output.take(120)
-            !specRes.isSuccess -> specRes.output.take(120)
-            else -> ""
+        val whitelisted = nativeBattery || (idleRes.isSuccess && isPackageInWhitelistOutput(idleRes.output))
+
+        val nextErr = if (preserveError) {
+            _status.value.lastError
+        } else {
+            when {
+                !modeRes.isSuccess -> modeRes.output.take(180)
+                !specRes.isSuccess -> specRes.output.take(180)
+                else -> ""
+            }
         }
 
         _status.value = _status.value.copy(
             batteryWhitelisted = whitelisted,
             privateDnsMode = mode,
             privateDnsSpecifier = spec,
-            lastError = err
+            lastError = nextErr
         )
 
-        // Reflect active Shizuku VPN-Free mode if system Private DNS matches our configured DoT host
         val cfg = configStore.current
         if (cfg.routingMode == RoutingMode.SHIZUKU_PRIVATE_DNS &&
             RuntimeState.current.activeRoutingMode != RoutingMode.LOCAL_VPN
@@ -244,11 +273,9 @@ class ShizukuManager(
      * saving the previous state so it can be cleanly restored on disconnect.
      */
     suspend fun disablePrivateDnsForVpn(): Boolean = withContext(Dispatchers.IO) {
-        if (!refreshStatusSync().isReady) return@withContext false
-        val modeRes = runShell("settings get global private_dns_mode")
-        val specRes = runShell("settings get global private_dns_specifier")
-        val currentMode = if (modeRes.isSuccess) cleanSettingVal(modeRes.output) else readGlobalSettingNative("private_dns_mode")
-        val currentSpec = if (specRes.isSuccess) cleanSettingVal(specRes.output) else readGlobalSettingNative("private_dns_specifier")
+        if (!refreshStatusSync().isReady && !hasWriteSecureSettings()) return@withContext false
+        val currentMode = readPrivateDnsModeReliable()
+        val currentSpec = readPrivateDnsSpecifierReliable()
 
         if (currentMode != "off") {
             val cfg = configStore.current
@@ -260,13 +287,16 @@ class ShizukuManager(
                     )
                 }
             }
-            val putRes = runShell("settings put global private_dns_mode off")
-            if (!putRes.isSuccess) {
-                _status.value = _status.value.copy(lastError = putRes.output.take(120))
+            val err = writeGlobalSetting("private_dns_mode", "off")
+            val verified = readPrivateDnsModeReliable() == "off"
+            if (!verified) {
+                _status.value = _status.value.copy(lastError = err.ifBlank { "Private DNS remained '$currentMode'" }.take(200))
+            } else {
+                _status.value = _status.value.copy(lastError = "")
             }
             RuntimeState.refreshSystemNetworkFlags(context)
-            refreshExtendedSystemState()
-            return@withContext putRes.isSuccess
+            refreshExtendedSystemState(preserveError = !verified)
+            return@withContext verified
         }
         true
     }
@@ -278,7 +308,7 @@ class ShizukuManager(
         val cfg = configStore.current
         val savedMode = cfg.savedPrivateDnsMode
         if (savedMode.isBlank()) return@withContext false
-        if (!refreshStatusSync().isReady) return@withContext false
+        if (!refreshStatusSync().isReady && !hasWriteSecureSettings()) return@withContext false
 
         val safeMode = when (savedMode) {
             "off", "opportunistic", "hostname" -> savedMode
@@ -286,31 +316,39 @@ class ShizukuManager(
         }
         val savedSpec = sanitizeHostname(cfg.savedPrivateDnsSpecifier)
         if (safeMode == "hostname" && savedSpec.isNotBlank()) {
-            runShell("settings put global private_dns_specifier $savedSpec")
+            writeGlobalSetting("private_dns_specifier", savedSpec)
         }
-        val res = runShell("settings put global private_dns_mode $safeMode")
-        configStore.update {
-            it.copy(savedPrivateDnsMode = "", savedPrivateDnsSpecifier = "")
+        val err = writeGlobalSetting("private_dns_mode", safeMode)
+        val verified = readPrivateDnsModeReliable() == safeMode
+        if (verified) {
+            configStore.update {
+                it.copy(savedPrivateDnsMode = "", savedPrivateDnsSpecifier = "")
+            }
+        } else if (err.isNotBlank()) {
+            _status.value = _status.value.copy(lastError = err.take(200))
         }
         RuntimeState.refreshSystemNetworkFlags(context)
-        refreshExtendedSystemState()
-        res.isSuccess
+        refreshExtendedSystemState(preserveError = !verified)
+        verified
     }
 
     /**
-     * Enables VPN-Free Adblocking via Shizuku by setting Android Private DNS to a filtering DoT hostname.
+     * Enables VPN-Free Adblocking via Shizuku (or WRITE_SECURE_SETTINGS) and strictly verifies
+     * that Android actually applied both private_dns_specifier and private_dns_mode=hostname.
      */
     suspend fun enableVpnFreePrivateDns(dotHostname: String): Boolean = withContext(Dispatchers.IO) {
         val host = sanitizeHostname(dotHostname)
-        if (host.isBlank() || !refreshStatusSync().isReady) {
-            _status.value = _status.value.copy(lastError = "Invalid hostname or Shizuku not ready")
+        if (host.isBlank()) {
+            _status.value = _status.value.copy(lastError = "Invalid DoT hostname")
+            return@withContext false
+        }
+        if (!refreshStatusSync().isReady && !hasWriteSecureSettings()) {
+            _status.value = _status.value.copy(lastError = "Shizuku not connected")
             return@withContext false
         }
 
-        val modeRes = runShell("settings get global private_dns_mode")
-        val specRes = runShell("settings get global private_dns_specifier")
-        val currentMode = if (modeRes.isSuccess) cleanSettingVal(modeRes.output) else readGlobalSettingNative("private_dns_mode")
-        val currentSpec = if (specRes.isSuccess) cleanSettingVal(specRes.output) else readGlobalSettingNative("private_dns_specifier")
+        val currentMode = readPrivateDnsModeReliable()
+        val currentSpec = readPrivateDnsSpecifierReliable()
 
         if (configStore.current.savedPrivateDnsMode.isBlank() &&
             !(currentMode == "hostname" && currentSpec.equals(host, ignoreCase = true))
@@ -323,57 +361,156 @@ class ShizukuManager(
             }
         }
 
-        val r1 = runShell("settings put global private_dns_specifier $host")
-        val r2 = runShell("settings put global private_dns_mode hostname")
-        val ok = r1.isSuccess && r2.isSuccess
-        if (ok) {
+        val err1 = writeGlobalSetting("private_dns_specifier", host)
+        val err2 = writeGlobalSetting("private_dns_mode", "hostname")
+
+        // Strict read-back verification (never trust exit code 0 blindly)
+        val afterMode = readPrivateDnsModeReliable()
+        val afterSpec = readPrivateDnsSpecifierReliable()
+        val verified = afterMode == "hostname" && afterSpec.equals(host, ignoreCase = true)
+
+        if (verified) {
             _status.value = _status.value.copy(lastError = "")
             RuntimeState.setVpnStatus(VpnStatus.ACTIVE, 0L, RoutingMode.SHIZUKU_PRIVATE_DNS)
         } else {
-            val err = (r1.output.takeIf { !r1.isSuccess } ?: r2.output).ifBlank { "Failed to update Private DNS" }
-            _status.value = _status.value.copy(lastError = err.take(120))
+            val detail = listOf(err1, err2).firstOrNull { it.isNotBlank() }
+                ?: "System rejected Private DNS write (mode=$afterMode). On Xiaomi/HyperOS enable 'USB debugging (Security settings)' in Developer options."
+            _status.value = _status.value.copy(lastError = detail.take(240))
+            RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L, RoutingMode.SHIZUKU_PRIVATE_DNS)
         }
+
         RuntimeState.refreshSystemNetworkFlags(context)
-        refreshExtendedSystemState()
+        refreshExtendedSystemState(preserveError = !verified)
         requestTileRefresh()
-        ok
+        verified
     }
 
     /**
      * Disables VPN-Free Adblocking and restores previous Private DNS state (or opportunistic).
      */
     suspend fun disableVpnFreePrivateDns(): Boolean = withContext(Dispatchers.IO) {
-        if (!refreshStatusSync().isReady) {
+        if (!refreshStatusSync().isReady && !hasWriteSecureSettings()) {
             RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L, RoutingMode.LOCAL_VPN)
             requestTileRefresh()
             return@withContext false
         }
         val restored = restoreSavedPrivateDns()
         if (!restored) {
-            runShell("settings put global private_dns_mode opportunistic")
+            writeGlobalSetting("private_dns_mode", "opportunistic")
         }
         RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L, RoutingMode.LOCAL_VPN)
         RuntimeState.refreshSystemNetworkFlags(context)
-        refreshExtendedSystemState()
+        refreshExtendedSystemState(preserveError = false)
         requestTileRefresh()
         true
     }
 
     /**
-     * Adds NullShield to Android's system Doze / battery optimization whitelist via Shizuku.
+     * Adds NullShield to Android's system Doze / battery optimization whitelist via Shizuku
+     * and strictly verifies using PowerManager.isIgnoringBatteryOptimizations().
      */
     suspend fun whitelistBatteryOptimization(): Boolean = withContext(Dispatchers.IO) {
-        if (!refreshStatusSync().isReady) return@withContext false
+        if (isIgnoringBatteryOptimizationsNative()) {
+            refreshExtendedSystemState(preserveError = false)
+            return@withContext true
+        }
+        if (!refreshStatusSync().isReady) {
+            _status.value = _status.value.copy(lastError = "Shizuku not connected")
+            return@withContext false
+        }
+
         val pkg = context.packageName
         val r1 = runShell("dumpsys deviceidle whitelist +$pkg")
+        if (!isIgnoringBatteryOptimizationsNative()) {
+            runShell("cmd deviceidle whitelist +$pkg")
+        }
         runShell("cmd appops set $pkg RUN_IN_BACKGROUND allow")
         runShell("cmd appops set $pkg RUN_ANY_IN_BACKGROUND allow")
-        refreshExtendedSystemState()
-        val ok = r1.isSuccess || isIgnoringBatteryOptimizationsNative() || _status.value.batteryWhitelisted
-        if (!ok) {
-            _status.value = _status.value.copy(lastError = r1.output.take(120))
+
+        val idleCheck = runShell("dumpsys deviceidle whitelist")
+        val verified = isIgnoringBatteryOptimizationsNative() ||
+            (idleCheck.isSuccess && isPackageInWhitelistOutput(idleCheck.output))
+
+        if (verified) {
+            _status.value = _status.value.copy(lastError = "")
+        } else {
+            val detail = r1.output.takeIf { it.isNotBlank() }
+                ?: "Device rejected ADB deviceidle whitelist (enable 'USB debugging (Security settings)' on Xiaomi)"
+            _status.value = _status.value.copy(lastError = detail.take(200))
         }
-        ok
+
+        refreshExtendedSystemState(preserveError = !verified)
+        verified
+    }
+
+    private suspend fun writeGlobalSetting(key: String, value: String): String {
+        // 1. Try native Android API if WRITE_SECURE_SETTINGS is already granted
+        if (hasWriteSecureSettings()) {
+            val nativeOk = runCatching {
+                Settings.Global.putString(context.contentResolver, key, value)
+            }.getOrDefault(false)
+            if (nativeOk && readGlobalSettingNative(key).equals(value, ignoreCase = true)) {
+                return ""
+            }
+        }
+
+        // 2. Try granting WRITE_SECURE_SETTINGS to ourselves via Shizuku (works on many ROMs even if direct settings put fails)
+        if (refreshStatusSync().isReady) {
+            val grantRes = runShell("pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS")
+            if (hasWriteSecureSettings()) {
+                val nativeOk = runCatching {
+                    Settings.Global.putString(context.contentResolver, key, value)
+                }.getOrDefault(false)
+                if (nativeOk && readGlobalSettingNative(key).equals(value, ignoreCase = true)) {
+                    return ""
+                }
+            }
+
+            // 3. Execute settings put directly inside Shizuku ADB shell
+            val r1 = runShell("settings put global $key $value")
+            if (readGlobalSettingNative(key).equals(value, ignoreCase = true)) {
+                return ""
+            }
+            val r2 = runShell("cmd settings put global $key $value")
+            if (readGlobalSettingNative(key).equals(value, ignoreCase = true)) {
+                return ""
+            }
+
+            return listOf(r1.output, r2.output, grantRes.output)
+                .firstOrNull { it.isNotBlank() }
+                ?: "exit=${r1.exitCode}"
+        }
+
+        return "Shizuku not ready and WRITE_SECURE_SETTINGS not granted"
+    }
+
+    private fun hasWriteSecureSettings(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.WRITE_SECURE_SETTINGS
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private suspend fun readPrivateDnsModeReliable(): String {
+        val nativeVal = readGlobalSettingNative("private_dns_mode")
+        if (nativeVal.isNotBlank()) return nativeVal
+        val res = runShell("settings get global private_dns_mode")
+        return if (res.isSuccess) cleanSettingVal(res.output) else ""
+    }
+
+    private suspend fun readPrivateDnsSpecifierReliable(): String {
+        val nativeVal = readGlobalSettingNative("private_dns_specifier")
+        if (nativeVal.isNotBlank()) return nativeVal
+        val res = runShell("settings get global private_dns_specifier")
+        return if (res.isSuccess) cleanSettingVal(res.output) else ""
+    }
+
+    private fun isPackageInWhitelistOutput(output: String): Boolean {
+        val pkg = context.packageName
+        return output.lineSequence().any { line ->
+            val trimmed = line.trim()
+            trimmed.contains(",$pkg,") || trimmed.endsWith(",$pkg")
+        }
     }
 
     suspend fun runShell(command: String): ShellResult = execMutex.withLock {
@@ -382,7 +519,7 @@ class ShizukuManager(
             return@withLock ShellResult(-1, "Shizuku not ready")
         }
 
-        // Primary fast path: direct Shizuku.newProcess (works reliably on HyperOS & Android 15+)
+        // Primary fast path: direct Shizuku.newProcess
         val direct = execViaNewProcess(command)
         if (direct != null) {
             return@withLock direct
@@ -409,6 +546,7 @@ class ShizukuManager(
         return try {
             val wrapped = "$command 2>&1"
             proc = method.invoke(null, arrayOf("sh", "-c", wrapped), null, null) as? Process ?: return null
+            runCatching { proc.outputStream.close() }
 
             val sb = StringBuilder()
             BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8)).use { reader ->
@@ -450,18 +588,9 @@ class ShizukuManager(
             pendingBind = null
             return null
         }
-        val bound = withTimeoutOrNull(6000L) { deferred.await() }
+        val bound = withTimeoutOrNull(4000L) { deferred.await() }
         pendingBind = null
         return bound
-    }
-
-    private fun isIgnoringBatteryOptimizationsNative(): Boolean {
-        return try {
-            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
-            pm.isIgnoringBatteryOptimizations(context.packageName)
-        } catch (_: Exception) {
-            false
-        }
     }
 
     private fun readGlobalSettingNative(key: String): String {

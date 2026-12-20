@@ -22,6 +22,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
 import com.nullshield.dns.data.AccentColor
@@ -170,12 +171,10 @@ class HomeFragment : Fragment() {
                                     Toast.LENGTH_SHORT
                                 ).show()
                             } else {
-                                val err = app.shizukuManager.status.value.lastError.ifBlank { "check Shizuku permission" }
-                                Toast.makeText(
-                                    requireContext(),
-                                    "Shizuku Private DNS failed: $err",
-                                    Toast.LENGTH_LONG
-                                ).show()
+                                val err = app.shizukuManager.status.value.lastError.ifBlank {
+                                    "Android blocked ADB settings write."
+                                }
+                                showShizukuPrivateDnsErrorDialog(err)
                             }
                         }
                     }
@@ -508,6 +507,38 @@ class HomeFragment : Fragment() {
             }
             binding.containerRecentBlocked.addView(row.root)
         }
+    }
+
+    private fun showShizukuPrivateDnsErrorDialog(errorDetail: String) {
+        if (!isAdded) return
+        val msg = buildString {
+            appendLine("NullShield could not change Android Private DNS via Shizuku.")
+            appendLine()
+            appendLine("On Xiaomi / HyperOS / MIUI devices, you must enable:")
+            appendLine("Developer options -> USB debugging (Security settings)")
+            appendLine()
+            append("Details: ")
+            append(errorDetail)
+        }
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("Shizuku Permission Blocked")
+            .setMessage(msg)
+            .setPositiveButton("Developer Options") { _, _ ->
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                } catch (_: Exception) {
+                    startActivity(Intent(Settings.ACTION_SETTINGS))
+                }
+            }
+            .setNeutralButton("Private DNS") { _, _ ->
+                try {
+                    startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+                } catch (_: Exception) {
+                    startActivity(Intent(Settings.ACTION_SETTINGS))
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     override fun onDestroyView() {
