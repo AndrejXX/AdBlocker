@@ -222,7 +222,9 @@ class ConfigStore(private val context: Context) {
             name = cleanName,
             url = cleanUrl,
             enabled = true,
-            isBuiltIn = false
+            isBuiltIn = false,
+            category = SourceCategory.CUSTOM,
+            description = cleanUrl
         )
         update { cfg ->
             val updated = cfg.sources + newSource
@@ -421,6 +423,8 @@ class ConfigStore(private val context: Context) {
             so.put("url", s.url)
             so.put("enabled", s.enabled)
             so.put("isBuiltIn", s.isBuiltIn)
+            so.put("category", s.category.name)
+            so.put("description", s.description)
             if (s.etag != null) so.put("etag", s.etag)
             if (s.lastModified != null) so.put("lastModified", s.lastModified)
             so.put("lastSyncMs", s.lastSyncMs)
@@ -452,30 +456,54 @@ class ConfigStore(private val context: Context) {
         val parsedSources = mutableListOf<BlocklistSource>()
         val srcArr = obj.optJSONArray("sources")
         if (srcArr != null && srcArr.length() > 0) {
-            val seenIds = HashSet<String>()
+            val savedById = LinkedHashMap<String, BlocklistSource>()
             for (i in 0 until srcArr.length()) {
                 val so = srcArr.optJSONObject(i) ?: continue
                 val id = so.optString("id").takeIf { it.isNotBlank() } ?: continue
-                seenIds.add(id)
-                parsedSources.add(
-                    BlocklistSource(
-                        id = id,
-                        name = so.optString("name", id),
-                        url = so.optString("url", ""),
-                        enabled = so.optBoolean("enabled", false),
-                        isBuiltIn = so.optBoolean("isBuiltIn", false),
-                        etag = if (so.has("etag")) so.optString("etag") else null,
-                        lastModified = if (so.has("lastModified")) so.optString("lastModified") else null,
-                        lastSyncMs = so.optLong("lastSyncMs", 0L),
-                        domainCount = so.optInt("domainCount", 0),
-                        uniqueAddedCount = so.optInt("uniqueAddedCount", 0),
-                        duplicateCount = so.optInt("duplicateCount", 0),
-                        lastError = if (so.has("lastError")) so.optString("lastError") else null
-                    )
+                val isBuiltIn = so.optBoolean("isBuiltIn", false)
+                val cat = runCatching {
+                    SourceCategory.valueOf(so.optString("category", if (isBuiltIn) "ADS" else "CUSTOM"))
+                }.getOrDefault(if (isBuiltIn) SourceCategory.ADS else SourceCategory.CUSTOM)
+                savedById[id] = BlocklistSource(
+                    id = id,
+                    name = so.optString("name", id),
+                    url = so.optString("url", ""),
+                    enabled = so.optBoolean("enabled", false),
+                    isBuiltIn = isBuiltIn,
+                    category = cat,
+                    description = so.optString("description", ""),
+                    etag = if (so.has("etag")) so.optString("etag") else null,
+                    lastModified = if (so.has("lastModified")) so.optString("lastModified") else null,
+                    lastSyncMs = so.optLong("lastSyncMs", 0L),
+                    domainCount = so.optInt("domainCount", 0),
+                    uniqueAddedCount = so.optInt("uniqueAddedCount", 0),
+                    duplicateCount = so.optInt("duplicateCount", 0),
+                    lastError = if (so.has("lastError")) so.optString("lastError") else null
                 )
             }
+            val builtInIds = HashSet<String>(defaultSources.size)
             for (def in defaultSources) {
-                if (def.id !in seenIds) parsedSources.add(def.copy(enabled = false))
+                builtInIds.add(def.id)
+                val saved = savedById[def.id]
+                if (saved != null) {
+                    parsedSources.add(
+                        saved.copy(
+                            name = def.name,
+                            url = def.url,
+                            isBuiltIn = true,
+                            category = def.category,
+                            description = def.description
+                        )
+                    )
+                } else {
+                    parsedSources.add(def.copy(enabled = false))
+                }
+            }
+            // Append user custom sources at the end
+            for ((id, saved) in savedById) {
+                if (id !in builtInIds) {
+                    parsedSources.add(saved.copy(isBuiltIn = false, category = SourceCategory.CUSTOM))
+                }
             }
         } else {
             parsedSources.addAll(defaultSources)

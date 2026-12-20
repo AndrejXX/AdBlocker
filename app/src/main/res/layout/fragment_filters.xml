@@ -480,6 +480,94 @@
                     android:includeFontPadding="false" />
         </LinearLayout>
 
+        <!-- Source Category Filter Chips -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:scrollbars="none">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/chipGroupSourceCategory"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:selectionRequired="true"
+                app:singleLine="true"
+                app:singleSelection="true">
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipCatAll"
+                    style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="@string/cat_all"
+                    android:textColor="@color/ba_text_primary"
+                    app:chipBackgroundColor="@color/ba_surface"
+                    app:chipStrokeColor="@color/ba_outline" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipCatActive"
+                    style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/cat_active"
+                    android:textColor="@color/ba_green"
+                    app:chipBackgroundColor="@color/ba_surface"
+                    app:chipStrokeColor="@color/ba_outline" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipCatAds"
+                    style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/cat_ads"
+                    android:textColor="@color/ba_blue"
+                    app:chipBackgroundColor="@color/ba_surface"
+                    app:chipStrokeColor="@color/ba_outline" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipCatSecurity"
+                    style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/cat_security"
+                    android:textColor="@color/ba_danger"
+                    app:chipBackgroundColor="@color/ba_surface"
+                    app:chipStrokeColor="@color/ba_outline" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipCatTelemetry"
+                    style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/cat_telemetry"
+                    android:textColor="@color/ba_orange"
+                    app:chipBackgroundColor="@color/ba_surface"
+                    app:chipStrokeColor="@color/ba_outline" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipCatSpecialty"
+                    style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/cat_specialty"
+                    android:textColor="@color/ba_purple"
+                    app:chipBackgroundColor="@color/ba_surface"
+                    app:chipStrokeColor="@color/ba_outline" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipCatCustom"
+                    style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/cat_custom"
+                    android:textColor="@color/ba_text_secondary"
+                    app:chipBackgroundColor="@color/ba_surface"
+                    app:chipStrokeColor="@color/ba_outline" />
+            </com.google.android.material.chip.ChipGroup>
+        </HorizontalScrollView>
+
         <LinearLayout
             android:id="@+id/containerSources"
             android:layout_width="match_parent"

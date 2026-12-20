@@ -1,11 +1,15 @@
 package com.nullshield.dns.ui
 
+import android.app.TimePickerDialog
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.CheckBox
+import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -16,7 +20,9 @@ import com.nullshield.dns.R
 import com.nullshield.dns.data.AppConfig
 import com.nullshield.dns.data.FilterProfile
 import com.nullshield.dns.data.QuickBlockCatalog
+import com.nullshield.dns.data.SourceCategory
 import com.nullshield.dns.databinding.DialogAddSourceBinding
+import com.nullshield.dns.databinding.DialogScheduleBinding
 import com.nullshield.dns.databinding.FragmentFiltersBinding
 import com.nullshield.dns.databinding.ItemBlocklistSourceBinding
 import com.nullshield.dns.databinding.ItemQuickBlockBinding
@@ -27,6 +33,8 @@ import java.util.Locale
 
 class FiltersFragment : Fragment() {
 
+    private enum class SourceFilter { ALL, ACTIVE, ADS, SECURITY, TELEMETRY, SPECIALTY, CUSTOM }
+
     private var _binding: FragmentFiltersBinding? = null
     private val binding get() = _binding!!
 
@@ -35,6 +43,7 @@ class FiltersFragment : Fragment() {
 
     private val numFmt = NumberFormat.getIntegerInstance(Locale.US)
     private var suppressUiListeners = false
+    private var selectedSourceFilter = SourceFilter.ALL
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -47,6 +56,28 @@ class FiltersFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+
+        binding.helpFilterProfile.setOnClickListener {
+            HelpDialog.show(requireContext(), HelpDialog.FILTER_PROFILE_TITLE, HelpDialog.FILTER_PROFILE_MSG)
+        }
+        binding.helpSafeSearch.setOnClickListener {
+            HelpDialog.show(requireContext(), HelpDialog.SAFESEARCH_TITLE, HelpDialog.SAFESEARCH_MSG)
+        }
+        binding.helpYoutubeRestricted.setOnClickListener {
+            HelpDialog.show(requireContext(), HelpDialog.YOUTUBE_RESTRICTED_TITLE, HelpDialog.YOUTUBE_RESTRICTED_MSG)
+        }
+        binding.helpFocusSchedule.setOnClickListener {
+            HelpDialog.show(requireContext(), HelpDialog.FOCUS_SCHEDULE_TITLE, HelpDialog.FOCUS_SCHEDULE_MSG)
+        }
+        binding.helpQuickBlock.setOnClickListener {
+            HelpDialog.show(requireContext(), HelpDialog.QUICK_BLOCK_TITLE, HelpDialog.QUICK_BLOCK_MSG)
+        }
+        binding.helpSync.setOnClickListener {
+            HelpDialog.show(requireContext(), HelpDialog.SYNC_TITLE, HelpDialog.SYNC_MSG)
+        }
+        binding.helpSourcesTools.setOnClickListener {
+            HelpDialog.show(requireContext(), HelpDialog.OVERLAP_TITLE, HelpDialog.OVERLAP_MSG)
+        }
 
         binding.chipGroupProfile.setOnCheckedStateChangeListener { _, checkedIds ->
             if (suppressUiListeners) return@setOnCheckedStateChangeListener
@@ -62,6 +93,31 @@ class FiltersFragment : Fragment() {
             }
         }
 
+        binding.chipGroupSourceCategory.setOnCheckedStateChangeListener { _, checkedIds ->
+            selectedSourceFilter = when (checkedIds.firstOrNull()) {
+                R.id.chipCatActive -> SourceFilter.ACTIVE
+                R.id.chipCatAds -> SourceFilter.ADS
+                R.id.chipCatSecurity -> SourceFilter.SECURITY
+                R.id.chipCatTelemetry -> SourceFilter.TELEMETRY
+                R.id.chipCatSpecialty -> SourceFilter.SPECIALTY
+                R.id.chipCatCustom -> SourceFilter.CUSTOM
+                else -> SourceFilter.ALL
+            }
+            renderSourcesList(app.configStore.current)
+        }
+
+        binding.switchSafeSearch.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressUiListeners) return@setOnCheckedChangeListener
+            app.configStore.update { it.copy(safeSearchEnabled = isChecked) }
+        }
+
+        binding.switchYoutubeRestricted.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressUiListeners) return@setOnCheckedChangeListener
+            app.configStore.update { it.copy(youtubeRestrictedEnabled = isChecked) }
+        }
+
+        binding.rowFocusSchedule.setOnClickListener { showFocusScheduleDialog() }
+
         binding.btnSyncNow.setOnClickListener {
             app.appScope.launch {
                 app.listSyncManager.syncAll(forceRecompile = false)
@@ -74,6 +130,7 @@ class FiltersFragment : Fragment() {
             SyncScheduler.scheduleDaily(requireContext(), isChecked)
         }
 
+        binding.btnHealthCheck.setOnClickListener { runSourcesHealthCheck() }
         binding.btnOverlapReport.setOnClickListener { showOverlapReportDialog() }
         binding.btnAddCustomSource.setOnClickListener { showAddSourceDialog() }
 
@@ -111,6 +168,22 @@ class FiltersFragment : Fragment() {
             binding.chipGroupProfile.check(chipId)
         }
 
+        val activeCount = cfg.sources.count { it.enabled }
+        binding.chipCatAll.text = "All (${cfg.sources.size})"
+        binding.chipCatActive.text = "Active ($activeCount)"
+
+        binding.switchSafeSearch.isChecked = cfg.safeSearchEnabled
+        binding.switchYoutubeRestricted.isChecked = cfg.youtubeRestrictedEnabled
+
+        val startStr = formatMinutes(cfg.scheduleStartMinutes)
+        val endStr = formatMinutes(cfg.scheduleEndMinutes)
+        binding.tvFocusScheduleSummary.text = if (cfg.scheduleEnabled) {
+            val activeTag = if (app.domainEngine.isScheduleActiveNow()) " · ACTIVE NOW" else ""
+            "$startStr–$endStr · ${cfg.scheduleServiceIds.size} service(s)$activeTag"
+        } else {
+            "Off · Auto-block services on schedule"
+        }
+
         binding.btnSyncNow.backgroundTintList = ColorStateList.valueOf(cfg.accentColor.primaryHex)
 
         val ruleCount = app.domainEngine.compiledRuleCount.takeIf { it > 0 } ?: cfg.compiledRuleCount
@@ -120,6 +193,88 @@ class FiltersFragment : Fragment() {
         renderQuickBlockServices(cfg)
         renderSourcesList(cfg)
         suppressUiListeners = false
+    }
+
+    private fun showFocusScheduleDialog() {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val dlg = DialogScheduleBinding.inflate(layoutInflater)
+
+        var startMin = cfg.scheduleStartMinutes
+        var endMin = cfg.scheduleEndMinutes
+        val selectedIds = cfg.scheduleServiceIds.toMutableSet()
+
+        dlg.switchScheduleEnabled.isChecked = cfg.scheduleEnabled
+        dlg.btnScheduleStart.text = formatMinutes(startMin)
+        dlg.btnScheduleEnd.text = formatMinutes(endMin)
+
+        dlg.btnScheduleStart.setOnClickListener {
+            TimePickerDialog(ctx, { _, hour, minute ->
+                startMin = hour * 60 + minute
+                dlg.btnScheduleStart.text = formatMinutes(startMin)
+            }, startMin / 60, startMin % 60, true).show()
+        }
+
+        dlg.btnScheduleEnd.setOnClickListener {
+            TimePickerDialog(ctx, { _, hour, minute ->
+                endMin = hour * 60 + minute
+                dlg.btnScheduleEnd.text = formatMinutes(endMin)
+            }, endMin / 60, endMin % 60, true).show()
+        }
+
+        dlg.containerScheduleServices.removeAllViews()
+        for (svc in QuickBlockCatalog.ALL) {
+            val cb = CheckBox(ctx).apply {
+                text = svc.name
+                isChecked = svc.id in selectedIds
+                setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_primary))
+                setOnCheckedChangeListener { _, isChecked ->
+                    if (isChecked) selectedIds.add(svc.id) else selectedIds.remove(svc.id)
+                }
+            }
+            dlg.containerScheduleServices.addView(cb)
+        }
+
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("Focus Schedule")
+            .setView(dlg.root)
+            .setPositiveButton("Save") { _, _ ->
+                app.configStore.update {
+                    it.copy(
+                        scheduleEnabled = dlg.switchScheduleEnabled.isChecked,
+                        scheduleStartMinutes = startMin,
+                        scheduleEndMinutes = endMin,
+                        scheduleServiceIds = selectedIds.toSet()
+                    )
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun runSourcesHealthCheck() {
+        val ctx = requireContext()
+        Toast.makeText(ctx, "Testing active blocklist URLs…", Toast.LENGTH_SHORT).show()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val results = app.listSyncManager.checkSourcesHealth()
+            if (!isAdded) return@launch
+            val msg = if (results.isEmpty()) {
+                "No blocklist sources are enabled."
+            } else {
+                buildString {
+                    for (r in results) {
+                        val icon = if (r.ok) "[OK]" else "[DEAD]"
+                        appendLine("$icon ${r.sourceName}")
+                        appendLine("   ${r.detail}")
+                    }
+                }.trim()
+            }
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Blocklist URL Health Check")
+                .setMessage(msg)
+                .setPositiveButton("Close", null)
+                .show()
+        }
     }
 
     private fun renderQuickBlockServices(cfg: AppConfig) {
@@ -139,11 +294,58 @@ class FiltersFragment : Fragment() {
     }
 
     private fun renderSourcesList(cfg: AppConfig) {
+        val ctx = requireContext()
         binding.containerSources.removeAllViews()
-        val inflater = LayoutInflater.from(requireContext())
-        for (source in cfg.sources) {
+
+        val filtered = cfg.sources.filter { src ->
+            when (selectedSourceFilter) {
+                SourceFilter.ALL -> true
+                SourceFilter.ACTIVE -> src.enabled
+                SourceFilter.ADS -> src.category == SourceCategory.ADS
+                SourceFilter.SECURITY -> src.category == SourceCategory.SECURITY
+                SourceFilter.TELEMETRY -> src.category == SourceCategory.TELEMETRY
+                SourceFilter.SPECIALTY -> src.category == SourceCategory.SPECIALTY
+                SourceFilter.CUSTOM -> !src.isBuiltIn || src.category == SourceCategory.CUSTOM
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            val emptyTv = TextView(ctx).apply {
+                text = when (selectedSourceFilter) {
+                    SourceFilter.ACTIVE -> "No active blocklists. Enable at least one list and tap Sync Now."
+                    SourceFilter.CUSTOM -> "No custom URLs added yet. Tap 'Add URL' above to add your own list."
+                    else -> "No filter lists in this category."
+                }
+                setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_tertiary))
+                textSize = 12f
+                val p = (16 * resources.displayMetrics.density).toInt()
+                setPadding(p, p, p, p)
+            }
+            binding.containerSources.addView(emptyTv)
+            return
+        }
+
+        val inflater = LayoutInflater.from(ctx)
+        for (source in filtered) {
             val itemBinding = ItemBlocklistSourceBinding.inflate(inflater, binding.containerSources, false)
             itemBinding.tvSourceName.text = source.name
+            itemBinding.tvSourceCategory.text = source.category.badge
+            val catColor = when (source.category) {
+                SourceCategory.ADS -> ContextCompat.getColor(ctx, R.color.ba_blue)
+                SourceCategory.SECURITY -> ContextCompat.getColor(ctx, R.color.ba_danger)
+                SourceCategory.TELEMETRY -> ContextCompat.getColor(ctx, R.color.ba_orange)
+                SourceCategory.SPECIALTY -> ContextCompat.getColor(ctx, R.color.ba_purple)
+                SourceCategory.CUSTOM -> ContextCompat.getColor(ctx, R.color.ba_green)
+            }
+            itemBinding.tvSourceCategory.setTextColor(catColor)
+
+            if (source.description.isNotBlank()) {
+                itemBinding.tvSourceDesc.text = source.description
+                itemBinding.tvSourceDesc.visibility = View.VISIBLE
+            } else {
+                itemBinding.tvSourceDesc.visibility = View.GONE
+            }
+
             val countStr = if (source.domainCount > 0) "${numFmt.format(source.domainCount)} domains" else "Not synced"
             val overlapStr = if (source.enabled && source.domainCount > 0 && (source.uniqueAddedCount > 0 || source.duplicateCount > 0)) {
                 val pct = ((source.duplicateCount * 100.0) / source.domainCount).toInt().coerceIn(0, 100)
@@ -185,7 +387,7 @@ class FiltersFragment : Fragment() {
             val totalUnique = enabled.sumOf { it.uniqueAddedCount }
             val totalDups = enabled.sumOf { it.duplicateCount }
             if (totalUnique == 0 && totalDups == 0) {
-                "Overlap statistics are computed during compilation. Tap 'Sync Now' (or Recompile) to calculate exact duplicate percentages per list."
+                "Overlap statistics are computed during compilation. Tap 'Recompile Now' to calculate exact duplicate percentages per list."
             } else {
                 buildString {
                     appendLine("Total parsed: ${numFmt.format(totalRaw)}")
@@ -227,6 +429,11 @@ class FiltersFragment : Fragment() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun formatMinutes(totalMin: Int): String {
+        val safe = totalMin.coerceIn(0, 1439)
+        return String.format(Locale.US, "%02d:%02d", safe / 60, safe % 60)
     }
 
     override fun onDestroyView() {

@@ -18,6 +18,14 @@ enum class FilterProfile {
     CUSTOM
 }
 
+enum class SourceCategory(val badge: String) {
+    ADS("ADS"),
+    SECURITY("SECURITY"),
+    TELEMETRY("TELEMETRY"),
+    SPECIALTY("SPECIALTY"),
+    CUSTOM("CUSTOM")
+}
+
 enum class AppDnsPolicy {
     FILTER,
     BYPASS,
@@ -332,6 +340,8 @@ data class BlocklistSource(
     val url: String,
     val enabled: Boolean,
     val isBuiltIn: Boolean = true,
+    val category: SourceCategory = if (isBuiltIn) SourceCategory.ADS else SourceCategory.CUSTOM,
+    val description: String = "",
     val etag: String? = null,
     val lastModified: String? = null,
     val lastSyncMs: Long = 0L,
@@ -342,67 +352,305 @@ data class BlocklistSource(
 )
 
 object DefaultSources {
+    // Ads & Trackers
+    const val ID_HAGEZI_LIGHT = "hagezi_light"
     const val ID_HAGEZI_MULTI = "hagezi_multi"
-    const val ID_OISD_SMALL = "oisd_small"
-    const val ID_STEVENBLACK = "stevenblack"
-    const val ID_PETER_LOWE = "peter_lowe"
     const val ID_HAGEZI_PRO = "hagezi_pro"
+    const val ID_HAGEZI_PRO_PLUS = "hagezi_pro_plus"
+    const val ID_HAGEZI_ULTIMATE = "hagezi_ultimate"
+    const val ID_OISD_SMALL = "oisd_small"
     const val ID_OISD_BIG = "oisd_big"
     const val ID_ADGUARD_DNS = "adguard_dns"
+    const val ID_1HOSTS_LITE = "onehosts_lite"
+    const val ID_1HOSTS_XTRA = "onehosts_xtra"
+    const val ID_STEVENBLACK = "stevenblack"
+    const val ID_PETER_LOWE = "peter_lowe"
+    const val ID_ADAWAY = "adaway_default"
+    const val ID_DAN_POLLOCK = "dan_pollock"
+    const val ID_HAGEZI_POPUP = "hagezi_popup"
+
+    // Security & Anti-Malware
+    const val ID_HAGEZI_TIF_MEDIUM = "hagezi_tif_medium"
+    const val ID_HAGEZI_FAKE = "hagezi_fake"
+    const val ID_URLHAUS = "urlhaus_malware"
+    const val ID_PHISHING_ARMY = "phishing_army"
+    const val ID_DANDELION_MALWARE = "dandelion_malware"
+    const val ID_SCAM_BLOCKLIST = "scam_durablenapkin"
+
+    // OEM & OS Telemetry
+    const val ID_NATIVE_XIAOMI = "hagezi_native_xiaomi"
+    const val ID_NATIVE_SAMSUNG = "hagezi_native_samsung"
+    const val ID_NATIVE_WINOFFICE = "hagezi_native_winoffice"
+    const val ID_NATIVE_APPLE = "hagezi_native_apple"
+
+    // Specialty
+    const val ID_HAGEZI_GAMBLING = "hagezi_gambling"
+    const val ID_OISD_NSFW_SMALL = "oisd_nsfw_small"
+    const val ID_HAGEZI_DOH_BYPASS = "hagezi_doh_bypass"
 
     val LIGHT_IDS = setOf(ID_STEVENBLACK, ID_PETER_LOWE)
     val BALANCED_IDS = setOf(ID_HAGEZI_MULTI, ID_OISD_SMALL)
-    val STRICT_IDS = setOf(ID_HAGEZI_PRO, ID_OISD_BIG, ID_ADGUARD_DNS)
+    val STRICT_IDS = setOf(ID_HAGEZI_PRO, ID_HAGEZI_TIF_MEDIUM, ID_OISD_BIG, ID_ADGUARD_DNS)
 
     fun createDefaultList(): List<BlocklistSource> = listOf(
+        // --- ADS & TRACKERS ---
+        BlocklistSource(
+            id = ID_HAGEZI_LIGHT,
+            name = "HaGeZi Multi Light",
+            url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/light.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.ADS,
+            description = "Basic ads & trackers with almost zero false positives"
+        ),
         BlocklistSource(
             id = ID_HAGEZI_MULTI,
             name = "HaGeZi Multi Normal",
             url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/multi.txt",
             enabled = true,
-            isBuiltIn = true
-        ),
-        BlocklistSource(
-            id = ID_OISD_SMALL,
-            name = "OISD Small",
-            url = "https://small.oisd.nl/",
-            enabled = true,
-            isBuiltIn = true
-        ),
-        BlocklistSource(
-            id = ID_STEVENBLACK,
-            name = "StevenBlack Unified Hosts",
-            url = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
-            enabled = false,
-            isBuiltIn = true
-        ),
-        BlocklistSource(
-            id = ID_PETER_LOWE,
-            name = "Peter Lowe Adservers",
-            url = "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
-            enabled = false,
-            isBuiltIn = true
+            isBuiltIn = true,
+            category = SourceCategory.ADS,
+            description = "All-round ads, trackers & telemetry (Balanced default)"
         ),
         BlocklistSource(
             id = ID_HAGEZI_PRO,
             name = "HaGeZi Multi Pro",
             url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.txt",
             enabled = false,
-            isBuiltIn = true
+            isBuiltIn = true,
+            category = SourceCategory.ADS,
+            description = "Extended ad, tracker & telemetry sweep (recommended daily)"
+        ),
+        BlocklistSource(
+            id = ID_HAGEZI_PRO_PLUS,
+            name = "HaGeZi Multi Pro++",
+            url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.plus.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.ADS,
+            description = "Aggressive blocking; rare whitelisting may be needed"
+        ),
+        BlocklistSource(
+            id = ID_HAGEZI_ULTIMATE,
+            name = "HaGeZi Multi Ultimate",
+            url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/ultimate.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.ADS,
+            description = "Maximum blocking for power users; expects occasional whitelisting"
+        ),
+        BlocklistSource(
+            id = ID_OISD_SMALL,
+            name = "OISD Small",
+            url = "https://small.oisd.nl/",
+            enabled = true,
+            isBuiltIn = true,
+            category = SourceCategory.ADS,
+            description = "Lightweight, strictly maintained zero-breakage ad list"
         ),
         BlocklistSource(
             id = ID_OISD_BIG,
             name = "OISD Big",
             url = "https://big.oisd.nl/",
             enabled = false,
-            isBuiltIn = true
+            isBuiltIn = true,
+            category = SourceCategory.ADS,
+            description = "Comprehensive catch-all prioritizing zero app breakage"
         ),
         BlocklistSource(
             id = ID_ADGUARD_DNS,
             name = "AdGuard DNS Filter",
             url = "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt",
             enabled = false,
-            isBuiltIn = true
+            isBuiltIn = true,
+            category = SourceCategory.ADS,
+            description = "Official AdGuard mobile & web DNS adblock filter"
+        ),
+        BlocklistSource(
+            id = ID_1HOSTS_LITE,
+            name = "1Hosts (Lite)",
+            url = "https://raw.githubusercontent.com/badmojr/1Hosts/master/Lite/adblock.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.ADS,
+            description = "Compact, balanced set-and-forget ad & tracker filter"
+        ),
+        BlocklistSource(
+            id = ID_1HOSTS_XTRA,
+            name = "1Hosts (Xtra)",
+            url = "https://raw.githubusercontent.com/badmojr/1Hosts/master/Xtra/adblock.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.ADS,
+            description = "Aggressive privacy & ad blocking against emerging trackers"
+        ),
+        BlocklistSource(
+            id = ID_STEVENBLACK,
+            name = "StevenBlack Unified Hosts",
+            url = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.ADS,
+            description = "Classic unified adware & malware hosts compilation"
+        ),
+        BlocklistSource(
+            id = ID_PETER_LOWE,
+            name = "Peter Lowe Adservers",
+            url = "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.ADS,
+            description = "Ultra-compact, long-trusted ad & tracking server list"
+        ),
+        BlocklistSource(
+            id = ID_ADAWAY,
+            name = "AdAway Default Blocklist",
+            url = "https://adaway.org/hosts.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.ADS,
+            description = "Lightweight Android mobile ad hosts maintained by AdAway"
+        ),
+        BlocklistSource(
+            id = ID_DAN_POLLOCK,
+            name = "Dan Pollock's Hosts",
+            url = "https://someonewhocares.org/hosts/zero/hosts",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.ADS,
+            description = "Established hosts blocking shock sites, ads & trackers"
+        ),
+        BlocklistSource(
+            id = ID_HAGEZI_POPUP,
+            name = "HaGeZi Pop-Up Ads",
+            url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/popupads.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.ADS,
+            description = "Targets intrusive and malicious pop-up ad networks"
+        ),
+
+        // --- SECURITY & ANTI-MALWARE ---
+        BlocklistSource(
+            id = ID_HAGEZI_TIF_MEDIUM,
+            name = "HaGeZi Threat Intelligence (Medium)",
+            url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.medium.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.SECURITY,
+            description = "Mobile-sized malware, phishing, scam & C2 feed (recommended add-on)"
+        ),
+        BlocklistSource(
+            id = ID_HAGEZI_FAKE,
+            name = "HaGeZi Fake & Scams",
+            url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/fake.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.SECURITY,
+            description = "Blocks fake shops, rip-offs, traps & counterfeit sites"
+        ),
+        BlocklistSource(
+            id = ID_URLHAUS,
+            name = "URLhaus Malware (abuse.ch)",
+            url = "https://urlhaus.abuse.ch/downloads/hostfile/",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.SECURITY,
+            description = "Live domains actively distributing malware payloads"
+        ),
+        BlocklistSource(
+            id = ID_PHISHING_ARMY,
+            name = "Phishing Army Extended",
+            url = "https://phishing.army/download/phishing_army_blocklist_extended.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.SECURITY,
+            description = "Dedicated active phishing & credential-theft blocklist"
+        ),
+        BlocklistSource(
+            id = ID_DANDELION_MALWARE,
+            name = "Dandelion Sprout Anti-Malware",
+            url = "https://raw.githubusercontent.com/DandelionSprout/adfilt/master/Alternate%20versions%20Anti-Malware%20List/AntiMalwareAdGuardHome.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.SECURITY,
+            description = "Curated anti-malware & scam DNS filter (AdGuard edition)"
+        ),
+        BlocklistSource(
+            id = ID_SCAM_BLOCKLIST,
+            name = "Scam Blocklist (DurableNapkin)",
+            url = "https://raw.githubusercontent.com/durablenapkin/scamblocklist/master/adguard.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.SECURITY,
+            description = "Community-verified online scam & fraud domains"
+        ),
+
+        // --- OEM & OS TELEMETRY ---
+        BlocklistSource(
+            id = ID_NATIVE_XIAOMI,
+            name = "HaGeZi Native: Xiaomi",
+            url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.xiaomi.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.TELEMETRY,
+            description = "Extensive MIUI / HyperOS native telemetry & ad trackers"
+        ),
+        BlocklistSource(
+            id = ID_NATIVE_SAMSUNG,
+            name = "HaGeZi Native: Samsung",
+            url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.samsung.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.TELEMETRY,
+            description = "Samsung phone, tablet & Smart TV native trackers"
+        ),
+        BlocklistSource(
+            id = ID_NATIVE_WINOFFICE,
+            name = "HaGeZi Native: Windows & Office",
+            url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.winoffice.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.TELEMETRY,
+            description = "Microsoft Windows & Office telemetry endpoints"
+        ),
+        BlocklistSource(
+            id = ID_NATIVE_APPLE,
+            name = "HaGeZi Native: Apple",
+            url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.apple.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.TELEMETRY,
+            description = "Apple diagnostics, metrics & ad attribution trackers"
+        ),
+
+        // --- SPECIALTY ---
+        BlocklistSource(
+            id = ID_HAGEZI_GAMBLING,
+            name = "HaGeZi Gambling",
+            url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/gambling.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.SPECIALTY,
+            description = "Comprehensive online betting, casino & gambling filter"
+        ),
+        BlocklistSource(
+            id = ID_OISD_NSFW_SMALL,
+            name = "OISD NSFW Small",
+            url = "https://nsfw-small.oisd.nl/",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.SPECIALTY,
+            description = "Lightweight adult & shock content filter (top 1M sites)"
+        ),
+        BlocklistSource(
+            id = ID_HAGEZI_DOH_BYPASS,
+            name = "HaGeZi DoH / VPN / Proxy Bypass",
+            url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/doh-vpn-proxy-bypass.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.SPECIALTY,
+            description = "Comprehensive blocker for encrypted DNS & proxy bypasses"
         )
     )
 }

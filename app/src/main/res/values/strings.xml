@@ -83,6 +83,13 @@
     <string name="add_custom_url">Add URL</string>
     <string name="overlap_report">Overlap</string>
     <string name="health_check">Health</string>
+    <string name="cat_all">All</string>
+    <string name="cat_active">Active</string>
+    <string name="cat_ads">Ads &amp; Trackers</string>
+    <string name="cat_security">Security</string>
+    <string name="cat_telemetry">Telemetry</string>
+    <string name="cat_specialty">Specialty</string>
+    <string name="cat_custom">Custom</string>
 
     <!-- Settings -->
     <string name="section_appearance">APPEARANCE</string>
