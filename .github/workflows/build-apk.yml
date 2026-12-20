@@ -1,0 +1,57 @@
+name: Build NullShield APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Unpack adblock-update.zip
+        run: |
+          if [ -f "adblock-update.zip" ]; then
+            unzip -o adblock-update.zip -d . && rm -rf __MACOSX adblock-update.zip
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A && git reset -- .github/workflows/ 2>/dev/null || true
+            git diff --cached --quiet || (git commit -m "chore: apply adblock-update.zip [skip ci]" && git push)
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build & Package APK
+        id: build
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ ! -f "scripts/ci-build.sh" ]; then
+            echo "Waiting for adblock-update.zip..."
+            exit 0
+          fi
+          bash scripts/ci-build.sh
+
+      - uses: actions/upload-artifact@v4
+        if: steps.build.outputs.apk_name != ''
+        with:
+          name: ${{ steps.build.outputs.apk_name }}
+          path: dist/*.apk
+          retention-days: 30
