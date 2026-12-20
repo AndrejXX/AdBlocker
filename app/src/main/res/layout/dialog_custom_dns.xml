@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="18dp">
+
+    <RadioGroup
+        android:id="@+id/rgCustomProtocol"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <RadioButton
+            android:id="@+id/rbProtoDoh"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:checked="true"
+            android:text="DoH"
+            android:textColor="@color/ba_text_primary" />
+
+        <RadioButton
+            android:id="@+id/rbProtoDot"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="DoT"
+            android:textColor="@color/ba_text_primary" />
+
+        <RadioButton
+            android:id="@+id/rbProtoUdp"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="UDP"
+            android:textColor="@color/ba_text_primary" />
+    </RadioGroup>
+
+    <EditText
+        android:id="@+id/etCustomDnsEndpoint"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_ba_input"
+        android:hint="https://dns.example.com/dns-query or 1.1.1.1"
+        android:inputType="textUri|textNoSuggestions"
+        android:paddingHorizontal="12dp"
+        android:singleLine="true"
+        android:textColor="@color/ba_text_primary"
+        android:textColorHint="@color/ba_text_tertiary"
+        android:textSize="13sp" />
+
+    <EditText
+        android:id="@+id/etCustomDnsHost"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_ba_input"
+        android:hint="TLS Hostname (for DoT, e.g. dns.quad9.net)"
+        android:inputType="textNoSuggestions"
+        android:paddingHorizontal="12dp"
+        android:singleLine="true"
+        android:textColor="@color/ba_text_primary"
+        android:textColorHint="@color/ba_text_tertiary"
+        android:textSize="13sp" />
+
+    <EditText
+        android:id="@+id/etCustomDnsPort"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_ba_input"
+        android:hint="Port (853 for DoT, 53 for UDP)"
+        android:inputType="number"
+        android:paddingHorizontal="12dp"
+        android:singleLine="true"
+        android:textColor="@color/ba_text_primary"
+        android:textColorHint="@color/ba_text_tertiary"
+        android:textSize="13sp" />
+</LinearLayout>

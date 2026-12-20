@@ -1,0 +1,3 @@
+-keep class com.nullshield.dns.vpn.** { *; }
+-keep class com.nullshield.dns.sync.** { *; }
+-keep class com.nullshield.dns.shizuku.** { *; }

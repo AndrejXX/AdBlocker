@@ -1,0 +1,403 @@
+package com.nullshield.dns.data
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.Locale
+import java.util.UUID
+
+class ConfigStore(private val context: Context) {
+
+    private val lock = Any()
+    private val configFile = File(context.filesDir, "nullshield_config.json")
+
+    private val _config = MutableStateFlow(loadFromDisk())
+    val config: StateFlow<AppConfig> = _config.asStateFlow()
+
+    val current: AppConfig
+        get() = _config.value
+
+    fun update(transform: (AppConfig) -> AppConfig): AppConfig {
+        synchronized(lock) {
+            val updated = transform(_config.value)
+            _config.value = updated
+            saveToDisk(updated)
+            return updated
+        }
+    }
+
+    fun addWhitelist(rawDomain: String, includeSubdomains: Boolean): Boolean {
+        val normalized = normalizeDomain(rawDomain) ?: return false
+        update { cfg ->
+            val newWhitelist = cfg.userWhitelist.filterNot { it.domain == normalized } +
+                DomainRule(normalized, includeSubdomains, System.currentTimeMillis())
+            val newBlacklist = cfg.userBlacklist.filterNot { it.domain == normalized }
+            cfg.copy(
+                userWhitelist = newWhitelist.sortedBy { it.domain },
+                userBlacklist = newBlacklist
+            )
+        }
+        return true
+    }
+
+    fun removeWhitelist(domain: String) {
+        val normalized = domain.lowercase(Locale.ROOT)
+        update { cfg ->
+            cfg.copy(userWhitelist = cfg.userWhitelist.filterNot { it.domain == normalized })
+        }
+    }
+
+    fun addBlacklist(rawDomain: String, includeSubdomains: Boolean): Boolean {
+        val normalized = normalizeDomain(rawDomain) ?: return false
+        update { cfg ->
+            val newBlacklist = cfg.userBlacklist.filterNot { it.domain == normalized } +
+                DomainRule(normalized, includeSubdomains, System.currentTimeMillis())
+            val newWhitelist = cfg.userWhitelist.filterNot { it.domain == normalized }
+            cfg.copy(
+                userBlacklist = newBlacklist.sortedBy { it.domain },
+                userWhitelist = newWhitelist
+            )
+        }
+        return true
+    }
+
+    fun removeBlacklist(domain: String) {
+        val normalized = domain.lowercase(Locale.ROOT)
+        update { cfg ->
+            cfg.copy(userBlacklist = cfg.userBlacklist.filterNot { it.domain == normalized })
+        }
+    }
+
+    fun setAppExcluded(packageName: String, excluded: Boolean) {
+        update { cfg ->
+            val next = cfg.excludedPackages.toMutableSet()
+            if (excluded) next.add(packageName) else next.remove(packageName)
+            cfg.copy(excludedPackages = next)
+        }
+    }
+
+    fun applyProfile(profile: FilterProfile) {
+        update { cfg ->
+            if (profile == FilterProfile.CUSTOM) {
+                cfg.copy(profile = FilterProfile.CUSTOM)
+            } else {
+                val targetIds = when (profile) {
+                    FilterProfile.LIGHT -> DefaultSources.LIGHT_IDS
+                    FilterProfile.BALANCED -> DefaultSources.BALANCED_IDS
+                    FilterProfile.STRICT -> DefaultSources.STRICT_IDS
+                    FilterProfile.CUSTOM -> emptySet()
+                }
+                val updatedSources = cfg.sources.map { src ->
+                    if (src.isBuiltIn) {
+                        src.copy(enabled = src.id in targetIds)
+                    } else {
+                        src
+                    }
+                }
+                cfg.copy(profile = profile, sources = updatedSources)
+            }
+        }
+    }
+
+    fun setSourceEnabled(sourceId: String, enabled: Boolean) {
+        update { cfg ->
+            val updated = cfg.sources.map { if (it.id == sourceId) it.copy(enabled = enabled) else it }
+            cfg.copy(profile = detectProfile(updated), sources = updated)
+        }
+    }
+
+    fun addCustomSource(name: String, url: String): Boolean {
+        val cleanUrl = url.trim()
+        if (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://")) return false
+        val cleanName = name.trim().ifBlank { cleanUrl.removePrefix("https://").removePrefix("http://").substringBefore("/") }
+        val newSource = BlocklistSource(
+            id = "custom_" + UUID.randomUUID().toString().take(8),
+            name = cleanName,
+            url = cleanUrl,
+            enabled = true,
+            isBuiltIn = false
+        )
+        update { cfg ->
+            val updated = cfg.sources + newSource
+            cfg.copy(profile = FilterProfile.CUSTOM, sources = updated)
+        }
+        return true
+    }
+
+    fun removeCustomSource(sourceId: String) {
+        update { cfg ->
+            val updated = cfg.sources.filterNot { it.id == sourceId && !it.isBuiltIn }
+            cfg.copy(profile = detectProfile(updated), sources = updated)
+        }
+    }
+
+    private fun detectProfile(sources: List<BlocklistSource>): FilterProfile {
+        if (sources.any { !it.isBuiltIn && it.enabled }) return FilterProfile.CUSTOM
+        val enabledBuiltIn = sources.filter { it.isBuiltIn && it.enabled }.map { it.id }.toSet()
+        return when (enabledBuiltIn) {
+            DefaultSources.LIGHT_IDS -> FilterProfile.LIGHT
+            DefaultSources.BALANCED_IDS -> FilterProfile.BALANCED
+            DefaultSources.STRICT_IDS -> FilterProfile.STRICT
+            else -> FilterProfile.CUSTOM
+        }
+    }
+
+    fun exportJson(): String = toJson(current).toString(2)
+
+    fun importJson(rawJson: String): Result<Unit> = runCatching {
+        val obj = JSONObject(rawJson)
+        val parsed = fromJson(obj)
+        synchronized(lock) {
+            _config.value = parsed
+            saveToDisk(parsed)
+        }
+    }
+
+    fun exportDomainsTxt(isWhitelist: Boolean): String {
+        val rules = if (isWhitelist) current.userWhitelist else current.userBlacklist
+        val header = if (isWhitelist) "# NullShield Whitelist Export" else "# NullShield Blacklist Export"
+        return buildString {
+            appendLine(header)
+            for (rule in rules) {
+                if (rule.includeSubdomains) {
+                    appendLine("*.${rule.domain}")
+                } else {
+                    appendLine(rule.domain)
+                }
+            }
+        }
+    }
+
+    fun importDomainsTxt(rawText: String, isWhitelist: Boolean): Int {
+        val parsed = LinkedHashMap<String, Boolean>()
+        rawText.lineSequence().forEach { line ->
+            val trimmed = line.substringBefore("#").substringBefore("!").trim()
+            if (trimmed.isEmpty()) return@forEach
+            val includeSub = trimmed.startsWith("*.") || trimmed.startsWith("||")
+            val candidate = trimmed
+                .removePrefix("*.")
+                .removePrefix("||")
+                .removePrefix("@@||")
+                .substringBefore("^")
+                .substringBefore("$")
+            val normalized = normalizeDomain(candidate) ?: return@forEach
+            parsed[normalized] = includeSub
+        }
+        if (parsed.isEmpty()) return 0
+        val now = System.currentTimeMillis()
+        update { cfg ->
+            if (isWhitelist) {
+                val map = cfg.userWhitelist.associateBy { it.domain }.toMutableMap()
+                for ((dom, sub) in parsed) {
+                    map[dom] = DomainRule(dom, sub, now)
+                }
+                val newBlack = cfg.userBlacklist.filterNot { it.domain in parsed.keys }
+                cfg.copy(
+                    userWhitelist = map.values.sortedBy { it.domain },
+                    userBlacklist = newBlack
+                )
+            } else {
+                val map = cfg.userBlacklist.associateBy { it.domain }.toMutableMap()
+                for ((dom, sub) in parsed) {
+                    map[dom] = DomainRule(dom, sub, now)
+                }
+                val newWhite = cfg.userWhitelist.filterNot { it.domain in parsed.keys }
+                cfg.copy(
+                    userBlacklist = map.values.sortedBy { it.domain },
+                    userWhitelist = newWhite
+                )
+            }
+        }
+        return parsed.size
+    }
+
+    private fun loadFromDisk(): AppConfig {
+        if (!configFile.exists()) return AppConfig()
+        return try {
+            val text = configFile.readText(Charsets.UTF_8)
+            fromJson(JSONObject(text))
+        } catch (_: Exception) {
+            AppConfig()
+        }
+    }
+
+    private fun saveToDisk(cfg: AppConfig) {
+        try {
+            val tmp = File(context.filesDir, "nullshield_config.json.tmp")
+            tmp.writeText(toJson(cfg).toString(2), Charsets.UTF_8)
+            if (!tmp.renameTo(configFile)) {
+                tmp.copyTo(configFile, overwrite = true)
+                tmp.delete()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun toJson(cfg: AppConfig): JSONObject {
+        val obj = JSONObject()
+        obj.put("schemaVersion", 2)
+        obj.put("profile", cfg.profile.name)
+        obj.put("accentColor", cfg.accentColor.name)
+        obj.put("routingMode", cfg.routingMode.name)
+        obj.put("shizukuAutoPrivateDns", cfg.shizukuAutoPrivateDns)
+        obj.put("shizukuDotHost", cfg.shizukuDotHost)
+        obj.put("savedPrivateDnsMode", cfg.savedPrivateDnsMode)
+        obj.put("savedPrivateDnsSpecifier", cfg.savedPrivateDnsSpecifier)
+        obj.put("upstreamId", cfg.upstreamId)
+        obj.put("customUpstreamProtocol", cfg.customUpstreamProtocol.name)
+        obj.put("customUpstreamEndpoint", cfg.customUpstreamEndpoint)
+        obj.put("customUpstreamHost", cfg.customUpstreamHost)
+        obj.put("customUpstreamPort", cfg.customUpstreamPort)
+        obj.put("blockMode", cfg.blockMode.name)
+        obj.put("ipv6Enabled", cfg.ipv6Enabled)
+        obj.put("autoStartOnBoot", cfg.autoStartOnBoot)
+        obj.put("syncWifiOnly", cfg.syncWifiOnly)
+        obj.put("autoPauseCaptivePortal", cfg.autoPauseCaptivePortal)
+        obj.put("lastGlobalSyncMs", cfg.lastGlobalSyncMs)
+        obj.put("compiledRuleCount", cfg.compiledRuleCount)
+
+        val excludedArr = JSONArray()
+        cfg.excludedPackages.sorted().forEach { excludedArr.put(it) }
+        obj.put("excludedPackages", excludedArr)
+
+        obj.put("userWhitelist", rulesToJson(cfg.userWhitelist))
+        obj.put("userBlacklist", rulesToJson(cfg.userBlacklist))
+
+        val srcArr = JSONArray()
+        cfg.sources.forEach { s ->
+            val so = JSONObject()
+            so.put("id", s.id)
+            so.put("name", s.name)
+            so.put("url", s.url)
+            so.put("enabled", s.enabled)
+            so.put("isBuiltIn", s.isBuiltIn)
+            if (s.etag != null) so.put("etag", s.etag)
+            if (s.lastModified != null) so.put("lastModified", s.lastModified)
+            so.put("lastSyncMs", s.lastSyncMs)
+            so.put("domainCount", s.domainCount)
+            if (s.lastError != null) so.put("lastError", s.lastError)
+            srcArr.put(so)
+        }
+        obj.put("sources", srcArr)
+        return obj
+    }
+
+    private fun rulesToJson(rules: List<DomainRule>): JSONArray {
+        val arr = JSONArray()
+        rules.forEach { r ->
+            val ro = JSONObject()
+            ro.put("domain", r.domain)
+            ro.put("includeSubdomains", r.includeSubdomains)
+            ro.put("addedAtMs", r.addedAtMs)
+            arr.put(ro)
+        }
+        return arr
+    }
+
+    private fun fromJson(obj: JSONObject): AppConfig {
+        val defaultSources = DefaultSources.createDefaultList()
+        val parsedSources = mutableListOf<BlocklistSource>()
+        val srcArr = obj.optJSONArray("sources")
+        if (srcArr != null && srcArr.length() > 0) {
+            val seenIds = HashSet<String>()
+            for (i in 0 until srcArr.length()) {
+                val so = srcArr.optJSONObject(i) ?: continue
+                val id = so.optString("id").takeIf { it.isNotBlank() } ?: continue
+                seenIds.add(id)
+                parsedSources.add(
+                    BlocklistSource(
+                        id = id,
+                        name = so.optString("name", id),
+                        url = so.optString("url", ""),
+                        enabled = so.optBoolean("enabled", false),
+                        isBuiltIn = so.optBoolean("isBuiltIn", false),
+                        etag = if (so.has("etag")) so.optString("etag") else null,
+                        lastModified = if (so.has("lastModified")) so.optString("lastModified") else null,
+                        lastSyncMs = so.optLong("lastSyncMs", 0L),
+                        domainCount = so.optInt("domainCount", 0),
+                        lastError = if (so.has("lastError")) so.optString("lastError") else null
+                    )
+                )
+            }
+            for (def in defaultSources) {
+                if (def.id !in seenIds) parsedSources.add(def.copy(enabled = false))
+            }
+        } else {
+            parsedSources.addAll(defaultSources)
+        }
+
+        val excluded = mutableSetOf<String>()
+        val exArr = obj.optJSONArray("excludedPackages")
+        if (exArr != null) {
+            for (i in 0 until exArr.length()) {
+                val pkg = exArr.optString(i)
+                if (pkg.isNotBlank()) excluded.add(pkg)
+            }
+        }
+
+        return AppConfig(
+            profile = runCatching { FilterProfile.valueOf(obj.optString("profile", "BALANCED")) }.getOrDefault(FilterProfile.BALANCED),
+            accentColor = runCatching { AccentColor.valueOf(obj.optString("accentColor", "GREEN")) }.getOrDefault(AccentColor.GREEN),
+            routingMode = runCatching { RoutingMode.valueOf(obj.optString("routingMode", "LOCAL_VPN")) }.getOrDefault(RoutingMode.LOCAL_VPN),
+            shizukuAutoPrivateDns = obj.optBoolean("shizukuAutoPrivateDns", true),
+            shizukuDotHost = obj.optString("shizukuDotHost", "dns.adguard-dns.com").ifBlank { "dns.adguard-dns.com" },
+            savedPrivateDnsMode = obj.optString("savedPrivateDnsMode", ""),
+            savedPrivateDnsSpecifier = obj.optString("savedPrivateDnsSpecifier", ""),
+            upstreamId = obj.optString("upstreamId", "cloudflare_doh"),
+            customUpstreamProtocol = runCatching { DnsProtocol.valueOf(obj.optString("customUpstreamProtocol", "DOH")) }.getOrDefault(DnsProtocol.DOH),
+            customUpstreamEndpoint = obj.optString("customUpstreamEndpoint", "https://cloudflare-dns.com/dns-query"),
+            customUpstreamHost = obj.optString("customUpstreamHost", ""),
+            customUpstreamPort = obj.optInt("customUpstreamPort", 853),
+            blockMode = runCatching { BlockMode.valueOf(obj.optString("blockMode", "ZERO_IP")) }.getOrDefault(BlockMode.ZERO_IP),
+            ipv6Enabled = obj.optBoolean("ipv6Enabled", true),
+            autoStartOnBoot = obj.optBoolean("autoStartOnBoot", true),
+            syncWifiOnly = obj.optBoolean("syncWifiOnly", true),
+            autoPauseCaptivePortal = obj.optBoolean("autoPauseCaptivePortal", true),
+            excludedPackages = excluded,
+            userWhitelist = parseRules(obj.optJSONArray("userWhitelist")),
+            userBlacklist = parseRules(obj.optJSONArray("userBlacklist")),
+            sources = parsedSources,
+            lastGlobalSyncMs = obj.optLong("lastGlobalSyncMs", 0L),
+            compiledRuleCount = obj.optInt("compiledRuleCount", 0)
+        )
+    }
+
+    private fun parseRules(arr: JSONArray?): List<DomainRule> {
+        if (arr == null) return emptyList()
+        val list = mutableListOf<DomainRule>()
+        for (i in 0 until arr.length()) {
+            val ro = arr.optJSONObject(i) ?: continue
+            val dom = normalizeDomain(ro.optString("domain")) ?: continue
+            list.add(
+                DomainRule(
+                    domain = dom,
+                    includeSubdomains = ro.optBoolean("includeSubdomains", true),
+                    addedAtMs = ro.optLong("addedAtMs", System.currentTimeMillis())
+                )
+            )
+        }
+        return list.sortedBy { it.domain }
+    }
+
+    companion object {
+        fun normalizeDomain(raw: String): String? {
+            var s = raw.trim().lowercase(Locale.ROOT)
+            if (s.isEmpty()) return null
+            if (s.startsWith("http://")) s = s.removePrefix("http://")
+            if (s.startsWith("https://")) s = s.removePrefix("https://")
+            s = s.substringBefore("/").substringBefore("?").substringBefore(":")
+            s = s.removePrefix("*.").trim('.')
+            if (s.length < 3 || s.length > 253 || !s.contains('.')) return null
+            for (c in s) {
+                val ok = (c in 'a'..'z') || (c in '0'..'9') || c == '.' || c == '-' || c == '_'
+                if (!ok) return null
+            }
+            if (s.contains("..")) return null
+            return s
+        }
+    }
+}

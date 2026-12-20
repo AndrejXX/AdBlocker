@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.NullShield" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/ba_bg</item>
+        <item name="android:colorBackground">@color/ba_bg</item>
+        <item name="colorSurface">@color/ba_surface</item>
+        <item name="colorSurfaceVariant">@color/ba_surface_variant</item>
+        <item name="colorOnSurface">@color/ba_text_primary</item>
+        <item name="colorOnSurfaceVariant">@color/ba_text_secondary</item>
+        <item name="colorPrimary">@color/ba_green</item>
+        <item name="colorOnPrimary">@color/ba_bg</item>
+        <item name="colorSecondary">@color/ba_blue</item>
+        <item name="colorOutline">@color/ba_outline</item>
+        <item name="android:statusBarColor">@color/ba_bg</item>
+        <item name="android:navigationBarColor">@color/ba_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.NullShield.BottomSheet</item>
+    </style>
+
+    <style name="ThemeOverlay.NullShield.BottomSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.NullShield.BottomSheet</item>
+    </style>
+
+    <style name="Widget.NullShield.BottomSheet" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="backgroundTint">@color/ba_surface</item>
+    </style>
+
+    <style name="BaMonoCounter">
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+        <item name="android:textColor">@color/ba_text_primary</item>
+    </style>
+
+    <style name="BaSectionHeader">
+        <item name="android:textSize">11sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.10</item>
+        <item name="android:textColor">@color/ba_text_secondary</item>
+    </style>
+</resources>

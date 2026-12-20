@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- BlockAds Core Dark Palette -->
+    <color name="ba_bg">#0D1117</color>
+    <color name="ba_surface">#161B22</color>
+    <color name="ba_surface_variant">#21262D</color>
+    <color name="ba_capsule_bg">#EC161B22</color>
+    <color name="ba_outline">#30363D</color>
+    <color name="ba_outline_subtle">#232A33</color>
+
+    <color name="ba_text_primary">#F0F6FC</color>
+    <color name="ba_text_secondary">#8B949E</color>
+    <color name="ba_text_tertiary">#6E7681</color>
+
+    <!-- Semantic Status Colors -->
+    <color name="ba_green">#39D353</color>
+    <color name="ba_green_dim">#238636</color>
+    <color name="ba_green_container">#163822</color>
+
+    <color name="ba_danger">#FF6B6B</color>
+    <color name="ba_danger_dim">#DA3633</color>
+    <color name="ba_danger_container">#3F1518</color>
+
+    <color name="ba_orange">#FF9800</color>
+    <color name="ba_orange_container">#33240B</color>
+
+    <color name="ba_blue">#58A6FF</color>
+    <color name="ba_blue_container">#172B4D</color>
+
+    <color name="ba_purple">#A855F7</color>
+    <color name="ba_purple_container">#2A1842</color>
+
+    <color name="ba_amber">#FFC107</color>
+    <color name="ba_amber_container">#332908</color>
+
+    <!-- 7 BlockAds Accent Swatches -->
+    <color name="swatch_green">#39D353</color>
+    <color name="swatch_blue">#4285F4</color>
+    <color name="swatch_purple">#A855F7</color>
+    <color name="swatch_orange">#F97316</color>
+    <color name="swatch_pink">#EC4899</color>
+    <color name="swatch_teal">#14B8A6</color>
+    <color name="swatch_grey">#BDBDBD</color>
+</resources>

@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NullShield</string>
+
+    <!-- Floating Capsule Tabs (5) -->
+    <string name="nav_home">Home</string>
+    <string name="nav_filters">Filters</string>
+    <string name="nav_rules">Rules</string>
+    <string name="nav_logs">Logs</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Home Status -->
+    <string name="status_protected">Protected</string>
+    <string name="status_unprotected">Unprotected</string>
+    <string name="status_paused">Paused</string>
+    <string name="status_vpn_free">VPN-Free Protected</string>
+
+    <string name="subtitle_vpn_active">DNS-only local tunnel active</string>
+    <string name="subtitle_vpn_free_active">System Private DNS active via Shizuku</string>
+    <string name="subtitle_inactive">Tap power button to start protection</string>
+
+    <string name="mode_vpn_label">DNS-only VPN</string>
+    <string name="mode_shizuku_label">Shizuku Private DNS</string>
+
+    <string name="pause_5m">5m</string>
+    <string name="pause_15m">15m</string>
+    <string name="pause_60m">60m</string>
+    <string name="resume_now">Resume Protection</string>
+
+    <!-- Home Cards -->
+    <string name="card_block_rate">Block Rate</string>
+    <string name="metric_blocked_today">Blocked Today</string>
+    <string name="metric_total_queries">Total Queries</string>
+    <string name="metric_cache_hit">Cache Hit</string>
+    <string name="metric_active_rules">Active Rules</string>
+    <string name="card_active_dns">Active DNS</string>
+    <string name="card_recent_blocked">Recent Blocked</string>
+    <string name="view_all">View All</string>
+    <string name="no_recent_blocked">No blocked queries yet. Traffic will appear here in real time.</string>
+
+    <!-- Warnings -->
+    <string name="private_dns_title">Android Private DNS Active</string>
+    <string name="private_dns_desc">System Private DNS bypasses local DNS-only VPN filtering. Turn it off or let Shizuku disable it automatically.</string>
+    <string name="open_network_settings">Network Settings</string>
+    <string name="disable_via_shizuku">Disable via Shizuku</string>
+
+    <string name="captive_portal_title">Captive Portal Detected</string>
+    <string name="captive_portal_desc">Sign in to the Wi-Fi portal. DNS filtering is temporarily bypassed.</string>
+
+    <!-- Logs -->
+    <string name="filter_all">All</string>
+    <string name="filter_blocked">Blocked</string>
+    <string name="filter_allowed">Allowed</string>
+    <string name="search_domains_hint">Search domains…</string>
+    <string name="empty_activity">No DNS queries captured yet.
+Enable DNS-only VPN to monitor live queries.</string>
+
+    <!-- Rules -->
+    <string name="tab_whitelist">Whitelist</string>
+    <string name="tab_blacklist">Blacklist</string>
+    <string name="tab_apps">Apps</string>
+    <string name="add_domain_hint">example.com</string>
+    <string name="include_subdomains">Include subdomains</string>
+    <string name="add_rule">Add</string>
+    <string name="import_txt">Import TXT</string>
+    <string name="export_txt">Export TXT</string>
+    <string name="search_apps_hint">Search installed apps…</string>
+    <string name="show_system_apps">System apps</string>
+
+    <!-- Filters -->
+    <string name="section_profile">FILTER PROFILE</string>
+    <string name="section_sync">BLOCKLIST SYNC</string>
+    <string name="section_sources">FILTER SOURCES</string>
+    <string name="profile_light">Light</string>
+    <string name="profile_balanced">Balanced</string>
+    <string name="profile_strict">Strict</string>
+    <string name="profile_custom">Custom</string>
+    <string name="sync_now">Sync Now</string>
+    <string name="sync_wifi_only">Auto-sync on Wi-Fi / unmetered only</string>
+    <string name="add_custom_url">Add URL</string>
+
+    <!-- Settings -->
+    <string name="section_shizuku">SHIZUKU (ADB / NO ROOT)</string>
+    <string name="section_appearance">APPEARANCE</string>
+    <string name="section_dns">DNS &amp; ENGINE</string>
+    <string name="section_backup">BACKUP &amp; RESTORE</string>
+
+    <string name="shizuku_auto_private_dns">Auto-disable Private DNS on VPN</string>
+    <string name="shizuku_dot_host_label">VPN-Free Private DNS Host</string>
+    <string name="shizuku_battery_whitelist">Battery Optimization Whitelist</string>
+    <string name="upstream_dns_label">Upstream DNS Resolver</string>
+    <string name="block_response_label">Blocked Response Mode</string>
+    <string name="ipv6_filtering_label">IPv6 DNS Filtering</string>
+    <string name="auto_start_boot_label">Auto-start on device boot</string>
+    <string name="auto_pause_captive_label">Auto-bypass on Captive Portal</string>
+    <string name="export_json">Export JSON</string>
+    <string name="import_json">Import JSON</string>
+
+    <string name="notif_channel_status">NullShield Protection Status</string>
+</resources>

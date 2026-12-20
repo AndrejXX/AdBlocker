@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="18dp">
+
+    <EditText
+        android:id="@+id/etSourceName"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:background="@drawable/bg_ba_input"
+        android:hint="List name (e.g. Custom Blocklist)"
+        android:inputType="textCapWords"
+        android:paddingHorizontal="12dp"
+        android:singleLine="true"
+        android:textColor="@color/ba_text_primary"
+        android:textColorHint="@color/ba_text_tertiary"
+        android:textSize="13sp" />
+
+    <EditText
+        android:id="@+id/etSourceUrl"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_ba_input"
+        android:hint="https://example.com/hosts.txt"
+        android:inputType="textUri|textNoSuggestions"
+        android:paddingHorizontal="12dp"
+        android:singleLine="true"
+        android:textColor="@color/ba_text_primary"
+        android:textColorHint="@color/ba_text_tertiary"
+        android:textSize="13sp" />
+</LinearLayout>
