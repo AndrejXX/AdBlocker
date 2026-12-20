@@ -177,7 +177,7 @@ class SettingsFragment : Fragment() {
                     if (launch != null) {
                         startActivity(launch)
                     } else {
-                        Toast.makeText(requireContext(), "Open Shizuku and start via Wireless Debugging", Toast.LENGTH_LONG).show()
+                        Toast.makeText(requireContext(), "Open Shizuku > Authorized apps and enable NullShield", Toast.LENGTH_LONG).show()
                     }
                 }
                 !st.permissionGranted -> {
@@ -298,12 +298,12 @@ class SettingsFragment : Fragment() {
                 binding.btnShizukuAction.setTextColor(accent.primaryHex)
             }
             st.binderAlive && !st.permissionGranted -> {
-                binding.tvShizukuStatusDesc.text = "Shizuku service detected. Tap Authorize to grant ADB shell access."
+                binding.tvShizukuStatusDesc.text = "Binder active — enable NullShield in Shizuku > Authorized apps or tap Authorize."
                 binding.btnShizukuAction.text = "Authorize"
                 binding.btnShizukuAction.setTextColor(ContextCompat.getColor(ctx, R.color.ba_orange))
             }
             st.installed -> {
-                binding.tvShizukuStatusDesc.text = "Start Shizuku via Wireless Debugging. Local VPN continues working without it."
+                binding.tvShizukuStatusDesc.text = "Shizuku installed (binder not bound yet). Open Shizuku or tap Refresh."
                 binding.btnShizukuAction.text = "Open App"
                 binding.btnShizukuAction.setTextColor(ContextCompat.getColor(ctx, R.color.ba_blue))
             }

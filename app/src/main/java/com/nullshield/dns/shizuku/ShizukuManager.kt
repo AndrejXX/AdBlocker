@@ -125,8 +125,13 @@ class ShizukuManager(
         val alive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
         val granted = if (alive) {
             runCatching {
-                !Shizuku.isPreV11() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-            }.getOrDefault(false)
+                val preV11 = runCatching { Shizuku.isPreV11() }.getOrDefault(false)
+                !preV11 && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+            }.getOrElse {
+                runCatching {
+                    Shizuku.checkRemotePermission("moe.shizuku.permission.API_V23") == PackageManager.PERMISSION_GRANTED
+                }.getOrDefault(false)
+            }
         } else {
             false
         }
@@ -147,7 +152,8 @@ class ShizukuManager(
         if (!st.binderAlive) return false
         if (st.permissionGranted) return true
         return try {
-            if (!Shizuku.isPreV11()) {
+            val preV11 = runCatching { Shizuku.isPreV11() }.getOrDefault(false)
+            if (!preV11) {
                 Shizuku.requestPermission(SHIZUKU_REQ_CODE)
                 true
             } else {
