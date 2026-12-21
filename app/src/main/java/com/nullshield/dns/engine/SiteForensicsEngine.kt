@@ -572,11 +572,11 @@ object SiteForensicsEngine {
     private val HOST_EXTRACT_REGEX = Regex("""\b([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(/[^\s]*)?""")
     private val IPV4_LITERAL_REGEX = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
     private val BASE64_OBF_REGEX = Regex("""[A-Za-z0-9+/]{36,}={0,2}""")
-    private val HTML_TITLE_REGEX = HTML_TITLE_REGEX
+    private val HTML_TITLE_REGEX: Regex = Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val WHITESPACE_REGEX = Regex("""\s+""")
     private val HTML_PWD_REGEX = Regex("""type\s*=\s*["']?password["']?""")
     private val HTML_CARD_REGEX = Regex("""(card.?number|cc-number|cvv|cvc|iban|expir|broj.?kartice|sigurnosni.?kod)""")
-    private val HTML_FORM_ACTION_REGEX = HTML_FORM_ACTION_REGEX
+    private val HTML_FORM_ACTION_REGEX: Regex = Regex("""<form[^>]+action\s*=\s*["'](https?://[^"']+)["']""", RegexOption.IGNORE_CASE)
 
     private val SUSPICIOUS_PATH_KEYWORDS = listOf(
         "verify", "verifikacija", "paket", "dostava", "carina", "naknada", "placanje", "racun",
@@ -1541,7 +1541,7 @@ object SiteForensicsEngine {
             if (contentType.contains("html") || contentType.contains("text") || contentType.isEmpty()) {
                 val html = runCatching { readBoundedText(active, 65_536) }.getOrDefault("")
                 if (html.isNotEmpty()) {
-                    Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+                    HTML_TITLE_REGEX
                         .find(html)?.groupValues?.getOrNull(1)?.let {
                             htmlTitle = it.replace(WHITESPACE_REGEX, " ").trim().take(100)
                         }
@@ -1554,7 +1554,7 @@ object SiteForensicsEngine {
                     if (htmlLower.contains("discord.com/api/webhooks")) exfils.add("Discord Webhook")
 
                     // Check cross-domain <form action="https://otherdomain/...">
-                    Regex("""<form[^>]+action\s*=\s*["'](https?://[^"']+)["']""", RegexOption.IGNORE_CASE)
+                    HTML_FORM_ACTION_REGEX
                         .findAll(html).take(4).forEach { m ->
                             val targetHost = runCatching { URL(m.groupValues[1]).host.lowercase(Locale.ROOT) }.getOrDefault("")
                             if (targetHost.isNotEmpty() && !targetHost.endsWith(rootDomain)) {
