@@ -280,7 +280,7 @@ class ActivityLogBuffer(
         forceRefreshFlows()
     }
 
-    fun getRecentBlockedSince(windowMs: Long = 60_000L): List<DnsLogEntry> {
+    fun getRecentBlockedSince(windowMs: Long = 300_000L): List<DnsLogEntry> {
         val cutoff = System.currentTimeMillis() - windowMs
         return synchronized(lock) {
             buildOrderedListLocked().filter { it.action == DnsAction.BLOCKED && it.timestampMs >= cutoff }

@@ -757,7 +757,7 @@
                     android:paddingHorizontal="10dp"
                     android:paddingVertical="5dp"
                     android:tag="pill"
-                    android:text="WHAT BROKE? (60s)"
+                    android:text="WHAT BROKE? (300s)"
                     android:textColor="@color/ba_warning"
                     android:textSize="10sp"
                     android:textStyle="bold" />

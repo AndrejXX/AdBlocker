@@ -19,6 +19,12 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.widget.doAfterTextChanged
+import androidx.core.graphics.ColorUtils
+import android.widget.ScrollView
+import android.view.Gravity
+import android.graphics.Typeface
+import android.graphics.Color
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
@@ -84,6 +90,7 @@ class SettingsFragment : Fragment() {
 
     private var suppressUiListeners = false
     private var lastThemeId: String = ""
+    private var settingsSearchQuery: String = ""
     private val detectedOemBrand: OemBrand = OemSetupHelper.detectBrand()
     private var selectedOemBrand: OemBrand = detectedOemBrand
     private var pendingWifiDetectAction: (() -> Unit)? = null
@@ -214,12 +221,13 @@ class SettingsFragment : Fragment() {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     app.configStore.config.collect { cfg ->
-                        val theme = AppThemeCatalog.byId(cfg.themeId)
+                        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
                         if (theme.id != lastThemeId) {
                             lastThemeId = theme.id
                             ThemeStyler.applyToHierarchy(binding.settingsScrollRoot, theme, applyRootBackground = true)
                         }
                         renderConfig(cfg, theme)
+                        applySettingsLayout(cfg, theme)
                         renderBatteryStatus(theme)
                         renderOemGuide(cfg, theme)
                         updateUptimeRow(cfg)
@@ -246,6 +254,7 @@ class SettingsFragment : Fragment() {
 
     private fun setupHelpButtons() {
         val ctx = { requireContext() }
+        binding.helpCustomizeSettings.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.CUSTOMIZE_SETTINGS_TITLE, HelpDialog.CUSTOMIZE_SETTINGS_MSG) }
         binding.helpAppTheme.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.APP_THEME_TITLE, HelpDialog.APP_THEME_MSG) }
         binding.helpPowerButtonStyle.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.POWER_BUTTON_STYLE_TITLE, HelpDialog.POWER_BUTTON_STYLE_MSG) }
         binding.helpHomeCards.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.HOME_CARDS_TITLE, HelpDialog.HOME_CARDS_MSG) }
@@ -318,6 +327,14 @@ class SettingsFragment : Fragment() {
     }
 
     private fun setupEngineControls() {
+        binding.btnCustomizeSettings.setOnClickListener { showCustomizeSettingsDialog() }
+        binding.etSearchSettings.doAfterTextChanged { txt ->
+            settingsSearchQuery = txt?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val cur = app.configStore.current
+            applySettingsLayout(cur, AppThemeCatalog.resolveEffective(requireContext(), cur))
+        }
+        setupCollapsibleSectionHeaders()
+
         binding.rowAppTheme.setOnClickListener { showThemePickerDialog() }
         binding.rowPowerButtonStyle.setOnClickListener {
             val cfg = app.configStore.current
@@ -663,7 +680,7 @@ class SettingsFragment : Fragment() {
         }
 
         val dialog = NullShieldDialogBuilder(ctx)
-            .setTitle("Choose Theme (30 Styles)")
+            .setTitle("Choose Theme (32 Styles)")
             .setView(dlgBinding.root)
             .setNegativeButton("Close", null)
             .create()
@@ -856,6 +873,15 @@ class SettingsFragment : Fragment() {
 
     private fun downloadAndInstallApk(apkUrl: String) {
         val ctx = requireContext()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(ctx, "Allow 'Install unknown apps' for NullShield, then tap Download & Install again", Toast.LENGTH_LONG).show()
+            runCatching {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+                )
+            }
+            return
+        }
         Toast.makeText(ctx, "Downloading APK update…", Toast.LENGTH_SHORT).show()
         viewLifecycleOwner.lifecycleScope.launch {
             val res = UpdateChecker.downloadAndPrepareApk(ctx, apkUrl)
@@ -1968,6 +1994,607 @@ class SettingsFragment : Fragment() {
                 }
             }
             .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // =========================================================================
+    // FULL SETTINGS LAYOUT CUSTOMIZER (Reorder, Show/Hide, Collapse, Search)
+    // =========================================================================
+    private data class SettingsSectionMeta(
+        val key: String,
+        val title: String,
+        val sectionView: () -> View,
+        val headerView: () -> View,
+        val chevronView: () -> TextView,
+        val bodyView: () -> ViewGroup,
+        val rowsContainer: () -> ViewGroup?,
+        val rows: List<SettingsRowMeta>
+    )
+
+    private data class SettingsRowMeta(
+        val key: String,
+        val label: String,
+        val viewProvider: () -> View
+    )
+
+    private fun buildSettingsCatalog(): List<SettingsSectionMeta> = listOf(
+        SettingsSectionMeta(
+            key = "appearance",
+            title = "Appearance & Themes",
+            sectionView = { binding.secAppearance },
+            headerView = { binding.hdrSecAppearance },
+            chevronView = { binding.tvToggleSecAppearance },
+            bodyView = { binding.bodySecAppearance },
+            rowsContainer = { binding.cardAppearanceBody },
+            rows = listOf(
+                SettingsRowMeta("app_theme", "App Theme (32 Styles)") { binding.rowAppTheme },
+                SettingsRowMeta("power_btn", "Power Button Animation") { binding.rowPowerButtonStyle },
+                SettingsRowMeta("app_lang", "App Language (EN / HR)") { binding.rowAppLanguage },
+                SettingsRowMeta("day_night", "Auto Day / Night Theme Pair") { binding.rowDayNightTheme },
+                SettingsRowMeta("home_cards", "Customize Home Cards") { binding.rowCustomizeHome }
+            )
+        ),
+        SettingsSectionMeta(
+            key = "always_on",
+            title = "Always-On & Reliability",
+            sectionView = { binding.secAlwaysOn },
+            headerView = { binding.hdrSecAlwaysOn },
+            chevronView = { binding.tvToggleSecAlwaysOn },
+            bodyView = { binding.bodySecAlwaysOn },
+            rowsContainer = { binding.cardAlwaysOnBody },
+            rows = listOf(
+                SettingsRowMeta("always_on_sw", "Always-On Auto-Recovery") { binding.rowAlwaysOn },
+                SettingsRowMeta("auto_boot", "Auto-Start on Boot") { binding.rowAutoBoot },
+                SettingsRowMeta("sys_vpn", "System Always-On VPN") { binding.rowSystemAlwaysOnVpn },
+                SettingsRowMeta("oem_autostart", "OEM Autostart Settings") { binding.rowOemAutostart },
+                SettingsRowMeta("battery_opt", "Battery Optimization") { binding.rowBatteryOptimization },
+                SettingsRowMeta("notif_status", "Show Status Notification") { binding.rowShowNotifStatus }
+            )
+        ),
+        SettingsSectionMeta(
+            key = "oem_guide",
+            title = "Device Setup Guide",
+            sectionView = { binding.secOemGuide },
+            headerView = { binding.hdrSecOemGuide },
+            chevronView = { binding.tvToggleSecOemGuide },
+            bodyView = { binding.bodySecOemGuide },
+            rowsContainer = { null },
+            rows = emptyList()
+        ),
+        SettingsSectionMeta(
+            key = "dns",
+            title = "DNS, Firewall & Security",
+            sectionView = { binding.secDns },
+            headerView = { binding.hdrSecDns },
+            chevronView = { binding.tvToggleSecDns },
+            bodyView = { binding.bodySecDns },
+            rowsContainer = { binding.cardDnsBody },
+            rows = listOf(
+                SettingsRowMeta("upstream_dns", "Primary Upstream DNS") { binding.rowUpstreamDns },
+                SettingsRowMeta("fallback_dns", "Fallback DNS") { binding.rowFallbackDns },
+                SettingsRowMeta("dns_bench", "DNS Speed Benchmark") { binding.rowDnsBenchmark },
+                SettingsRowMeta("block_mode", "Block Response Mode") { binding.rowBlockMode },
+                SettingsRowMeta("app_control", "App Control (Bypass / Block)") { binding.rowBypassedApps },
+                SettingsRowMeta("trusted_wifi", "Trusted Wi-Fi Auto-Pause") { binding.rowTrustedWifi },
+                SettingsRowMeta("tld_blocker", "Block Risky TLDs") { binding.rowTldBlocker },
+                SettingsRowMeta("net_profile", "Auto Profile (Wi-Fi / Mobile)") { binding.rowNetworkAutoProfile },
+                SettingsRowMeta("auto_protect", "Unprotected Auto-Protect Timer") { binding.rowAutoProtectTimer },
+                SettingsRowMeta("punycode", "IDN / Punycode Anti-Phishing") { binding.rowBlockPunycode },
+                SettingsRowMeta("nrd_block", "Block Newly Registered Domains") { binding.rowBlockNrd },
+                SettingsRowMeta("dns_rebind", "DNS Rebinding Protection") { binding.rowDnsRebinding },
+                SettingsRowMeta("block_aaaa", "Block IPv6 AAAA Queries") { binding.rowBlockAaaa },
+                SettingsRowMeta("new_app_alert", "Quick Policy Alert for New Apps") { binding.rowNotifyNewApps },
+                SettingsRowMeta("dga_heur", "DGA Anti-Malware Heuristic") { binding.rowDgaHeuristic },
+                SettingsRowMeta("split_horizon", "Split-Horizon LAN DNS") { binding.rowSplitHorizon },
+                SettingsRowMeta("watchlist", "Watchlist (Pinned Domains & Apps)") { binding.rowWatchlistManager },
+                SettingsRowMeta("swr_cache", "Stale-While-Revalidate Cache") { binding.rowSwrCache },
+                SettingsRowMeta("https_svcb", "Block HTTPS / SVCB Queries") { binding.rowBlockHttpsSvcb },
+                SettingsRowMeta("cname_cloak", "CNAME Cloaking Protection") { binding.rowCnameCloaking },
+                SettingsRowMeta("anti_doh", "Anti-DoH Bypass Blocker") { binding.rowAntiDohBypass },
+                SettingsRowMeta("ipv6_filter", "IPv6 DNS Filtering") { binding.rowIpv6 },
+                SettingsRowMeta("captive_auto", "Auto-Pause Captive Portal") { binding.rowAutoCaptive },
+                SettingsRowMeta("app_lock", "Biometric / PIN App Lock") { binding.rowAppLock }
+            )
+        ),
+        SettingsSectionMeta(
+            key = "diagnostics",
+            title = "Diagnostics & Tools",
+            sectionView = { binding.secDiagnostics },
+            headerView = { binding.hdrSecDiagnostics },
+            chevronView = { binding.tvToggleSecDiagnostics },
+            bodyView = { binding.bodySecDiagnostics },
+            rowsContainer = { binding.cardDiagnosticsBody },
+            rows = listOf(
+                SettingsRowMeta("self_test", "Shield & DNS Self-Test") { binding.rowSelfTest },
+                SettingsRowMeta("dns_leak", "DNS Leak Test") { binding.rowDnsLeakTest },
+                SettingsRowMeta("sec_health", "Security Health Score") { binding.rowSecurityHealth },
+                SettingsRowMeta("retry_throttle", "Auto-Throttle Retry Storms") { binding.rowRetryThrottle },
+                SettingsRowMeta("log_ram", "Log Buffer & RAM Monitor") { binding.rowLogCapacityRam },
+                SettingsRowMeta("cfg_profiles", "Config Profiles (Home/Work)") { binding.rowConfigProfiles },
+                SettingsRowMeta("domain_tester", "Domain / Site Analyzer") { binding.rowDomainTester },
+                SettingsRowMeta("clear_cache", "Clear DNS Cache") { binding.rowClearCache },
+                SettingsRowMeta("reset_stats", "Reset Statistics") { binding.rowResetStats },
+                SettingsRowMeta("check_updates", "Check for Updates (GitHub)") { binding.rowCheckUpdates },
+                SettingsRowMeta("automation", "Tasker / MacroDroid Intents") { binding.rowAutomationIntents }
+            )
+        ),
+        SettingsSectionMeta(
+            key = "backup",
+            title = "Backup & Restore",
+            sectionView = { binding.secBackup },
+            headerView = { binding.hdrSecBackup },
+            chevronView = { binding.tvToggleSecBackup },
+            bodyView = { binding.bodySecBackup },
+            rowsContainer = { binding.bodySecBackup },
+            rows = listOf(
+                SettingsRowMeta("auto_backup", "Auto JSON Backup") { binding.rowAutoBackup },
+                SettingsRowMeta("exp_imp_json", "Export / Import JSON") { binding.rowExportImportJson },
+                SettingsRowMeta("qr_transfer", "QR Share & Code Import") { binding.rowQrTransfer },
+                SettingsRowMeta("enc_backup", "Encrypted AES-256 Backup") { binding.btnExportEncryptedJson }
+            )
+        )
+    )
+
+    private fun setupCollapsibleSectionHeaders() {
+        buildSettingsCatalog().forEach { sec ->
+            sec.headerView().setOnClickListener {
+                app.configStore.update { cur ->
+                    val next = if (sec.key in cur.collapsedSettingsSections) {
+                        cur.collapsedSettingsSections - sec.key
+                    } else {
+                        cur.collapsedSettingsSections + sec.key
+                    }
+                    cur.copy(collapsedSettingsSections = next)
+                }
+            }
+        }
+    }
+
+    private fun resolvedSectionKeys(cfg: AppConfig, catalog: List<SettingsSectionMeta>): List<String> {
+        val defaultKeys = catalog.map { it.key }
+        val custom = cfg.settingsSectionOrder.filter { it in defaultKeys }
+        return custom + defaultKeys.filterNot { it in custom }
+    }
+
+    private fun resolvedRowKeys(cfg: AppConfig, sec: SettingsSectionMeta): List<String> {
+        val defaultKeys = sec.rows.map { it.key }
+        val custom = cfg.settingsRowOrder[sec.key].orEmpty().filter { it in defaultKeys }
+        return custom + defaultKeys.filterNot { it in custom }
+    }
+
+    private fun applySettingsLayout(cfg: AppConfig, theme: AppThemeSpec) {
+        if (_binding == null) return
+        val ctx = requireContext()
+        val dp = resources.displayMetrics.density
+        val catalog = buildSettingsCatalog()
+        val byKey = catalog.associateBy { it.key }
+        val orderedSecKeys = resolvedSectionKeys(cfg, catalog)
+        val q = settingsSearchQuery
+
+        // 1. Reorder sections inside settingsSectionsContainer without breaking focus
+        val container = binding.settingsSectionsContainer
+        val orderedViews = orderedSecKeys.mapNotNull { byKey[it]?.sectionView() }
+        var needsSectionReorder = container.childCount != orderedViews.size
+        if (!needsSectionReorder) {
+            for (i in orderedViews.indices) {
+                if (container.getChildAt(i) !== orderedViews[i]) {
+                    needsSectionReorder = true
+                    break
+                }
+            }
+        }
+        if (needsSectionReorder) {
+            container.removeAllViews()
+            orderedViews.forEach { v ->
+                (v.parent as? ViewGroup)?.removeView(v)
+                container.addView(v)
+            }
+        }
+
+        // 2. Apply section visibility, collapse state, row ordering, row visibility, and search filter
+        for (secKey in orderedSecKeys) {
+            val sec = byKey[secKey] ?: continue
+            val secHiddenByUser = secKey in cfg.hiddenSettingsSections
+            val secCollapsed = secKey in cfg.collapsedSettingsSections
+            val secView = sec.sectionView()
+            val bodyView = sec.bodyView()
+            val chevron = sec.chevronView()
+
+            val rowsHost = sec.rowsContainer()
+            var anyRowMatchesSearch = false
+
+            if (rowsHost != null && sec.rows.isNotEmpty()) {
+                val rowByKey = sec.rows.associateBy { it.key }
+                val orderedRowKeys = resolvedRowKeys(cfg, sec)
+                val visibleRowViews = ArrayList<View>(orderedRowKeys.size)
+
+                for (rKey in orderedRowKeys) {
+                    val rMeta = rowByKey[rKey] ?: continue
+                    val rv = rMeta.viewProvider()
+                    val rowHidden = rKey in cfg.hiddenSettingsRows
+                    val matchesSearch = if (q.isEmpty()) true else {
+                        rMeta.label.lowercase(Locale.ROOT).contains(q) ||
+                            sec.title.lowercase(Locale.ROOT).contains(q) ||
+                            collectTextInView(rv).contains(q)
+                    }
+                    if (matchesSearch) anyRowMatchesSearch = true
+                    val showRow = if (q.isEmpty()) !rowHidden else matchesSearch
+                    rv.visibility = if (showRow) View.VISIBLE else View.GONE
+                    if (showRow) visibleRowViews.add(rv)
+                }
+
+                // Rebuild rows container cleanly with exact order & clean dividers only between visible rows
+                val isBackupStack = (sec.key == "backup")
+                val orderedAllRowViews = orderedRowKeys.mapNotNull { rowByKey[it]?.viewProvider() }
+                rowsHost.removeAllViews()
+                orderedAllRowViews.forEach { rv ->
+                    (rv.parent as? ViewGroup)?.removeView(rv)
+                    rowsHost.addView(rv)
+                    if (!isBackupStack && rv.visibility == View.VISIBLE && rv !== visibleRowViews.lastOrNull()) {
+                        val div = View(ctx).apply {
+                            tag = "divider"
+                            setBackgroundColor(theme.outlineSubtle)
+                        }
+                        rowsHost.addView(
+                            div,
+                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (1 * dp).toInt().coerceAtLeast(1)).apply {
+                                topMargin = (8 * dp).toInt()
+                                bottomMargin = (8 * dp).toInt()
+                            }
+                        )
+                    }
+                }
+            } else {
+                // Single-card section (OEM Device Setup Guide)
+                anyRowMatchesSearch = q.isEmpty() ||
+                    sec.title.lowercase(Locale.ROOT).contains(q) ||
+                    collectTextInView(secView).contains(q)
+            }
+
+            if (q.isNotEmpty()) {
+                secView.visibility = if (anyRowMatchesSearch) View.VISIBLE else View.GONE
+                bodyView.visibility = View.VISIBLE
+                chevron.text = "▾"
+            } else {
+                val hasVisibleContent = sec.rows.isEmpty() || sec.rows.any { it.key !in cfg.hiddenSettingsRows }
+                secView.visibility = if (secHiddenByUser || !hasVisibleContent) View.GONE else View.VISIBLE
+                bodyView.visibility = if (secCollapsed) View.GONE else View.VISIBLE
+                chevron.text = if (secCollapsed) "▸" else "▾"
+            }
+        }
+    }
+
+    private fun collectTextInView(v: View): String {
+        val sb = StringBuilder()
+        fun walk(node: View) {
+            if (node is TextView) {
+                val t = node.text?.toString()
+                if (!t.isNullOrBlank()) {
+                    sb.append(' ').append(t.lowercase(Locale.ROOT))
+                }
+            }
+            if (node is ViewGroup) {
+                for (i in 0 until node.childCount) walk(node.getChildAt(i))
+            }
+        }
+        walk(v)
+        return sb.toString()
+    }
+
+    private fun showCustomizeSettingsDialog() {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val theme = AppThemeCatalog.resolveEffective(ctx, cfg)
+        val hiddenSecs = cfg.hiddenSettingsSections.size
+        val hiddenRows = cfg.hiddenSettingsRows.size
+
+        val options = listOf(
+            StyledOptionItem(
+                id = "sections",
+                title = "Sections: Reorder, Show/Hide & Fold",
+                subtitle = "$hiddenSecs hidden · ${cfg.collapsedSettingsSections.size} collapsed",
+                description = "Move entire sections up/down, hide unused sections, or fold cards",
+                topBadge = "6 SECS",
+                topBadgeHighlight = true
+            ),
+            StyledOptionItem(
+                id = "rows",
+                title = "Options: Reorder & Show/Hide Items",
+                subtitle = "$hiddenRows individual option(s) hidden",
+                description = "Pick any section to reorder or hide individual toggles & tools",
+                topBadge = "ALL ITEMS"
+            ),
+            StyledOptionItem(
+                id = "expand_all",
+                title = "Expand All Sections",
+                description = "Unfold every collapsed Settings section",
+                topBadge = "OPEN"
+            ),
+            StyledOptionItem(
+                id = "collapse_all",
+                title = "Collapse All Sections",
+                description = "Compact accordion view — tap any header to open",
+                topBadge = "FOLD"
+            ),
+            StyledOptionItem(
+                id = "reset",
+                title = "Reset Default Settings Layout",
+                description = "Restore original order and make all sections & options visible",
+                topBadge = "RESET"
+            )
+        )
+
+        StyledDialogHelper.showSingleChoice(
+            context = ctx,
+            theme = theme,
+            title = "Customize Settings",
+            subtitle = "ORDER · SHOW/HIDE · COLLAPSE",
+            headerPill = "EDITOR",
+            iconRes = R.drawable.ic_nav_settings,
+            options = options,
+            selectedId = "",
+            instantSelect = true,
+            cancelButtonText = "Done",
+            onApply = { chosen ->
+                when (chosen.id) {
+                    "sections" -> showSectionsLayoutEditorDialog()
+                    "rows" -> showPickSectionForRowsEditorDialog()
+                    "expand_all" -> {
+                        app.configStore.update { it.copy(collapsedSettingsSections = emptySet()) }
+                        Toast.makeText(ctx, "All sections expanded", Toast.LENGTH_SHORT).show()
+                    }
+                    "collapse_all" -> {
+                        val allKeys = buildSettingsCatalog().map { it.key }.toSet()
+                        app.configStore.update { it.copy(collapsedSettingsSections = allKeys) }
+                        Toast.makeText(ctx, "All sections collapsed", Toast.LENGTH_SHORT).show()
+                    }
+                    "reset" -> {
+                        app.configStore.update {
+                            it.copy(
+                                settingsSectionOrder = emptyList(),
+                                hiddenSettingsSections = emptySet(),
+                                collapsedSettingsSections = emptySet(),
+                                hiddenSettingsRows = emptySet(),
+                                settingsRowOrder = emptyMap()
+                            )
+                        }
+                        Toast.makeText(ctx, "Settings layout restored to default", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        )
+    }
+
+    private fun showSectionsLayoutEditorDialog() {
+        val ctx = requireContext()
+        val dp = resources.displayMetrics.density
+        val catalog = buildSettingsCatalog()
+        val byKey = catalog.associateBy { it.key }
+        val theme = AppThemeCatalog.resolveEffective(ctx, app.configStore.current)
+
+        val listBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(ctx).apply { addView(listBox) }
+
+        fun rebuild() {
+            listBox.removeAllViews()
+            val cur = app.configStore.current
+            val order = resolvedSectionKeys(cur, catalog)
+            order.forEachIndexed { idx, key ->
+                val sec = byKey[key] ?: return@forEachIndexed
+                val isHidden = key in cur.hiddenSettingsSections
+                val isCollapsed = key in cur.collapsedSettingsSections
+
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding((10 * dp).toInt(), (9 * dp).toInt(), (10 * dp).toInt(), (9 * dp).toInt())
+                    background = ThemeStyler.cardDrawable(ctx, theme)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = (7 * dp).toInt()
+                    }
+                }
+
+                val tv = TextView(ctx).apply {
+                    text = "${idx + 1}. ${sec.title}"
+                    textSize = 12.5f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(if (isHidden) theme.textTertiary else theme.textPrimary)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                }
+
+                fun makeMiniPill(label: String, color: Int, enabled: Boolean = true, onClick: () -> Unit): TextView {
+                    return TextView(ctx).apply {
+                        text = label
+                        textSize = 10f
+                        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                        setTextColor(if (enabled) color else theme.textTertiary)
+                        gravity = Gravity.CENTER
+                        isClickable = enabled
+                        isFocusable = enabled
+                        setPadding((8 * dp).toInt(), (5 * dp).toInt(), (8 * dp).toInt(), (5 * dp).toInt())
+                        background = ThemeStyler.pillDrawable(ctx, theme, ColorUtils.blendARGB(theme.surface, color, if (enabled) 0.14f else 0.04f), if (enabled) color else theme.outlineSubtle)
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            marginStart = (4 * dp).toInt()
+                        }
+                        if (enabled) setOnClickListener { onClick() }
+                    }
+                }
+
+                row.addView(tv)
+                row.addView(makeMiniPill("▲", theme.info, idx > 0) {
+                    val m = order.toMutableList()
+                    val tmp = m[idx - 1]; m[idx - 1] = m[idx]; m[idx] = tmp
+                    app.configStore.update { it.copy(settingsSectionOrder = m) }
+                    rebuild()
+                })
+                row.addView(makeMiniPill("▼", theme.info, idx < order.lastIndex) {
+                    val m = order.toMutableList()
+                    val tmp = m[idx + 1]; m[idx + 1] = m[idx]; m[idx] = tmp
+                    app.configStore.update { it.copy(settingsSectionOrder = m) }
+                    rebuild()
+                })
+                row.addView(makeMiniPill(if (isCollapsed) "FOLD" else "OPEN", theme.warning, !isHidden) {
+                    app.configStore.update { c ->
+                        val next = if (key in c.collapsedSettingsSections) c.collapsedSettingsSections - key else c.collapsedSettingsSections + key
+                        c.copy(collapsedSettingsSections = next)
+                    }
+                    rebuild()
+                })
+                row.addView(makeMiniPill(if (isHidden) "HIDE" else "SHOW", if (isHidden) theme.danger else theme.accent) {
+                    app.configStore.update { c ->
+                        val next = if (key in c.hiddenSettingsSections) c.hiddenSettingsSections - key else c.hiddenSettingsSections + key
+                        c.copy(hiddenSettingsSections = next)
+                    }
+                    rebuild()
+                })
+
+                listBox.addView(row)
+            }
+        }
+
+        rebuild()
+        NullShieldDialogBuilder(ctx)
+            .setTitle("Settings Sections")
+            .setBadge("REORDER")
+            .setView(scroll)
+            .setPositiveButton("Done", null)
+            .show()
+    }
+
+    private fun showPickSectionForRowsEditorDialog() {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val theme = AppThemeCatalog.resolveEffective(ctx, cfg)
+        val catalog = buildSettingsCatalog().filter { it.rows.isNotEmpty() }
+        val options = catalog.map { sec ->
+            val hiddenCnt = sec.rows.count { it.key in cfg.hiddenSettingsRows }
+            StyledOptionItem(
+                id = sec.key,
+                title = sec.title,
+                subtitle = "${sec.rows.size - hiddenCnt}/${sec.rows.size} visible",
+                description = "Tap to reorder or show/hide options in ${sec.title}",
+                topBadge = "${sec.rows.size} ITEMS",
+                topBadgeHighlight = hiddenCnt > 0
+            )
+        }
+        StyledDialogHelper.showSingleChoice(
+            context = ctx,
+            theme = theme,
+            title = "Edit Section Options",
+            subtitle = "CHOOSE A SECTION TO CUSTOMIZE",
+            iconRes = R.drawable.ic_nav_settings,
+            options = options,
+            selectedId = "",
+            instantSelect = true,
+            cancelButtonText = "Back",
+            onApply = { chosen ->
+                val sec = catalog.firstOrNull { it.key == chosen.id } ?: return@showSingleChoice
+                showSectionRowsEditorDialog(sec)
+            }
+        )
+    }
+
+    private fun showSectionRowsEditorDialog(sec: SettingsSectionMeta) {
+        val ctx = requireContext()
+        val dp = resources.displayMetrics.density
+        val byKey = sec.rows.associateBy { it.key }
+        val theme = AppThemeCatalog.resolveEffective(ctx, app.configStore.current)
+
+        val listBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(ctx).apply {
+            addView(listBox)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (resources.displayMetrics.heightPixels * 0.50f).toInt()
+            )
+        }
+
+        fun rebuild() {
+            listBox.removeAllViews()
+            val cur = app.configStore.current
+            val order = resolvedRowKeys(cur, sec)
+            order.forEachIndexed { idx, rKey ->
+                val rMeta = byKey[rKey] ?: return@forEachIndexed
+                val isHidden = rKey in cur.hiddenSettingsRows
+
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding((10 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt())
+                    background = ThemeStyler.cardDrawable(ctx, theme)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = (6 * dp).toInt()
+                    }
+                }
+
+                val tv = TextView(ctx).apply {
+                    text = rMeta.label
+                    textSize = 12f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(if (isHidden) theme.textTertiary else theme.textPrimary)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                }
+
+                fun makeMiniPill(label: String, color: Int, enabled: Boolean = true, onClick: () -> Unit): TextView {
+                    return TextView(ctx).apply {
+                        text = label
+                        textSize = 10f
+                        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                        setTextColor(if (enabled) color else theme.textTertiary)
+                        gravity = Gravity.CENTER
+                        isClickable = enabled
+                        isFocusable = enabled
+                        setPadding((8 * dp).toInt(), (5 * dp).toInt(), (8 * dp).toInt(), (5 * dp).toInt())
+                        background = ThemeStyler.pillDrawable(ctx, theme, ColorUtils.blendARGB(theme.surface, color, if (enabled) 0.14f else 0.04f), if (enabled) color else theme.outlineSubtle)
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            marginStart = (4 * dp).toInt()
+                        }
+                        if (enabled) setOnClickListener { onClick() }
+                    }
+                }
+
+                row.addView(tv)
+                row.addView(makeMiniPill("▲", theme.info, idx > 0) {
+                    val m = order.toMutableList()
+                    val tmp = m[idx - 1]; m[idx - 1] = m[idx]; m[idx] = tmp
+                    app.configStore.update { c ->
+                        val nextMap = c.settingsRowOrder.toMutableMap()
+                        nextMap[sec.key] = m
+                        c.copy(settingsRowOrder = nextMap)
+                    }
+                    rebuild()
+                })
+                row.addView(makeMiniPill("▼", theme.info, idx < order.lastIndex) {
+                    val m = order.toMutableList()
+                    val tmp = m[idx + 1]; m[idx + 1] = m[idx]; m[idx] = tmp
+                    app.configStore.update { c ->
+                        val nextMap = c.settingsRowOrder.toMutableMap()
+                        nextMap[sec.key] = m
+                        c.copy(settingsRowOrder = nextMap)
+                    }
+                    rebuild()
+                })
+                row.addView(makeMiniPill(if (isHidden) "HIDE" else "SHOW", if (isHidden) theme.danger else theme.accent) {
+                    app.configStore.update { c ->
+                        val next = if (rKey in c.hiddenSettingsRows) c.hiddenSettingsRows - rKey else c.hiddenSettingsRows + rKey
+                        c.copy(hiddenSettingsRows = next)
+                    }
+                    rebuild()
+                })
+                listBox.addView(row)
+            }
+        }
+
+        rebuild()
+        NullShieldDialogBuilder(ctx)
+            .setTitle(sec.title)
+            .setBadge("${sec.rows.size} OPTIONS")
+            .setView(scroll)
+            .setNeutralButton("Show All") { _, _ ->
+                val keys = sec.rows.map { it.key }.toSet()
+                app.configStore.update { it.copy(hiddenSettingsRows = it.hiddenSettingsRows - keys) }
+            }
+            .setPositiveButton("Done", null)
             .show()
     }
 

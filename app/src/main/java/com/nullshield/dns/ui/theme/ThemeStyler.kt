@@ -6,6 +6,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
@@ -23,8 +25,19 @@ import com.nullshield.dns.R
 
 object ThemeStyler {
 
-    fun cardDrawable(context: Context, theme: AppThemeSpec): GradientDrawable {
+    fun cardDrawable(context: Context, theme: AppThemeSpec): Drawable {
         val dp = context.resources.displayMetrics.density
+        if (theme.isCrossHatch) {
+            return CrossHatchCardDrawable(
+                fillColor = theme.surface,
+                strokeColor = theme.outline,
+                hatchColor = ColorUtils.setAlphaComponent(theme.textPrimary, if (theme.isLight) 20 else 24),
+                cornerPx = theme.cardCornerDp * dp,
+                strokePx = (theme.cardStrokeDp * dp).coerceAtLeast(1.5f),
+                stepPx = 7f * dp,
+                doubleBorder = true
+            )
+        }
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = theme.cardCornerDp * dp
@@ -58,8 +71,19 @@ object ThemeStyler {
         }
     }
 
-    fun pillDrawable(context: Context, theme: AppThemeSpec, fillColor: Int = theme.surfaceVariant, strokeColor: Int = theme.outline): GradientDrawable {
+    fun pillDrawable(context: Context, theme: AppThemeSpec, fillColor: Int = theme.surfaceVariant, strokeColor: Int = theme.outline): Drawable {
         val dp = context.resources.displayMetrics.density
+        if (theme.isCrossHatch) {
+            return CrossHatchCardDrawable(
+                fillColor = fillColor,
+                strokeColor = strokeColor,
+                hatchColor = ColorUtils.setAlphaComponent(strokeColor, if (theme.isLight) 28 else 32),
+                cornerPx = theme.pillCornerDp * dp,
+                strokePx = (1.25f * dp).coerceAtLeast(1.5f),
+                stepPx = 5.5f * dp,
+                doubleBorder = false
+            )
+        }
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = theme.pillCornerDp * dp
@@ -79,13 +103,21 @@ object ThemeStyler {
     }
 
     fun rootBackgroundDrawable(context: Context, theme: AppThemeSpec): Drawable {
+        val dp = context.resources.displayMetrics.density
+        if (theme.isCrossHatch) {
+            return CrossHatchPaperDrawable(
+                bgColor = theme.bg,
+                hatchColor = ColorUtils.setAlphaComponent(theme.textPrimary, if (theme.isLight) 14 else 16),
+                stepPx = 14f * dp
+            )
+        }
         if (!theme.showGridBg) {
             return GradientDrawable().apply { setColor(theme.bg) }
         }
         return TacticalGridDrawable(
             bgColor = theme.bg,
             gridColor = ColorUtils.setAlphaComponent(theme.outline, if (theme.isLight) 65 else 55),
-            stepPx = 28f * context.resources.displayMetrics.density
+            stepPx = 28f * dp
         )
     }
 
@@ -290,6 +322,120 @@ object ThemeStyler {
             while (y < b.bottom) {
                 canvas.drawLine(b.left.toFloat(), y, b.right.toFloat(), y, linePaint)
                 y += stepPx
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            bgPaint.alpha = alpha
+            linePaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            bgPaint.colorFilter = colorFilter
+            linePaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.OPAQUE
+    }
+
+    private class CrossHatchCardDrawable(
+        private val fillColor: Int,
+        private val strokeColor: Int,
+        private val hatchColor: Int,
+        private val cornerPx: Float,
+        private val strokePx: Float,
+        private val stepPx: Float,
+        private val doubleBorder: Boolean
+    ) : Drawable() {
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor; style = Paint.Style.FILL }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = strokeColor; style = Paint.Style.STROKE; strokeWidth = strokePx }
+        private val innerStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ColorUtils.setAlphaComponent(strokeColor, 110)
+            style = Paint.Style.STROKE
+            strokeWidth = (strokePx * 0.6f).coerceAtLeast(1f)
+        }
+        private val hatchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = hatchColor; style = Paint.Style.STROKE; strokeWidth = 1f }
+        private val rect = RectF()
+        private val innerRect = RectF()
+        private val clipPath = Path()
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.width() <= 0 || b.height() <= 0) return
+            val inset = strokePx * 0.6f
+            rect.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset)
+            val r = cornerPx.coerceAtMost(minOf(rect.width(), rect.height()) / 2f)
+
+            canvas.drawRoundRect(rect, r, r, fillPaint)
+
+            // Fine cross-hatch pen strokes clipped inside card
+            canvas.save()
+            clipPath.reset()
+            clipPath.addRoundRect(rect, r, r, Path.Direction.CW)
+            canvas.clipPath(clipPath)
+            val w = rect.width()
+            val h = rect.height()
+            val span = w + h
+            var d = -h
+            while (d < span) {
+                canvas.drawLine(rect.left + d, rect.top, rect.left + d - h, rect.bottom, hatchPaint)
+                d += stepPx
+            }
+            // Subtle opposite hatch near corners/edges for engraved depth
+            var d2 = -h
+            while (d2 < span) {
+                canvas.drawLine(rect.left + d2, rect.bottom, rect.left + d2 - h, rect.top, hatchPaint)
+                d2 += stepPx * 2.1f
+            }
+            canvas.restore()
+
+            canvas.drawRoundRect(rect, r, r, strokePaint)
+            if (doubleBorder && rect.width() > 24f && rect.height() > 24f) {
+                val in2 = strokePx * 2.2f
+                innerRect.set(rect.left + in2, rect.top + in2, rect.right - in2, rect.bottom - in2)
+                canvas.drawRoundRect(innerRect, (r - in2).coerceAtLeast(2f), (r - in2).coerceAtLeast(2f), innerStrokePaint)
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            fillPaint.alpha = alpha
+            strokePaint.alpha = alpha
+            hatchPaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            fillPaint.colorFilter = colorFilter
+            strokePaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    private class CrossHatchPaperDrawable(
+        private val bgColor: Int,
+        private val hatchColor: Int,
+        private val stepPx: Float
+    ) : Drawable() {
+        private val bgPaint = Paint().apply { color = bgColor; style = Paint.Style.FILL }
+        private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = hatchColor; strokeWidth = 1f; style = Paint.Style.STROKE }
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            canvas.drawRect(b, bgPaint)
+            val w = b.width().toFloat()
+            val h = b.height().toFloat()
+            if (w <= 0f || h <= 0f) return
+            var d = -h
+            while (d < w + h) {
+                canvas.drawLine(b.left + d, b.top.toFloat(), b.left + d - h, b.bottom.toFloat(), linePaint)
+                d += stepPx
+            }
+            var y = b.top.toFloat()
+            while (y < b.bottom) {
+                canvas.drawLine(b.left.toFloat(), y, b.right.toFloat(), y, linePaint)
+                y += stepPx * 2.5f
             }
         }
 

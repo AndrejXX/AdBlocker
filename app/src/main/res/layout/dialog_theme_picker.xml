@@ -22,14 +22,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:checked="true"
-            android:text="Dark (10)" />
+            android:text="Dark (11)" />
 
         <com.google.android.material.chip.Chip
             android:id="@+id/chipThemeWhite"
             style="@style/Widget.Material3.Chip.Filter"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="White (10)" />
+            android:text="White (11)" />
 
         <com.google.android.material.chip.Chip
             android:id="@+id/chipThemeGray"

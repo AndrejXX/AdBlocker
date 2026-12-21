@@ -654,6 +654,20 @@ class ConfigStore(private val context: Context) {
         obj.put("retryStormAutoThrottleEnabled", cfg.retryStormAutoThrottleEnabled)
         val schedAppsArr = JSONArray(); cfg.scheduleAppPackages.sorted().forEach { schedAppsArr.put(it) }
         obj.put("scheduleAppPackages", schedAppsArr)
+        val secOrdArr = JSONArray(); cfg.settingsSectionOrder.forEach { secOrdArr.put(it) }
+        obj.put("settingsSectionOrder", secOrdArr)
+        val hidSecArr = JSONArray(); cfg.hiddenSettingsSections.sorted().forEach { hidSecArr.put(it) }
+        obj.put("hiddenSettingsSections", hidSecArr)
+        val colSecArr = JSONArray(); cfg.collapsedSettingsSections.sorted().forEach { colSecArr.put(it) }
+        obj.put("collapsedSettingsSections", colSecArr)
+        val hidRowArr = JSONArray(); cfg.hiddenSettingsRows.sorted().forEach { hidRowArr.put(it) }
+        obj.put("hiddenSettingsRows", hidRowArr)
+        val rowOrdObj = JSONObject()
+        cfg.settingsRowOrder.forEach { (secKey, list) ->
+            val a = JSONArray(); list.forEach { a.put(it) }
+            rowOrdObj.put(secKey, a)
+        }
+        obj.put("settingsRowOrder", rowOrdObj)
         val spArr = JSONArray()
         cfg.savedProfiles.forEach { sp ->
             val po = JSONObject()
@@ -950,10 +964,15 @@ class ConfigStore(private val context: Context) {
             activeNamedProfileId = obj.optString("activeNamedProfileId", ""),
             appLanguage = obj.optString("appLanguage", "en").let { if (it == "hr") "hr" else "en" },
             autoDayNightThemeEnabled = obj.optBoolean("autoDayNightThemeEnabled", false),
-            dayThemeId = obj.optString("dayThemeId", "white_paper_clean").ifBlank { "white_paper_clean" },
+            dayThemeId = obj.optString("dayThemeId", "white_pure_porcelain").ifBlank { "white_pure_porcelain" },
             nightThemeId = obj.optString("nightThemeId", "dark_cyber_hud").ifBlank { "dark_cyber_hud" },
             retryStormAutoThrottleEnabled = obj.optBoolean("retryStormAutoThrottleEnabled", true),
             scheduleAppPackages = readStringSet(obj.optJSONArray("scheduleAppPackages")),
+            settingsSectionOrder = readStringList(obj.optJSONArray("settingsSectionOrder")),
+            hiddenSettingsSections = readStringSet(obj.optJSONArray("hiddenSettingsSections")),
+            collapsedSettingsSections = readStringSet(obj.optJSONArray("collapsedSettingsSections")),
+            hiddenSettingsRows = readStringSet(obj.optJSONArray("hiddenSettingsRows")),
+            settingsRowOrder = readStringListMap(obj.optJSONObject("settingsRowOrder")),
             alwaysOnEnabled = obj.optBoolean("alwaysOnEnabled", true),
             userDesiredActive = obj.optBoolean("userDesiredActive", false),
             showNotificationStatus = obj.optBoolean("showNotificationStatus", true),
@@ -1020,6 +1039,28 @@ class ConfigStore(private val context: Context) {
             val k = keys.next()
             val v = obj.optString(k, "")
             if (k.isNotBlank() && v.isNotBlank()) map[k] = v
+        }
+        return map
+    }
+
+    private fun readStringList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<String>(arr.length())
+        for (i in 0 until arr.length()) {
+            val s = arr.optString(i)
+            if (s.isNotBlank() && s !in out) out.add(s)
+        }
+        return out
+    }
+
+    private fun readStringListMap(obj: JSONObject?): Map<String, List<String>> {
+        if (obj == null) return emptyMap()
+        val map = LinkedHashMap<String, List<String>>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val list = readStringList(obj.optJSONArray(k))
+            if (k.isNotBlank() && list.isNotEmpty()) map[k] = list
         }
         return map
     }

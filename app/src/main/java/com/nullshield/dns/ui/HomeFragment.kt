@@ -1072,11 +1072,11 @@ class HomeFragment : Fragment() {
 
     private fun showWhatBrokeWizardDialog() {
         val ctx = requireContext()
-        val recent = app.activityLog.getRecentBlockedSince(60_000L)
+        val recent = app.activityLog.getRecentBlockedSince(300_000L)
         if (recent.isEmpty()) {
             NullShieldDialogBuilder(ctx)
-                .setTitle("What Broke? (Last 60s)")
-                .setMessage("No domains were blocked in the last 60 seconds.\n\nIf a site or app is failing right now, try Safe Mode 10m to temporarily switch to Light filtering.")
+                .setTitle("What Broke? (Last 300s)")
+                .setMessage("No domains were blocked in the last 300 seconds (5 min).\n\nIf a site or app is failing right now, try Safe Mode 10m to temporarily switch to Light filtering.")
                 .setPositiveButton("Safe Mode 10m") { _, _ -> if (RuntimeState.current.vpnStatus == VpnStatus.ACTIVE) NullShieldVpnService.startSafeMode(ctx, 10) }
                 .setNegativeButton("Close", null).show()
             return
@@ -1091,7 +1091,7 @@ class HomeFragment : Fragment() {
             StyledOptionItem(dom, dom, subtitle = "${e.appLabel.ifBlank { "System" }} · ${e.reason.name}", description = "Tap to temporarily allow for 15 minutes", topBadge = "×${pair.second}", topBadgeHighlight = true)
         }
         StyledDialogHelper.showSingleChoice(
-            context = ctx, theme = activeTheme(), title = "What Broke? (Last 60s)", subtitle = "TAP A DOMAIN TO UNBLOCK FOR 15M",
+            context = ctx, theme = activeTheme(), title = "What Broke? (Last 300s)", subtitle = "TAP A DOMAIN TO UNBLOCK FOR 15M",
             headerPill = "${options.size} BLOCKED", iconRes = R.drawable.ic_warning, options = options, selectedId = "", instantSelect = true, cancelButtonText = "Close",
             onApply = { chosen ->
                 app.domainEngine.addTemporaryAllow(chosen.id, 15)

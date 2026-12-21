@@ -17,6 +17,8 @@ object HelpDialog {
     }
 
     // --- SETTINGS: APPEARANCE ---
+    const val CUSTOMIZE_SETTINGS_TITLE = "Customize Settings Layout"
+    const val CUSTOMIZE_SETTINGS_MSG = "Reorder Settings sections up/down, collapse or hide unused sections, and show/hide any individual option across the entire Settings tab. Your layout is saved automatically and included in JSON backups."
     const val SITE_ANALYSIS_TITLE = "Site Analysis · Risk & Phishing Radar"
     const val SITE_ANALYSIS_MSG = "Forensic URL & domain inspector.\n\n• STEALTH mode (0 packets to target): safely inspects suspicious SMS/WhatsApp links via DNS, RDAP, crt.sh, URLhaus, Cloudflare Security, Quad9 & local HR/EU lookalike engine without alerting the attacker.\n\n• ACTIVE mode: expands URL shorteners, follows redirect chains, verifies TLS/SAN certificates, grades HTTP security headers (A–F), and runs a safe JS-free HTML phishing form & Telegram/Discord exfiltration scan.\n\n• Tip: You can also Share any link from SMS, WhatsApp, or Email directly to NullShield to scan it in Stealth mode before opening."
     const val PUNYCODE_TITLE = "IDN / Punycode Anti-Phishing (xn--)"
@@ -42,7 +44,7 @@ object HelpDialog {
     const val RULE_EXPIRY_TITLE = "Expiring Rules & Bulk Edit"
     const val RULE_EXPIRY_MSG = "Tap PERM/24H/7D/30D to create rules that automatically expire. Long-press any rule or app in the list to multi-select and bulk delete or bulk change policies."
     const val HOME_ASSIST_TITLE = "Safe Mode & What Broke?"
-    const val HOME_ASSIST_MSG = "Safe Mode 10m temporarily drops filtering to Light and records which domains passed so you can whitelist them. What Broke? (60s) lists domains blocked in the last minute for 1-tap unblocking."
+    const val HOME_ASSIST_MSG = "Safe Mode 10m temporarily drops filtering to Light and records which domains passed so you can whitelist them. What Broke? (300s) lists domains blocked in the last 5 minutes (300s) for 1-tap unblocking."
     const val WEEKLY_DIGEST_TITLE = "Privacy Digest & Screen-Off Report"
     const val WEEKLY_DIGEST_MSG = "Compares this week's blocked trackers against last week and tracks which apps secretly connect while your screen is turned off."
     const val LOGS_HEADER_TITLE = "DNS Logs (LIVE / GROUPED / ROOT)"

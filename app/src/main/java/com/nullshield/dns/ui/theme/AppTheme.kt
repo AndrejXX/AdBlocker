@@ -1,8 +1,8 @@
 package com.nullshield.dns.ui.theme
 
 enum class ThemeGroup(val label: String) {
-    DARK("Dark (10)"),
-    WHITE("White (10)"),
+    DARK("Dark (11)"),
+    WHITE("White (11)"),
     GRAY("Gray (10)")
 }
 
@@ -45,7 +45,8 @@ data class AppThemeSpec(
     val pillCornerDp: Float,
     val heroStyle: HeroStyle,
     val useMonospaceHeaders: Boolean = false,
-    val showGridBg: Boolean = false
+    val showGridBg: Boolean = false,
+    val isCrossHatch: Boolean = false
 )
 
 object AppThemeCatalog {
@@ -317,6 +318,34 @@ object AppThemeCatalog {
             pillCornerDp = 24f,
             heroStyle = HeroStyle.TITANIUM_DISC
         ),
+        AppThemeSpec(
+            id = "dark_cross_hatch",
+            name = "11. Scratchboard Pen & Ink",
+            subtitle = "Dark charcoal scratchboard with silver-white cross-hatching",
+            group = ThemeGroup.DARK,
+            isLight = false,
+            bg = 0xFF101214.toInt(),
+            surface = 0xFF171A1E.toInt(),
+            surfaceVariant = 0xFF21262C.toInt(),
+            capsuleBg = 0xF514171A.toInt(),
+            outline = 0xFF8C96A0.toInt(),
+            outlineSubtle = 0xFF353C44.toInt(),
+            textPrimary = 0xFFF2F5F7.toInt(),
+            textSecondary = 0xFFB5BEC7.toInt(),
+            textTertiary = 0xFF7D8791.toInt(),
+            accent = 0xFFAEE8F5.toInt(),
+            accentSecondary = 0xFFD9E2EA.toInt(),
+            accentContainer = 0xFF203036.toInt(),
+            danger = 0xFFFF8585.toInt(),
+            warning = 0xFFF5C97B.toInt(),
+            info = 0xFFAEE8F5.toInt(),
+            cardCornerDp = 12f,
+            cardStrokeDp = 1.4f,
+            pillCornerDp = 22f,
+            heroStyle = HeroStyle.DOT_MATRIX,
+            useMonospaceHeaders = true,
+            isCrossHatch = true
+        ),
 
         // ==================== 10 WHITE THEMES ====================
         AppThemeSpec(
@@ -581,6 +610,34 @@ object AppThemeCatalog {
             cardStrokeDp = 1.2f,
             pillCornerDp = 24f,
             heroStyle = HeroStyle.TITANIUM_DISC
+        ),
+        AppThemeSpec(
+            id = "white_cross_hatch",
+            name = "21. Pen & Ink Sketch",
+            subtitle = "Warm sketchbook paper with classic black ink cross-hatching",
+            group = ThemeGroup.WHITE,
+            isLight = true,
+            bg = 0xFFF4EFE4.toInt(),
+            surface = 0xFFFAF6EC.toInt(),
+            surfaceVariant = 0xFFEAE3D3.toInt(),
+            capsuleBg = 0xF5F6F1E5.toInt(),
+            outline = 0xFF2E2B26.toInt(),
+            outlineSubtle = 0xFFC7BFB0.toInt(),
+            textPrimary = 0xFF181715.toInt(),
+            textSecondary = 0xFF47433C.toInt(),
+            textTertiary = 0xFF736D63.toInt(),
+            accent = 0xFF232629.toInt(),
+            accentSecondary = 0xFF4A535C.toInt(),
+            accentContainer = 0xFFE2DACB.toInt(),
+            danger = 0xFFA82424.toInt(),
+            warning = 0xFF8C5311.toInt(),
+            info = 0xFF2C4A63.toInt(),
+            cardCornerDp = 12f,
+            cardStrokeDp = 1.4f,
+            pillCornerDp = 22f,
+            heroStyle = HeroStyle.DOT_MATRIX,
+            useMonospaceHeaders = true,
+            isCrossHatch = true
         ),
 
         // ==================== 10 GRAY THEMES ====================

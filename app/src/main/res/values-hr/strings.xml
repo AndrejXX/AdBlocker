@@ -24,7 +24,7 @@
     <string name="show_system_apps">Prikaži sistemske aplikacije</string>
     <string name="section_appearance">IZGLED I TEME</string>
     <string name="section_always_on">STALNA ZAŠTITA I POUZDANOST</string>
-    <string name="app_theme_label">Tema aplikacije (30 stilova)</string>
+    <string name="app_theme_label">Tema aplikacije (32 stila)</string>
     <string name="power_button_style_label">Animacija središnjeg gumba (20 stilova)</string>
     <string name="app_language_label">Jezik aplikacije (HR / EN)</string>
     <string name="day_night_theme_label">Automatski Dan / Noć par tema</string>

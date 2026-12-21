@@ -252,7 +252,7 @@ class NullShieldApp : Application() {
             cfg.dgaSensitivity, cfg.blockAaaaEnabled, cfg.appCustomDnsMap,
             cfg.splitHorizonEnabled, cfg.splitHorizonDomains, cfg.splitHorizonDnsIp,
             cfg.privacyPackIds, cfg.watchlistDomains, cfg.watchlistApps, cfg.savedProfiles,
-            cfg.unprotectedAutoProtectMin, cfg.logCapacity
+            cfg.unprotectedAutoProtectMin, cfg.logCapacity, cfg.settingsSectionOrder, cfg.hiddenSettingsSections, cfg.collapsedSettingsSections, cfg.hiddenSettingsRows, cfg.settingsRowOrder
         ).hashCode()
     }
 

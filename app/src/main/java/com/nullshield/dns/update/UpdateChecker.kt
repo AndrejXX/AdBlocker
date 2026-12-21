@@ -6,6 +6,7 @@ import androidx.core.content.FileProvider
 import com.nullshield.dns.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.File
@@ -28,55 +29,163 @@ object UpdateChecker {
         runCatching {
             val cleanSlug = repoSlug.trim().trim('/')
             require(cleanSlug.contains('/')) { "Repository must be in owner/repo format" }
-            val url = URL("https://api.github.com/repos/$cleanSlug/releases/latest")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 10000
-                readTimeout = 15000
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "NullShield/${BuildConfig.VERSION_NAME}")
+
+            // 1. Try /releases/latest first
+            fetchReleaseObject("https://api.github.com/repos/$cleanSlug/releases/latest", cleanSlug)?.let {
+                return@runCatching it
             }
-            try {
-                val code = conn.responseCode
-                if (code == 404) {
-                    throw IllegalStateException("No GitHub Releases published yet for $cleanSlug.")
-                }
-                if (code != 200) {
-                    throw IllegalStateException("GitHub API returned HTTP $code")
-                }
-                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val obj = JSONObject(body)
-                val tag = obj.optString("tag_name", "").trim()
-                val title = obj.optString("name", tag).ifBlank { tag }
-                val notes = obj.optString("body", "").trim()
-                val htmlUrl = obj.optString("html_url", "https://github.com/$cleanSlug/releases")
 
-                var apkUrl: String? = null
-                val assets = obj.optJSONArray("assets")
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val a = assets.optJSONObject(i) ?: continue
-                        val name = a.optString("name", "")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            apkUrl = a.optString("browser_download_url", "").takeIf { it.isNotBlank() }
-                            break
-                        }
-                    }
-                }
+            // 2. Fallback: /releases?per_page=10 (catches pre-releases or releases without 'latest' flag)
+            fetchHighestFromReleasesList("https://api.github.com/repos/$cleanSlug/releases?per_page=10", cleanSlug)?.let {
+                return@runCatching it
+            }
 
-                val newer = compareSemVer(tag, BuildConfig.VERSION_NAME) > 0
+            // 3. Fallback: /tags?per_page=10
+            fetchHighestFromTags("https://api.github.com/repos/$cleanSlug/tags?per_page=10", cleanSlug)?.let {
+                return@runCatching it
+            }
+
+            // 4. Fallback: Follow https://github.com/<repo>/releases/latest redirect (immune to API rate limit!)
+            fetchViaWebRedirect(cleanSlug)?.let {
+                return@runCatching it
+            }
+
+            throw IllegalStateException("No GitHub Releases found for $cleanSlug (or GitHub API rate limit reached).")
+        }
+    }
+
+    private fun fetchReleaseObject(apiUrl: String, cleanSlug: String): ReleaseInfo? {
+        val conn = openGitHubConn(apiUrl)
+        return try {
+            if (conn.responseCode != 200) return null
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            parseReleaseJson(JSONObject(body), cleanSlug)
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun fetchHighestFromReleasesList(apiUrl: String, cleanSlug: String): ReleaseInfo? {
+        val conn = openGitHubConn(apiUrl)
+        return try {
+            if (conn.responseCode != 200) return null
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val arr = JSONArray(body)
+            val parsed = mutableListOf<ReleaseInfo>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optBoolean("draft", false)) continue
+                parseReleaseJson(obj, cleanSlug)?.let { parsed.add(it) }
+            }
+            // Prefer releases that have an APK asset, sorted by highest semver
+            val withApk = parsed.filter { it.apkDownloadUrl != null }
+            val pool = withApk.ifEmpty { parsed }
+            pool.maxWithOrNull { a, b -> compareSemVer(a.tagName, b.tagName) }
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun fetchHighestFromTags(apiUrl: String, cleanSlug: String): ReleaseInfo? {
+        val conn = openGitHubConn(apiUrl)
+        return try {
+            if (conn.responseCode != 200) return null
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val arr = JSONArray(body)
+            var bestTag: String? = null
+            for (i in 0 until arr.length()) {
+                val tag = arr.optJSONObject(i)?.optString("name", "")?.trim().orEmpty()
+                if (tag.isNotBlank() && (bestTag == null || compareSemVer(tag, bestTag) > 0)) {
+                    bestTag = tag
+                }
+            }
+            bestTag?.let { tag ->
                 ReleaseInfo(
                     tagName = tag,
-                    title = title,
-                    notes = notes,
-                    htmlUrl = htmlUrl,
-                    apkDownloadUrl = apkUrl,
-                    isNewer = newer
+                    title = "Release $tag",
+                    notes = "Found via GitHub Tags. Open GitHub to download APK.",
+                    htmlUrl = "https://github.com/$cleanSlug/releases/tag/$tag",
+                    apkDownloadUrl = null,
+                    isNewer = compareSemVer(tag, BuildConfig.VERSION_NAME) > 0
                 )
-            } finally {
-                conn.disconnect()
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun fetchViaWebRedirect(cleanSlug: String): ReleaseInfo? {
+        return try {
+            val conn = (URL("https://github.com/$cleanSlug/releases/latest").openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("User-Agent", "NullShield/${BuildConfig.VERSION_NAME}")
+            }
+            val loc = conn.getHeaderField("Location").orEmpty()
+            conn.disconnect()
+            if ("/releases/tag/" in loc) {
+                val tag = loc.substringAfter("/releases/tag/").substringBefore("?").trim()
+                if (tag.isNotBlank()) {
+                    return ReleaseInfo(
+                        tagName = tag,
+                        title = "Release $tag",
+                        notes = "Detected via GitHub Releases web page.",
+                        htmlUrl = loc,
+                        apkDownloadUrl = null,
+                        isNewer = compareSemVer(tag, BuildConfig.VERSION_NAME) > 0
+                    )
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun openGitHubConn(apiUrl: String): HttpURLConnection {
+        return (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10000
+            readTimeout = 15000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "NullShield/${BuildConfig.VERSION_NAME}")
+        }
+    }
+
+    private fun parseReleaseJson(obj: JSONObject, cleanSlug: String): ReleaseInfo? {
+        val tag = obj.optString("tag_name", "").trim()
+        if (tag.isBlank()) return null
+        val title = obj.optString("name", tag).ifBlank { tag }
+        val notes = obj.optString("body", "").trim()
+        val htmlUrl = obj.optString("html_url", "https://github.com/$cleanSlug/releases")
+        var apkUrl: String? = null
+        val assets = obj.optJSONArray("assets")
+        if (assets != null) {
+            for (i in 0 until assets.length()) {
+                val a = assets.optJSONObject(i) ?: continue
+                val name = a.optString("name", "")
+                if (name.endsWith(".apk", ignoreCase = true)) {
+                    apkUrl = a.optString("browser_download_url", "").takeIf { it.isNotBlank() }
+                    break
+                }
             }
         }
+        val newer = compareSemVer(tag, BuildConfig.VERSION_NAME) > 0
+        return ReleaseInfo(
+            tagName = tag,
+            title = title,
+            notes = notes,
+            htmlUrl = htmlUrl,
+            apkDownloadUrl = apkUrl,
+            isNewer = newer
+        )
     }
 
     suspend fun downloadAndPrepareApk(context: Context, apkUrl: String): Result<File> = withContext(Dispatchers.IO) {
@@ -86,17 +195,34 @@ object UpdateChecker {
             val outFile = File(updatesDir, "nullshield-update.apk")
             val tmpFile = File(updatesDir, "nullshield-update.apk.tmp")
 
-            val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
-                connectTimeout = 15000
-                readTimeout = 30000
-                setRequestProperty("User-Agent", "NullShield/${BuildConfig.VERSION_NAME}")
-            }
+            var currentUrl = apkUrl
+            var conn: HttpURLConnection? = null
             try {
-                if (conn.responseCode != 200) {
-                    throw IllegalStateException("APK download failed (HTTP ${conn.responseCode})")
+                // Follow cross-host redirects manually (github.com -> objects.githubusercontent.com)
+                for (hop in 0 until 8) {
+                    val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 15000
+                        readTimeout = 45000
+                        setRequestProperty("User-Agent", "NullShield/${BuildConfig.VERSION_NAME}")
+                        setRequestProperty("Accept", "application/octet-stream, */*")
+                    }
+                    val code = c.responseCode
+                    if (code in setOf(301, 302, 303, 307, 308)) {
+                        val loc = c.getHeaderField("Location").orEmpty()
+                        c.disconnect()
+                        if (loc.isBlank()) throw IllegalStateException("Empty redirect location (HTTP $code)")
+                        currentUrl = URL(URL(currentUrl), loc).toString()
+                    } else {
+                        conn = c
+                        break
+                    }
                 }
-                BufferedInputStream(conn.inputStream, 32768).use { input ->
+                val finalConn = conn ?: throw IllegalStateException("Too many redirects downloading APK")
+                if (finalConn.responseCode != 200) {
+                    throw IllegalStateException("APK download failed (HTTP ${finalConn.responseCode})")
+                }
+                BufferedInputStream(finalConn.inputStream, 32768).use { input ->
                     FileOutputStream(tmpFile).use { output ->
                         val buf = ByteArray(16384)
                         var read = input.read(buf)
@@ -107,7 +233,7 @@ object UpdateChecker {
                     }
                 }
             } finally {
-                conn.disconnect()
+                conn?.disconnect()
             }
 
             if (tmpFile.length() < 100_000L) {
