@@ -159,6 +159,7 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIncomingIntent(intent)
+        handleShortcutIntent(intent)
     }
 
     override fun onResume() {
@@ -176,7 +177,6 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_ACTIVE_TAB, activeTabIndex)
         outState.putBoolean(STATE_UNLOCKED, isUnlockedThisSession)
-            handleShortcutIntent(intent)
     }
 
 
@@ -246,10 +246,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_REQUEST_VPN, false) == true) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(EXTRA_REQUEST_VPN, false)) {
             intent.removeExtra(EXTRA_REQUEST_VPN)
             requestStartVpn()
         }
+        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val shared = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
+            if (shared.isNotEmpty()) {
+                intent.removeExtra(Intent.EXTRA_TEXT)
+                navigateToSiteAnalysis(shared)
+            }
+        }
+    }
+
+    fun navigateToSiteAnalysis(sharedUrlOrText: String) {
+        navigateToTab(TAB_SITE)
+        supportFragmentManager.executePendingTransactions()
+        (supportFragmentManager.findFragmentByTag(tagForIndex(TAB_SITE)) as? SiteAnalysisFragment)
+            ?.analyzeExternalUrl(sharedUrlOrText)
     }
 
     fun navigateToTab(index: Int) {
@@ -292,7 +307,7 @@ class MainActivity : AppCompatActivity() {
     private fun positionCapsuleIndicator(index: Int, animate: Boolean) {
         val rowWidth = binding.capsuleTabsRow.width
         if (rowWidth <= 0) return
-        val tabWidth = rowWidth / 5f
+        val tabWidth = rowWidth / 6f
         val lp = binding.capsuleIndicator.layoutParams
         val targetWidth = tabWidth.toInt()
         if (lp.width != targetWidth) {

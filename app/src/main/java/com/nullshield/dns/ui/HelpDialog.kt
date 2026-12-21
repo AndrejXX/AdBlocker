@@ -17,6 +17,8 @@ object HelpDialog {
     }
 
     // --- SETTINGS: APPEARANCE ---
+    const val SITE_ANALYSIS_TITLE = "Site Analysis · Risk & Phishing Radar"
+    const val SITE_ANALYSIS_MSG = "Forensic URL & domain inspector.\n\n• STEALTH mode (0 packets to target): safely inspects suspicious SMS/WhatsApp links via DNS, RDAP, crt.sh, URLhaus, Cloudflare Security, Quad9 & local HR/EU lookalike engine without alerting the attacker.\n\n• ACTIVE mode: expands URL shorteners, follows redirect chains, verifies TLS/SAN certificates, grades HTTP security headers (A–F), and runs a safe JS-free HTML phishing form & Telegram/Discord exfiltration scan.\n\n• Tip: You can also Share any link from SMS, WhatsApp, or Email directly to NullShield to scan it in Stealth mode before opening."
     const val PUNYCODE_TITLE = "IDN / Punycode Anti-Phishing (xn--)"
     const val PUNYCODE_MSG = "Blocks internationalized homograph domains (starting with xn--) used in phishing attacks that visually mimic banks and trusted brands.\n\nRecommendation: ON. Whitelist overrides if needed."
     const val NRD_TITLE = "Newly Registered Domains (NRD)"

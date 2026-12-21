@@ -139,6 +139,28 @@ class DomainEngine(private val context: Context) {
 
     fun getSourceHitCount(sourceId: String): Long = sourceHitCounts[sourceId]?.get() ?: 0L
 
+    fun findMatchingSourceName(rawDomain: String, sources: List<com.nullshield.dns.data.BlocklistSource>): String? {
+        val domain = rawDomain.trimEnd('.').lowercase(Locale.ROOT)
+        val blooms = sourceBloomsRef.get()
+        if (blooms.isEmpty() || domain.isEmpty()) return null
+        val candidates = ArrayList<String>(4)
+        candidates.add(domain)
+        var dot = domain.indexOf('.')
+        while (dot > 0 && dot < domain.length - 1) {
+            candidates.add(domain.substring(dot + 1))
+            dot = domain.indexOf('.', dot + 1)
+        }
+        for (cand in candidates) {
+            val h = CompactHashSet64.hashDomain(cand)
+            for (bf in blooms) {
+                if (bf.mightContainHash(h)) {
+                    return sources.firstOrNull { it.id == bf.sourceId }?.name ?: bf.sourceId
+                }
+            }
+        }
+        return null
+    }
+
     fun resetSourceHitCounts() {
         sourceHitCounts.clear()
     }

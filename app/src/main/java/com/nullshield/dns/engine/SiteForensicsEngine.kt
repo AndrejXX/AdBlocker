@@ -1,0 +1,1545 @@
+package com.nullshield.dns.engine
+
+import com.nullshield.dns.NullShieldApp
+import com.nullshield.dns.data.ConfigStore
+import com.nullshield.dns.data.DnsAction
+import com.nullshield.dns.data.DnsProtocol
+import com.nullshield.dns.data.UpstreamPreset
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.IDN
+import java.net.InetAddress
+import java.net.URL
+import java.net.URLEncoder
+import java.security.cert.X509Certificate
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import javax.net.ssl.HttpsURLConnection
+import kotlin.math.ln
+import kotlin.math.min
+
+enum class RiskSeverity { CRITICAL, WARN, INFO }
+
+enum class RiskTier(val label: String) {
+    SAFE("SAFE"),
+    LOW("LOW RISK"),
+    SUSPICIOUS("SUSPICIOUS"),
+    HIGH("HIGH RISK"),
+    CRITICAL("CRITICAL RISK")
+}
+
+data class RedFlag(
+    val severity: RiskSeverity,
+    val title: String,
+    val detail: String,
+    val tabIndex: Int // 0=Overview, 1=Phishing, 2=DNS&Mail, 3=Infra&WHOIS, 4=TLS&Web
+)
+
+data class ThreatEngineCheck(
+    val engineName: String,
+    val status: String, // CLEAN, BLOCKED, THREAT, UNREACHABLE
+    val isFlagged: Boolean,
+    val latencyMs: Long,
+    val detail: String = ""
+)
+
+data class LookalikeMatch(
+    val targetBrand: String,
+    val targetDomain: String,
+    val similarityPercent: Int,
+    val technique: String,
+    val highlightedSuspect: String
+)
+
+data class UrlAnatomy(
+    val rawInput: String,
+    val scheme: String,
+    val userInfo: String,
+    val subdomain: String,
+    val rootLabel: String,
+    val tld: String,
+    val port: Int,
+    val pathAndQuery: String,
+    val subdomainDepth: Int,
+    val isIpLiteral: Boolean,
+    val isShortener: Boolean,
+    val isAbusedFreeHost: Boolean,
+    val abusedPlatformName: String,
+    val isPunycode: Boolean,
+    val unicodeDomain: String,
+    val suspiciousKeywords: List<String>,
+    val hasObfuscatedParams: Boolean
+)
+
+data class RedirectNode(
+    val step: Int,
+    val statusCode: Int,
+    val host: String,
+    val url: String,
+    val isHttps: Boolean,
+    val isBlockedLocally: Boolean
+)
+
+data class IpClusterInfo(
+    val ip: String,
+    val ptrHost: String,
+    val country: String,
+    val city: String,
+    val asn: Int,
+    val org: String,
+    val isProxyOrVpn: Boolean,
+    val isPrivate: Boolean,
+    val infraType: String
+)
+
+data class SecurityCheckItem(
+    val label: String,
+    val statusText: String,
+    val passed: Boolean,
+    val warnOnly: Boolean = false
+)
+
+data class SiteForensicsReport(
+    val scannedAtMs: Long,
+    val domain: String,
+    val rootDomain: String,
+    val activeProbeUsed: Boolean,
+    val overallScore: Int,
+    val riskTier: RiskTier,
+    val phishingScore: Int,
+    val malwareScore: Int,
+    val trustInfraScore: Int,
+    val redFlags: List<RedFlag>,
+    val anatomy: UrlAnatomy,
+    val lookalike: LookalikeMatch?,
+    val entropy: Double,
+    val localAction: String,
+    val localRuleDetail: String,
+    val localSourceName: String,
+    val localLatencyMicros: Long,
+    val threatMatrix: List<ThreatEngineCheck>,
+    val urlhausTags: List<String>,
+    val dnsGrade: String,
+    val dnsChecks: List<SecurityCheckItem>,
+    val aRecords: List<String>,
+    val aaaaRecords: List<String>,
+    val cnameChain: List<String>,
+    val cnameCloaked: Boolean,
+    val mxRecords: List<String>,
+    val nsRecords: List<String>,
+    val caaRecords: List<String>,
+    val txtRecords: List<String>,
+    val minTtlSec: Int,
+    val dnssecValid: Boolean,
+    val spfSummary: String,
+    val dmarcSummary: String,
+    val rdapCreated: String,
+    val rdapUpdated: String,
+    val rdapExpires: String,
+    val domainAgeDays: Long?,
+    val rdapRegistrar: String,
+    val rdapStatuses: List<String>,
+    val crtShFirstCertDate: String,
+    val crtShCertCount: Int,
+    val crtShSubdomains: List<String>,
+    val ipClusters: List<IpClusterInfo>,
+    val webGrade: String,
+    val webHeaderChecks: List<SecurityCheckItem>,
+    val redirectChain: List<RedirectNode>,
+    val tlsProtocol: String,
+    val tlsCipher: String,
+    val tlsSubjectCn: String,
+    val tlsIssuer: String,
+    val tlsExpiresDays: Long?,
+    val tlsSanCount: Int,
+    val tlsSanSample: List<String>,
+    val serverBanner: String,
+    val hasRobotsTxt: Boolean?,
+    val hasSecurityTxt: Boolean?,
+    val htmlTitle: String,
+    val htmlTitleBrandMismatch: String,
+    val htmlHasPasswordForm: Boolean,
+    val htmlHasCardForm: Boolean,
+    val htmlExfilTargets: List<String>,
+    val diffNotes: List<String> = emptyList()
+) {
+    fun alertCountForTab(tabIndex: Int): Int {
+        return redFlags.count { it.tabIndex == tabIndex && it.severity != RiskSeverity.INFO }
+    }
+
+    fun toMarkdownReport(): String = buildString {
+        appendLine("# NullShield Site Forensics Report")
+        appendLine("- Target: `$domain` (root: `$rootDomain`)")
+        appendLine("- Mode: ${if (activeProbeUsed) "ACTIVE PROBE" else "STEALTH (0 packets to target)"}")
+        appendLine("- Overall Risk: **$overallScore/100 (${riskTier.label})**")
+        appendLine("- Sub-Scores: Phishing $phishingScore% | Malware $malwareScore% | Trust & Infra $trustInfraScore%")
+        appendLine()
+        if (redFlags.isNotEmpty()) {
+            appendLine("## Red Flags")
+            redFlags.forEach { appendLine("- [${it.severity.name}] ${it.title}: ${it.detail}") }
+            appendLine()
+        }
+        appendLine("## Threat Intelligence")
+        threatMatrix.forEach { appendLine("- ${it.engineName}: ${it.status} (${it.latencyMs}ms) ${it.detail}".trim()) }
+        if (urlhausTags.isNotEmpty()) appendLine("- URLhaus tags: ${urlhausTags.joinToString(", ")}")
+        appendLine()
+        appendLine("## Phishing & Lookalike")
+        if (lookalike != null) {
+            appendLine("- Lookalike Match: ${lookalike.targetBrand} (${lookalike.targetDomain}) — ${lookalike.similarityPercent}% (${lookalike.technique})")
+        } else {
+            appendLine("- Lookalike Match: None detected")
+        }
+        appendLine("- Punycode: ${if (anatomy.isPunycode) "YES (${anatomy.unicodeDomain})" else "No"}")
+        appendLine("- Shannon Entropy: ${String.format(Locale.US, "%.2f", entropy)}")
+        if (anatomy.isAbusedFreeHost) appendLine("- Free Hosting Platform: ${anatomy.abusedPlatformName}")
+        if (anatomy.suspiciousKeywords.isNotEmpty()) appendLine("- Suspicious URL Keywords: ${anatomy.suspiciousKeywords.joinToString(", ")}")
+        appendLine()
+        appendLine("## DNS & Email Auth (Grade: $dnsGrade)")
+        appendLine("- DNSSEC: ${if (dnssecValid) "SIGNED (AD)" else "UNSIGNED"}")
+        appendLine("- SPF: $spfSummary")
+        appendLine("- DMARC: $dmarcSummary")
+        appendLine("- A: ${aRecords.ifEmpty { listOf("-") }.joinToString(", ")}")
+        appendLine("- AAAA: ${aaaaRecords.ifEmpty { listOf("-") }.joinToString(", ")}")
+        if (cnameChain.isNotEmpty()) appendLine("- CNAME: ${cnameChain.joinToString(" -> ")}${if (cnameCloaked) " [CLOAKED]" else ""}")
+        appendLine("- NS: ${nsRecords.ifEmpty { listOf("-") }.joinToString(", ")}")
+        appendLine("- MX: ${mxRecords.ifEmpty { listOf("-") }.joinToString(", ")}")
+        appendLine("- CAA: ${caaRecords.ifEmpty { listOf("Missing") }.joinToString(", ")}")
+        appendLine()
+        appendLine("## WHOIS / RDAP & Infrastructure")
+        appendLine("- Created: ${rdapCreated.ifBlank { "Unknown" }} (${domainAgeDays?.let { "${it}d old" } ?: "age unknown"})")
+        appendLine("- Updated: ${rdapUpdated.ifBlank { "-" }} | Expires: ${rdapExpires.ifBlank { "-" }}")
+        if (rdapRegistrar.isNotBlank()) appendLine("- Registrar: $rdapRegistrar")
+        if (crtShFirstCertDate.isNotBlank()) appendLine("- crt.sh First Cert: $crtShFirstCertDate ($crtShCertCount certs total)")
+        ipClusters.forEach { ip ->
+            appendLine("- IP ${ip.ip}: AS${ip.asn} ${ip.org} (${ip.city}, ${ip.country}) [${ip.infraType}]")
+        }
+        if (activeProbeUsed) {
+            appendLine()
+            appendLine("## TLS, Headers & Web (Grade: $webGrade)")
+            appendLine("- TLS: $tlsProtocol ($tlsCipher) | Issuer: $tlsIssuer | Exp: ${tlsExpiresDays?.let { "${it}d" } ?: "?"} | SANs: $tlsSanCount")
+            if (htmlTitle.isNotBlank()) appendLine("- Page Title: $htmlTitle")
+            if (htmlTitleBrandMismatch.isNotBlank()) appendLine("- Title Brand Mismatch: $htmlTitleBrandMismatch")
+            appendLine("- Sensitive Forms: password=$htmlHasPasswordForm, card/bank=$htmlHasCardForm")
+            if (htmlExfilTargets.isNotEmpty()) appendLine("- Exfiltration Targets: ${htmlExfilTargets.joinToString(", ")}")
+            if (redirectChain.isNotEmpty()) {
+                appendLine("- Redirects: " + redirectChain.joinToString(" -> ") { "[${it.statusCode}] ${it.host}" })
+            }
+        }
+    }.trim()
+
+    fun toJsonObject(): JSONObject {
+        val o = JSONObject()
+        o.put("scannedAtMs", scannedAtMs)
+        o.put("domain", domain)
+        o.put("rootDomain", rootDomain)
+        o.put("activeProbeUsed", activeProbeUsed)
+        o.put("overallScore", overallScore)
+        o.put("riskTier", riskTier.name)
+        o.put("phishingScore", phishingScore)
+        o.put("malwareScore", malwareScore)
+        o.put("trustInfraScore", trustInfraScore)
+        o.put("entropy", entropy)
+        o.put("localAction", localAction)
+        o.put("localRuleDetail", localRuleDetail)
+        o.put("localSourceName", localSourceName)
+        o.put("localLatencyMicros", localLatencyMicros)
+        o.put("dnsGrade", dnsGrade)
+        o.put("dnssecValid", dnssecValid)
+        o.put("spfSummary", spfSummary)
+        o.put("dmarcSummary", dmarcSummary)
+        o.put("minTtlSec", minTtlSec)
+        o.put("cnameCloaked", cnameCloaked)
+        o.put("rdapCreated", rdapCreated)
+        o.put("rdapUpdated", rdapUpdated)
+        o.put("rdapExpires", rdapExpires)
+        o.put("domainAgeDays", domainAgeDays ?: -1L)
+        o.put("rdapRegistrar", rdapRegistrar)
+        o.put("crtShFirstCertDate", crtShFirstCertDate)
+        o.put("crtShCertCount", crtShCertCount)
+        o.put("webGrade", webGrade)
+        o.put("tlsProtocol", tlsProtocol)
+        o.put("tlsCipher", tlsCipher)
+        o.put("tlsSubjectCn", tlsSubjectCn)
+        o.put("tlsIssuer", tlsIssuer)
+        o.put("tlsExpiresDays", tlsExpiresDays ?: -9999L)
+        o.put("tlsSanCount", tlsSanCount)
+        o.put("serverBanner", serverBanner)
+        o.put("htmlTitle", htmlTitle)
+        o.put("htmlTitleBrandMismatch", htmlTitleBrandMismatch)
+        o.put("htmlHasPasswordForm", htmlHasPasswordForm)
+        o.put("htmlHasCardForm", htmlHasCardForm)
+
+        o.put("aRecords", JSONArray(aRecords))
+        o.put("aaaaRecords", JSONArray(aaaaRecords))
+        o.put("cnameChain", JSONArray(cnameChain))
+        o.put("mxRecords", JSONArray(mxRecords))
+        o.put("nsRecords", JSONArray(nsRecords))
+        o.put("caaRecords", JSONArray(caaRecords))
+        o.put("txtRecords", JSONArray(txtRecords))
+        o.put("rdapStatuses", JSONArray(rdapStatuses))
+        o.put("crtShSubdomains", JSONArray(crtShSubdomains))
+        o.put("urlhausTags", JSONArray(urlhausTags))
+        o.put("tlsSanSample", JSONArray(tlsSanSample))
+        o.put("htmlExfilTargets", JSONArray(htmlExfilTargets))
+
+        val rfArr = JSONArray()
+        redFlags.forEach { rf ->
+            rfArr.put(JSONObject().apply {
+                put("sev", rf.severity.name); put("t", rf.title); put("d", rf.detail); put("tab", rf.tabIndex)
+            })
+        }
+        o.put("redFlags", rfArr)
+
+        val tmArr = JSONArray()
+        threatMatrix.forEach { t ->
+            tmArr.put(JSONObject().apply {
+                put("n", t.engineName); put("s", t.status); put("f", t.isFlagged); put("ms", t.latencyMs); put("d", t.detail)
+            })
+        }
+        o.put("threatMatrix", tmArr)
+
+        val dcArr = JSONArray()
+        dnsChecks.forEach { c ->
+            dcArr.put(JSONObject().apply { put("l", c.label); put("s", c.statusText); put("p", c.passed); put("w", c.warnOnly) })
+        }
+        o.put("dnsChecks", dcArr)
+
+        val wcArr = JSONArray()
+        webHeaderChecks.forEach { c ->
+            wcArr.put(JSONObject().apply { put("l", c.label); put("s", c.statusText); put("p", c.passed); put("w", c.warnOnly) })
+        }
+        o.put("webHeaderChecks", wcArr)
+
+        val ipArr = JSONArray()
+        ipClusters.forEach { ip ->
+            ipArr.put(JSONObject().apply {
+                put("ip", ip.ip); put("ptr", ip.ptrHost); put("co", ip.country); put("ci", ip.city)
+                put("asn", ip.asn); put("org", ip.org); put("pv", ip.isProxyOrVpn); put("pr", ip.isPrivate); put("ty", ip.infraType)
+            })
+        }
+        o.put("ipClusters", ipArr)
+
+        val rdArr = JSONArray()
+        redirectChain.forEach { r ->
+            rdArr.put(JSONObject().apply {
+                put("st", r.step); put("c", r.statusCode); put("h", r.host); put("u", r.url); put("hs", r.isHttps); put("bl", r.isBlockedLocally)
+            })
+        }
+        o.put("redirectChain", rdArr)
+
+        o.put("anatomy", JSONObject().apply {
+            put("raw", anatomy.rawInput); put("sch", anatomy.scheme); put("ui", anatomy.userInfo)
+            put("sub", anatomy.subdomain); put("rl", anatomy.rootLabel); put("tld", anatomy.tld)
+            put("port", anatomy.port); put("pq", anatomy.pathAndQuery); put("sd", anatomy.subdomainDepth)
+            put("ipl", anatomy.isIpLiteral); put("sh", anatomy.isShortener); put("af", anatomy.isAbusedFreeHost)
+            put("apn", anatomy.abusedPlatformName); put("pn", anatomy.isPunycode); put("uni", anatomy.unicodeDomain)
+            put("kw", JSONArray(anatomy.suspiciousKeywords)); put("obf", anatomy.hasObfuscatedParams)
+        })
+
+        lookalike?.let { lk ->
+            o.put("lookalike", JSONObject().apply {
+                put("b", lk.targetBrand); put("d", lk.targetDomain); put("sim", lk.similarityPercent)
+                put("tech", lk.technique); put("hi", lk.highlightedSuspect)
+            })
+        }
+        return o
+    }
+
+    companion object {
+        private fun readStrList(arr: JSONArray?): List<String> {
+            if (arr == null) return emptyList()
+            return List(arr.length()) { arr.optString(it, "") }.filter { it.isNotEmpty() }
+        }
+
+        fun fromJsonObject(o: JSONObject): SiteForensicsReport {
+            val rfList = mutableListOf<RedFlag>()
+            o.optJSONArray("redFlags")?.let { a ->
+                for (i in 0 until a.length()) {
+                    val x = a.optJSONObject(i) ?: continue
+                    rfList.add(RedFlag(
+                        runCatching { RiskSeverity.valueOf(x.optString("sev", "INFO")) }.getOrDefault(RiskSeverity.INFO),
+                        x.optString("t"), x.optString("d"), x.optInt("tab", 0)
+                    ))
+                }
+            }
+            val tmList = mutableListOf<ThreatEngineCheck>()
+            o.optJSONArray("threatMatrix")?.let { a ->
+                for (i in 0 until a.length()) {
+                    val x = a.optJSONObject(i) ?: continue
+                    tmList.add(ThreatEngineCheck(x.optString("n"), x.optString("s"), x.optBoolean("f"), x.optLong("ms"), x.optString("d")))
+                }
+            }
+            fun readChecks(key: String): List<SecurityCheckItem> {
+                val res = mutableListOf<SecurityCheckItem>()
+                o.optJSONArray(key)?.let { a ->
+                    for (i in 0 until a.length()) {
+                        val x = a.optJSONObject(i) ?: continue
+                        res.add(SecurityCheckItem(x.optString("l"), x.optString("s"), x.optBoolean("p"), x.optBoolean("w")))
+                    }
+                }
+                return res
+            }
+            val ipList = mutableListOf<IpClusterInfo>()
+            o.optJSONArray("ipClusters")?.let { a ->
+                for (i in 0 until a.length()) {
+                    val x = a.optJSONObject(i) ?: continue
+                    ipList.add(IpClusterInfo(x.optString("ip"), x.optString("ptr"), x.optString("co"), x.optString("ci"), x.optInt("asn"), x.optString("org"), x.optBoolean("pv"), x.optBoolean("pr"), x.optString("ty")))
+                }
+            }
+            val rdList = mutableListOf<RedirectNode>()
+            o.optJSONArray("redirectChain")?.let { a ->
+                for (i in 0 until a.length()) {
+                    val x = a.optJSONObject(i) ?: continue
+                    rdList.add(RedirectNode(x.optInt("st"), x.optInt("c"), x.optString("h"), x.optString("u"), x.optBoolean("hs"), x.optBoolean("bl")))
+                }
+            }
+            val an = o.optJSONObject("anatomy")
+            val anatomy = UrlAnatomy(
+                rawInput = an?.optString("raw") ?: o.optString("domain"),
+                scheme = an?.optString("sch") ?: "https",
+                userInfo = an?.optString("ui") ?: "",
+                subdomain = an?.optString("sub") ?: "",
+                rootLabel = an?.optString("rl") ?: "",
+                tld = an?.optString("tld") ?: "",
+                port = an?.optInt("port", -1) ?: -1,
+                pathAndQuery = an?.optString("pq") ?: "",
+                subdomainDepth = an?.optInt("sd", 0) ?: 0,
+                isIpLiteral = an?.optBoolean("ipl", false) ?: false,
+                isShortener = an?.optBoolean("sh", false) ?: false,
+                isAbusedFreeHost = an?.optBoolean("af", false) ?: false,
+                abusedPlatformName = an?.optString("apn") ?: "",
+                isPunycode = an?.optBoolean("pn", false) ?: false,
+                unicodeDomain = an?.optString("uni") ?: o.optString("domain"),
+                suspiciousKeywords = readStrList(an?.optJSONArray("kw")),
+                hasObfuscatedParams = an?.optBoolean("obf", false) ?: false
+            )
+            val lk = o.optJSONObject("lookalike")?.let {
+                LookalikeMatch(it.optString("b"), it.optString("d"), it.optInt("sim"), it.optString("tech"), it.optString("hi"))
+            }
+            val ageVal = o.optLong("domainAgeDays", -1L).let { if (it < 0L) null else it }
+            val expVal = o.optLong("tlsExpiresDays", -9999L).let { if (it == -9999L) null else it }
+            return SiteForensicsReport(
+                scannedAtMs = o.optLong("scannedAtMs"),
+                domain = o.optString("domain"),
+                rootDomain = o.optString("rootDomain"),
+                activeProbeUsed = o.optBoolean("activeProbeUsed"),
+                overallScore = o.optInt("overallScore"),
+                riskTier = runCatching { RiskTier.valueOf(o.optString("riskTier", "SAFE")) }.getOrDefault(RiskTier.SAFE),
+                phishingScore = o.optInt("phishingScore"),
+                malwareScore = o.optInt("malwareScore"),
+                trustInfraScore = o.optInt("trustInfraScore"),
+                redFlags = rfList,
+                anatomy = anatomy,
+                lookalike = lk,
+                entropy = o.optDouble("entropy", 0.0),
+                localAction = o.optString("localAction", "ALLOWED"),
+                localRuleDetail = o.optString("localRuleDetail"),
+                localSourceName = o.optString("localSourceName"),
+                localLatencyMicros = o.optLong("localLatencyMicros"),
+                threatMatrix = tmList,
+                urlhausTags = readStrList(o.optJSONArray("urlhausTags")),
+                dnsGrade = o.optString("dnsGrade", "-"),
+                dnsChecks = readChecks("dnsChecks"),
+                aRecords = readStrList(o.optJSONArray("aRecords")),
+                aaaaRecords = readStrList(o.optJSONArray("aaaaRecords")),
+                cnameChain = readStrList(o.optJSONArray("cnameChain")),
+                cnameCloaked = o.optBoolean("cnameCloaked"),
+                mxRecords = readStrList(o.optJSONArray("mxRecords")),
+                nsRecords = readStrList(o.optJSONArray("nsRecords")),
+                caaRecords = readStrList(o.optJSONArray("caaRecords")),
+                txtRecords = readStrList(o.optJSONArray("txtRecords")),
+                minTtlSec = o.optInt("minTtlSec", -1),
+                dnssecValid = o.optBoolean("dnssecValid"),
+                spfSummary = o.optString("spfSummary"),
+                dmarcSummary = o.optString("dmarcSummary"),
+                rdapCreated = o.optString("rdapCreated"),
+                rdapUpdated = o.optString("rdapUpdated"),
+                rdapExpires = o.optString("rdapExpires"),
+                domainAgeDays = ageVal,
+                rdapRegistrar = o.optString("rdapRegistrar"),
+                rdapStatuses = readStrList(o.optJSONArray("rdapStatuses")),
+                crtShFirstCertDate = o.optString("crtShFirstCertDate"),
+                crtShCertCount = o.optInt("crtShCertCount"),
+                crtShSubdomains = readStrList(o.optJSONArray("crtShSubdomains")),
+                ipClusters = ipList,
+                webGrade = o.optString("webGrade", "-"),
+                webHeaderChecks = readChecks("webHeaderChecks"),
+                redirectChain = rdList,
+                tlsProtocol = o.optString("tlsProtocol"),
+                tlsCipher = o.optString("tlsCipher"),
+                tlsSubjectCn = o.optString("tlsSubjectCn"),
+                tlsIssuer = o.optString("tlsIssuer"),
+                tlsExpiresDays = expVal,
+                tlsSanCount = o.optInt("tlsSanCount"),
+                tlsSanSample = readStrList(o.optJSONArray("tlsSanSample")),
+                serverBanner = o.optString("serverBanner"),
+                hasRobotsTxt = null,
+                hasSecurityTxt = null,
+                htmlTitle = o.optString("htmlTitle"),
+                htmlTitleBrandMismatch = o.optString("htmlTitleBrandMismatch"),
+                htmlHasPasswordForm = o.optBoolean("htmlHasPasswordForm"),
+                htmlHasCardForm = o.optBoolean("htmlHasCardForm"),
+                htmlExfilTargets = readStrList(o.optJSONArray("htmlExfilTargets"))
+            )
+        }
+    }
+}
+
+object SiteForensicsEngine {
+
+    private data class ProtectedBrand(val displayName: String, val officialDomain: String, val tokens: List<String>)
+
+    private val PROTECTED_BRANDS = listOf(
+        // HR / EU Banks, Postal, Telecom, Gov & Marketplaces
+        ProtectedBrand("Hrvatska pošta", "posta.hr", listOf("posta", "hrvatskaposta", "hp-paket", "eposta")),
+        ProtectedBrand("HP / Hrvatska pošta", "hp.hr", listOf("hp-dostava", "hp-paket")),
+        ProtectedBrand("DPD Croatia", "dpd.hr", listOf("dpd")),
+        ProtectedBrand("GLS Croatia", "gls-croatia.com", listOf("gls")),
+        ProtectedBrand("DHL Express", "dhl.com", listOf("dhl")),
+        ProtectedBrand("Overseas Express", "overseas.hr", listOf("overseas")),
+        ProtectedBrand("Zagrebačka banka", "zaba.hr", listOf("zaba", "ezaba", "mzaba")),
+        ProtectedBrand("PBZ Banka", "pbz.hr", listOf("pbz", "pbz365")),
+        ProtectedBrand("Erste Bank", "erstebank.hr", listOf("erste", "george")),
+        ProtectedBrand("OTP Banka", "otpbanka.hr", listOf("otpbanka", "otpbank")),
+        ProtectedBrand("Raiffeisen RBA", "rba.hr", listOf("rba", "raiffeisen")),
+        ProtectedBrand("HPB Banka", "hpb.hr", listOf("hpb", "supersmart")),
+        ProtectedBrand("FINA", "fina.hr", listOf("fina")),
+        ProtectedBrand("e-Porezna / Gov", "porezna-uprava.hr", listOf("porezna", "eporezna")),
+        ProtectedBrand("e-Građani", "gov.hr", listOf("egradjani", "e-gradjani", "govhr")),
+        ProtectedBrand("Njuškalo", "njuskalo.hr", listOf("njuskalo")),
+        ProtectedBrand("KEKS Pay", "kekspay.hr", listOf("kekspay", "keks")),
+        ProtectedBrand("Hrvatski Telekom", "hrvatskitelekom.hr", listOf("hrvatskitelekom", "t-com", "mojtelekom")),
+        ProtectedBrand("A1 Hrvatska", "a1.hr", listOf("a1hr", "moja1")),
+        ProtectedBrand("Revolut", "revolut.com", listOf("revolut")),
+        // Global High-Value Targets
+        ProtectedBrand("PayPal", "paypal.com", listOf("paypal")),
+        ProtectedBrand("Apple / iCloud", "apple.com", listOf("apple", "icloud", "appleid")),
+        ProtectedBrand("Google", "google.com", listOf("google", "gmail")),
+        ProtectedBrand("Microsoft", "microsoft.com", listOf("microsoft", "office365", "outlook", "onedrive")),
+        ProtectedBrand("Amazon", "amazon.com", listOf("amazon")),
+        ProtectedBrand("Netflix", "netflix.com", listOf("netflix")),
+        ProtectedBrand("WhatsApp", "whatsapp.com", listOf("whatsapp")),
+        ProtectedBrand("Meta / Instagram", "instagram.com", listOf("instagram", "facebook")),
+        ProtectedBrand("Binance", "binance.com", listOf("binance")),
+        ProtectedBrand("Coinbase", "coinbase.com", listOf("coinbase")),
+        ProtectedBrand("Steam", "steampowered.com", listOf("steamcommunity", "steampowered"))
+    )
+
+    private val SHORTENERS = setOf(
+        "bit.ly", "tinyurl.com", "t.co", "rb.gy", "is.gd", "cutt.ly", "ow.ly",
+        "rebrand.ly", "shorturl.at", "goo.gl", "t.ly", "tiny.cc", "lnkd.in", "buff.ly"
+    )
+
+    private val ABUSED_PLATFORMS = mapOf(
+        "pages.dev" to "Cloudflare Pages",
+        "workers.dev" to "Cloudflare Workers",
+        "trycloudflare.com" to "Cloudflare Quick Tunnel",
+        "vercel.app" to "Vercel Free App",
+        "netlify.app" to "Netlify Free App",
+        "web.app" to "Firebase Hosting",
+        "firebaseapp.com" to "Firebase Hosting",
+        "sites.google.com" to "Google Sites",
+        "ngrok-free.app" to "Ngrok Tunnel",
+        "ngrok.io" to "Ngrok Tunnel",
+        "duckdns.org" to "DuckDNS Dynamic DNS",
+        "github.io" to "GitHub Pages",
+        "glitch.me" to "Glitch App",
+        "000webhostapp.com" to "000webhost Free",
+        "weebly.com" to "Weebly Free",
+        "blogspot.com" to "Blogspot"
+    )
+
+    private val RISKY_TLDS = setOf(
+        "top", "xyz", "click", "zip", "mov", "gq", "tk", "ml", "cf", "ga",
+        "icu", "buzz", "work", "cfd", "sbs", "rest", "loan", "shop", "vip", "cyou", "xin", "monster"
+    )
+
+    private val SUSPICIOUS_PATH_KEYWORDS = listOf(
+        "verify", "verifikacija", "paket", "dostava", "carina", "naknada", "placanje", "racun",
+        "potvrda", "unlock", "suspend", "wallet", "kyc", "signin", "login", "secure", "update-card",
+        "billing", "invoice", "faktura", "refund", "povrat", "iban", "cvv", "otp"
+    )
+
+    fun extractFirstUrlFromSharedText(sharedText: String): String {
+        val trimmed = sharedText.trim()
+        val urlRegex = Regex("""https?://[^\s<>"'()]+""", RegexOption.IGNORE_CASE)
+        urlRegex.find(trimmed)?.let { return it.value.trimEnd('.', ',', ';', '!', '?') }
+        val hostRegex = Regex("""\b([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(/[^\s]*)?""")
+        hostRegex.find(trimmed)?.let { return it.value.trimEnd('.', ',', ';', '!', '?') }
+        return trimmed
+    }
+
+    fun quickRiskHint(domain: String): String? {
+        val norm = ConfigStore.normalizeDomain(domain) ?: return null
+        val root = DomainEngine.extractRootDomain(norm).ifBlank { norm }
+        if (norm.startsWith("xn--") || norm.contains(".xn--")) return "PUNYCODE"
+        if (detectLookalike(norm, root) != null) return "LOOKALIKE"
+        val tld = root.substringAfterLast('.', "")
+        if (tld in RISKY_TLDS) return "RISKY .$tld"
+        return null
+    }
+
+    fun computeDiff(previous: SiteForensicsReport, current: SiteForensicsReport): List<String> {
+        val diffs = mutableListOf<String>()
+        if (previous.overallScore != current.overallScore) {
+            val delta = current.overallScore - previous.overallScore
+            val sign = if (delta > 0) "+" else ""
+            diffs.add("Risk score changed: ${previous.overallScore} -> ${current.overallScore} ($sign$delta)")
+        }
+        if (previous.aRecords.toSet() != current.aRecords.toSet()) {
+            diffs.add("IPv4 changed: ${previous.aRecords.joinToString(",")} -> ${current.aRecords.joinToString(",")}")
+        }
+        if (previous.nsRecords.toSet() != current.nsRecords.toSet()) {
+            diffs.add("Nameservers changed: ${current.nsRecords.joinToString(",")}")
+        }
+        if (previous.localAction != current.localAction) {
+            diffs.add("Local verdict changed: ${previous.localAction} -> ${current.localAction}")
+        }
+        if (previous.crtShCertCount != current.crtShCertCount && current.crtShCertCount > 0) {
+            diffs.add("crt.sh certificates: ${previous.crtShCertCount} -> ${current.crtShCertCount}")
+        }
+        if (diffs.isEmpty()) diffs.add("No changes since previous scan")
+        return diffs
+    }
+
+    suspend fun analyze(
+        app: NullShieldApp,
+        rawInput: String,
+        activeProbe: Boolean,
+        previousReport: SiteForensicsReport? = null
+    ): SiteForensicsReport? = coroutineScope {
+        val anatomy = parseUrlAnatomy(rawInput) ?: return@coroutineScope null
+        val domain = buildString {
+            if (anatomy.subdomain.isNotEmpty()) { append(anatomy.subdomain); append('.') }
+            append(anatomy.rootLabel)
+            if (anatomy.tld.isNotEmpty()) { append('.'); append(anatomy.tld) }
+        }.lowercase(Locale.ROOT)
+        val rootDomain = DomainEngine.extractRootDomain(domain).ifBlank { domain }
+
+        val localExplain = app.domainEngine.explain(domain)
+        val localSource = if (localExplain.action == DnsAction.BLOCKED) {
+            app.domainEngine.findMatchingSourceName(domain, app.configStore.current.sources).orEmpty()
+        } else ""
+
+        val entropy = computeEntropy(rootDomain.substringBefore('.'))
+        val lookalike = detectLookalike(domain, rootDomain)
+
+        // Parallel passive OSINT & DNS queries (always 0 packets to target server!)
+        val cfDef = async { checkDohThreat(domain, "Cloudflare Security (1.1.1.2)", "https://security.cloudflare-dns.com/dns-query") }
+        val q9Def = async { checkDohThreat(domain, "Quad9 Threat Intel (9.9.9.9)", "https://dns.quad9.net/dns-query") }
+        val urlhausDef = async { checkUrlhaus(domain, rootDomain) }
+        val dnsADef = async { fetchDnsJson(domain, "A") }
+        val dnsAaaaDef = async { fetchDnsJson(domain, "AAAA") }
+        val dnsMxDef = async { fetchDnsJson(rootDomain, "MX") }
+        val dnsNsDef = async { fetchDnsJson(rootDomain, "NS") }
+        val dnsTxtDef = async { fetchDnsJson(rootDomain, "TXT") }
+        val dnsCaaDef = async { fetchDnsJson(rootDomain, "CAA") }
+        val dnsDmarcDef = async { fetchDnsJson("_dmarc.$rootDomain", "TXT") }
+        val dnsMtaStsDef = async { fetchDnsJson("_mta-sts.$rootDomain", "TXT") }
+        val rdapDef = async { fetchJson("https://rdap.org/domain/$rootDomain", acceptDnsJson = false) }
+        val crtShDef = async { fetchCrtShInfo(rootDomain) }
+
+        // Optional Active Probe (ONLY when user enabled Active mode!)
+        val activeWebDef = if (activeProbe) async { runActiveWebProbe(app, rawInput, domain, rootDomain) } else null
+
+        val cfCheck = cfDef.await()
+        val q9Check = q9Def.await()
+        val (urlhausCheck, urlhausTags) = urlhausDef.await()
+        val dnsA = dnsADef.await()
+        val dnsAaaa = dnsAaaaDef.await()
+        val dnsMx = dnsMxDef.await()
+        val dnsNs = dnsNsDef.await()
+        val dnsTxt = dnsTxtDef.await()
+        val dnsCaa = dnsCaaDef.await()
+        val dnsDmarc = dnsDmarcDef.await()
+        val dnsMtaSts = dnsMtaStsDef.await()
+        val rdap = rdapDef.await()
+        val crtInfo = crtShDef.await()
+        val webProbe = activeWebDef?.await()
+
+        val localCheck = ThreatEngineCheck(
+            engineName = "NullShield Engine",
+            status = localExplain.action.name,
+            isFlagged = localExplain.action == DnsAction.BLOCKED,
+            latencyMs = (localExplain.elapsedMicros / 1000L),
+            detail = localSource.ifBlank { localExplain.reason.name }
+        )
+        val threatMatrix = listOf(localCheck, cfCheck, q9Check, urlhausCheck)
+
+        val aRecords = extractAnswers(dnsA, setOf(1))
+        val aaaaRecords = extractAnswers(dnsAaaa, setOf(28))
+        val cnameChain = (extractAnswers(dnsA, setOf(5)) + extractAnswers(dnsAaaa, setOf(5))).distinct()
+        val mxRecords = extractAnswers(dnsMx, setOf(15)).take(5)
+        val nsRecords = extractAnswers(dnsNs, setOf(2)).take(5)
+        val txtRecords = extractAnswers(dnsTxt, setOf(16)).take(6)
+        val caaRecords = extractAnswers(dnsCaa, setOf(257)).take(4)
+        val dmarcRecords = extractAnswers(dnsDmarc, setOf(16))
+        val mtaStsRecords = extractAnswers(dnsMtaSts, setOf(16))
+
+        val dnssecValid = dnsA?.optBoolean("AD", false) == true
+        val minTtlSec = extractMinTtl(dnsA)
+        val cnameCloaked = cnameChain.any { app.domainEngine.evaluate(it).action == DnsAction.BLOCKED }
+
+        val spfRec = txtRecords.firstOrNull { it.contains("v=spf1", ignoreCase = true) }
+        val spfPassed = spfRec != null && !spfRec.contains("+all", ignoreCase = true)
+        val spfSummary = when {
+            spfRec == null -> "MISSING"
+            spfRec.contains("+all", ignoreCase = true) -> "FAIL (+all allows any sender)"
+            spfRec.contains("-all", ignoreCase = true) -> "STRICT (-all)"
+            spfRec.contains("~all", ignoreCase = true) -> "SOFTFAIL (~all)"
+            else -> "PRESENT"
+        }
+
+        val dmarcRec = dmarcRecords.firstOrNull { it.contains("v=dmarc1", ignoreCase = true) }
+        val dmarcPolicy = when {
+            dmarcRec == null -> "NONE"
+            dmarcRec.contains("p=reject", ignoreCase = true) -> "REJECT"
+            dmarcRec.contains("p=quarantine", ignoreCase = true) -> "QUARANTINE"
+            dmarcRec.contains("p=none", ignoreCase = true) -> "MONITOR (p=none)"
+            else -> "PRESENT"
+        }
+        val dmarcPassed = dmarcPolicy == "REJECT" || dmarcPolicy == "QUARANTINE"
+        val hasMtaSts = mtaStsRecords.any { it.contains("v=STSv1", ignoreCase = true) }
+
+        val dnsChecks = listOf(
+            SecurityCheckItem("DNSSEC", if (dnssecValid) "SIGNED (AD)" else "UNSIGNED", passed = dnssecValid, warnOnly = true),
+            SecurityCheckItem("SPF", spfSummary, passed = spfPassed, warnOnly = spfRec == null),
+            SecurityCheckItem("DMARC", dmarcPolicy, passed = dmarcPassed, warnOnly = !dmarcPassed),
+            SecurityCheckItem("CAA", if (caaRecords.isNotEmpty()) "${caaRecords.size} CA rule(s)" else "MISSING", passed = caaRecords.isNotEmpty(), warnOnly = true),
+            SecurityCheckItem("MX Mail", if (mxRecords.isNotEmpty()) "${mxRecords.size} active" else "NONE", passed = mxRecords.isNotEmpty(), warnOnly = true),
+            SecurityCheckItem("MTA-STS", if (hasMtaSts) "ACTIVE" else "NONE", passed = hasMtaSts, warnOnly = true)
+        )
+        val dnsPts = (if (dnssecValid) 20 else 0) + (if (spfPassed) 25 else 0) + (if (dmarcPassed) 25 else 0) +
+            (if (caaRecords.isNotEmpty()) 15 else 0) + (if (hasMtaSts) 15 else 0)
+        val dnsGrade = scoreToGrade(dnsPts)
+
+        // IP Clustering (up to 3 IPs in parallel)
+        val uniqueIps = (aRecords + aaaaRecords).ifEmpty {
+            runCatching { listOfNotNull(InetAddress.getByName(domain).hostAddress) }.getOrDefault(emptyList())
+        }.distinct().take(3)
+        val ipClusters = uniqueIps.map { ip -> async { inspectIp(ip) } }.map { it.await() }
+
+        // RDAP Parsing
+        var rdapCreated = ""
+        var rdapUpdated = ""
+        var rdapExpires = ""
+        var domainAgeDays: Long? = null
+        var rdapRegistrar = ""
+        val rdapStatuses = mutableListOf<String>()
+        rdap?.optJSONArray("status")?.let { arr ->
+            for (i in 0 until minOf(arr.length(), 6)) rdapStatuses.add(arr.optString(i))
+        }
+        rdap?.optJSONArray("events")?.let { events ->
+            for (i in 0 until events.length()) {
+                val ev = events.optJSONObject(i) ?: continue
+                val act = ev.optString("eventAction")
+                val dt = ev.optString("eventDate").take(10)
+                when (act) {
+                    "registration" -> {
+                        rdapCreated = dt
+                        domainAgeDays = runCatching { ChronoUnit.DAYS.between(LocalDate.parse(dt), LocalDate.now()) }.getOrNull()
+                    }
+                    "last changed" -> rdapUpdated = dt
+                    "expiration" -> rdapExpires = dt
+                }
+            }
+        }
+        rdap?.optJSONArray("entities")?.let { ents ->
+            for (i in 0 until ents.length()) {
+                val ent = ents.optJSONObject(i) ?: continue
+                val roles = ent.optJSONArray("roles")?.toString().orEmpty()
+                if ("registrar" in roles) {
+                    val vcard = ent.optJSONArray("vcardArray")?.optJSONArray(1)
+                    if (vcard != null) {
+                        for (j in 0 until vcard.length()) {
+                            val item = vcard.optJSONArray(j)
+                            if (item?.optString(0) == "fn") {
+                                rdapRegistrar = item.optString(3, "")
+                                break
+                            }
+                        }
+                    }
+                    if (rdapRegistrar.isBlank()) rdapRegistrar = ent.optString("handle", "")
+                    break
+                }
+            }
+        }
+
+        // Scoring + Red Flags Engine
+        val redFlags = mutableListOf<RedFlag>()
+        var phishScore = 0
+        var malScore = 0
+        var trustPenalty = 0
+
+        if (lookalike != null) {
+            phishScore += 55
+            redFlags.add(RedFlag(RiskSeverity.CRITICAL, "LOOKALIKE: Mimics ${lookalike.targetBrand}", "${lookalike.similarityPercent}% similarity (${lookalike.technique}) vs ${lookalike.targetDomain}", tabIndex = 1))
+        }
+        if (anatomy.isPunycode) {
+            phishScore += 45
+            redFlags.add(RedFlag(RiskSeverity.CRITICAL, "IDN / Punycode Homograph", "ASCII '$domain' renders as '${anatomy.unicodeDomain}'", tabIndex = 1))
+        }
+        if (anatomy.userInfo.isNotEmpty()) {
+            phishScore += 40
+            redFlags.add(RedFlag(RiskSeverity.CRITICAL, "URL '@' Userinfo Trick", "Deceptive prefix '${anatomy.userInfo}@' hides real destination host", tabIndex = 1))
+        }
+        if (anatomy.isIpLiteral) {
+            phishScore += 30
+            malScore += 20
+            redFlags.add(RedFlag(RiskSeverity.WARN, "Raw IP Address URL", "Direct IP host bypasses domain reputation & brand identity", tabIndex = 1))
+        }
+        if (anatomy.isAbusedFreeHost) {
+            phishScore += 22
+            trustPenalty += 15
+            redFlags.add(RedFlag(RiskSeverity.WARN, "Abused Free Hosting: ${anatomy.abusedPlatformName}", "Frequently used in phishing to inherit trusted SSL certificates", tabIndex = 1))
+        }
+        if (anatomy.isShortener) {
+            phishScore += 18
+            redFlags.add(RedFlag(RiskSeverity.WARN, "URL Shortener Detected", "Hides final destination — use ACTIVE mode to expand redirect hops", tabIndex = 4))
+        }
+        if (anatomy.subdomainDepth >= 3) {
+            phishScore += 18
+            redFlags.add(RedFlag(RiskSeverity.WARN, "Deep Subdomain Nesting (${anatomy.subdomainDepth} levels)", "Common technique to push real domain off mobile screen", tabIndex = 1))
+        }
+        if (anatomy.suspiciousKeywords.isNotEmpty()) {
+            phishScore += minOf(25, anatomy.suspiciousKeywords.size * 10)
+            redFlags.add(RedFlag(RiskSeverity.WARN, "Phishing Keywords in URL", "Found: ${anatomy.suspiciousKeywords.take(4).joinToString(", ")}", tabIndex = 1))
+        }
+        if (anatomy.tld in RISKY_TLDS) {
+            phishScore += 18
+            trustPenalty += 20
+            redFlags.add(RedFlag(RiskSeverity.WARN, "High-Abuse TLD (.${anatomy.tld})", "Extension heavily abused in disposable scam & phishing campaigns", tabIndex = 3))
+        }
+
+        // Malware & Threat Matrix scoring
+        if (localCheck.isFlagged) {
+            malScore += 45
+            redFlags.add(RedFlag(RiskSeverity.CRITICAL, "Blocked by NullShield Local Engine", localCheck.detail, tabIndex = 0))
+        }
+        if (cfCheck.isFlagged) {
+            malScore += 45
+            redFlags.add(RedFlag(RiskSeverity.CRITICAL, "Flagged by Cloudflare Security (1.1.1.2)", "Active malware or phishing block at Cloudflare Threat Intel", tabIndex = 0))
+        }
+        if (q9Check.isFlagged) {
+            malScore += 45
+            redFlags.add(RedFlag(RiskSeverity.CRITICAL, "Flagged by Quad9 (9.9.9.9)", "Active threat intelligence block at Quad9", tabIndex = 0))
+        }
+        if (urlhausCheck.isFlagged) {
+            malScore += 55
+            redFlags.add(RedFlag(RiskSeverity.CRITICAL, "Reported on URLhaus (abuse.ch)", "Known malware host · tags: ${urlhausTags.joinToString(", ").ifBlank { "malware" }}", tabIndex = 0))
+        }
+        if (entropy >= 3.75) {
+            malScore += 20
+            redFlags.add(RedFlag(RiskSeverity.WARN, "High Domain Entropy (${String.format(Locale.US, "%.2f", entropy)})", "Randomly generated label pattern typical of DGA / C2 malware", tabIndex = 1))
+        }
+        if (cnameCloaked) {
+            malScore += 25
+            redFlags.add(RedFlag(RiskSeverity.WARN, "CNAME Cloaking Detected", "Disguised tracker hidden behind CNAME chain", tabIndex = 2))
+        }
+        if (ipClusters.any { it.isPrivate }) {
+            malScore += 40
+            redFlags.add(RedFlag(RiskSeverity.CRITICAL, "DNS Rebinding / Private IP", "External hostname resolves to private LAN or loopback IP", tabIndex = 3))
+        }
+
+        // Trust & Infrastructure scoring
+        val effectiveAgeDays = domainAgeDays ?: crtInfo.firstCertAgeDays
+        if (effectiveAgeDays != null && effectiveAgeDays < 30L) {
+            phishScore += 30
+            trustPenalty += 35
+            val srcNote = if (domainAgeDays != null) "Registered ${domainAgeDays}d ago" else "First SSL cert ${effectiveAgeDays}d ago (crt.sh)"
+            redFlags.add(RedFlag(RiskSeverity.CRITICAL, "FRESH DOMAIN (<30 days)", "$srcNote — #1 indicator of phishing/scam kits", tabIndex = 3))
+        } else if (effectiveAgeDays != null && effectiveAgeDays < 180L) {
+            trustPenalty += 15
+            redFlags.add(RedFlag(RiskSeverity.INFO, "Relatively New Domain (${effectiveAgeDays}d)", "Registered less than 6 months ago", tabIndex = 3))
+        }
+        if (rdapStatuses.any { it.contains("Hold", ignoreCase = true) }) {
+            trustPenalty += 40
+            malScore += 25
+            redFlags.add(RedFlag(RiskSeverity.CRITICAL, "RDAP Domain Hold / Suspended", "Status: ${rdapStatuses.joinToString(", ")}", tabIndex = 3))
+        }
+        if (minTtlSec in 1..60) {
+            trustPenalty += 15
+            redFlags.add(RedFlag(RiskSeverity.WARN, "Fast-Flux Low TTL (${minTtlSec}s)", "Ultra-short DNS TTL often used to evade takedowns", tabIndex = 2))
+        }
+        if (!dnssecValid) trustPenalty += 10
+        if (!spfPassed) trustPenalty += 15
+        if (!dmarcPassed) trustPenalty += 15
+        if (ipClusters.any { it.isProxyOrVpn }) {
+            trustPenalty += 20
+            redFlags.add(RedFlag(RiskSeverity.WARN, "Proxy / VPN / Anonymized Host", "Server IP flagged as proxy/VPN/Tor exit", tabIndex = 3))
+        }
+
+        // Active Web Probe findings
+        if (webProbe != null) {
+            if (webProbe.htmlTitleBrandMismatch.isNotBlank()) {
+                phishScore += 45
+                redFlags.add(RedFlag(RiskSeverity.CRITICAL, "TITLE BRAND MISMATCH", "Page claims '${webProbe.htmlTitleBrandMismatch}' on unrelated domain $rootDomain", tabIndex = 4))
+            }
+            if (webProbe.htmlExfilTargets.isNotEmpty()) {
+                phishScore += 50
+                malScore += 35
+                redFlags.add(RedFlag(RiskSeverity.CRITICAL, "EXFILTRATION DETECTED", "Form/script targets: ${webProbe.htmlExfilTargets.joinToString(", ")}", tabIndex = 4))
+            }
+            if (webProbe.htmlHasCardForm && (effectiveAgeDays == null || effectiveAgeDays < 180L || lookalike != null)) {
+                phishScore += 40
+                redFlags.add(RedFlag(RiskSeverity.CRITICAL, "Sensitive Card / Banking Form", "Detected card/CVV/IBAN/OTP inputs on untrusted or young domain", tabIndex = 4))
+            } else if (webProbe.htmlHasPasswordForm && (effectiveAgeDays != null && effectiveAgeDays < 30L)) {
+                phishScore += 25
+                redFlags.add(RedFlag(RiskSeverity.WARN, "Password Form on Fresh Domain", "Login form hosted on domain <30 days old", tabIndex = 4))
+            }
+            if (webProbe.redirectChain.any { !it.isHttps }) {
+                trustPenalty += 18
+                redFlags.add(RedFlag(RiskSeverity.WARN, "Unencrypted HTTP Hop in Redirects", "Traffic downgraded to plaintext HTTP", tabIndex = 4))
+            }
+            if (webProbe.tlsExpiresDays != null && webProbe.tlsExpiresDays < 0L) {
+                trustPenalty += 35
+                redFlags.add(RedFlag(RiskSeverity.CRITICAL, "Expired TLS Certificate", "Certificate expired ${-webProbe.tlsExpiresDays} days ago", tabIndex = 4))
+            }
+        }
+
+        phishScore = phishScore.coerceIn(0, 100)
+        malScore = malScore.coerceIn(0, 100)
+        trustPenalty = trustPenalty.coerceIn(0, 100)
+
+        // Overall weighted risk score (dominated by highest severe threat so phishing/malware isn't diluted)
+        val peak = maxOf(phishScore, malScore)
+        val overall = maxOf(peak, ((phishScore * 0.45) + (malScore * 0.40) + (trustPenalty * 0.15)).toInt()).coerceIn(0, 100)
+        val riskTier = when {
+            overall >= 75 -> RiskTier.CRITICAL
+            overall >= 55 -> RiskTier.HIGH
+            overall >= 30 -> RiskTier.SUSPICIOUS
+            overall >= 15 -> RiskTier.LOW
+            else -> RiskTier.SAFE
+        }
+
+        val sortedFlags = redFlags.sortedBy { it.severity.ordinal }
+
+        val draft = SiteForensicsReport(
+            scannedAtMs = System.currentTimeMillis(),
+            domain = domain,
+            rootDomain = rootDomain,
+            activeProbeUsed = activeProbe,
+            overallScore = overall,
+            riskTier = riskTier,
+            phishingScore = phishScore,
+            malwareScore = malScore,
+            trustInfraScore = trustPenalty,
+            redFlags = sortedFlags,
+            anatomy = anatomy,
+            lookalike = lookalike,
+            entropy = entropy,
+            localAction = localExplain.action.name,
+            localRuleDetail = localExplain.matchedDetail,
+            localSourceName = localSource,
+            localLatencyMicros = localExplain.elapsedMicros,
+            threatMatrix = threatMatrix,
+            urlhausTags = urlhausTags,
+            dnsGrade = dnsGrade,
+            dnsChecks = dnsChecks,
+            aRecords = aRecords,
+            aaaaRecords = aaaaRecords,
+            cnameChain = cnameChain,
+            cnameCloaked = cnameCloaked,
+            mxRecords = mxRecords,
+            nsRecords = nsRecords,
+            caaRecords = caaRecords,
+            txtRecords = txtRecords,
+            minTtlSec = minTtlSec,
+            dnssecValid = dnssecValid,
+            spfSummary = spfSummary,
+            dmarcSummary = dmarcPolicy,
+            rdapCreated = rdapCreated,
+            rdapUpdated = rdapUpdated,
+            rdapExpires = rdapExpires,
+            domainAgeDays = domainAgeDays,
+            rdapRegistrar = rdapRegistrar,
+            rdapStatuses = rdapStatuses,
+            crtShFirstCertDate = crtInfo.firstCertDate,
+            crtShCertCount = crtInfo.certCount,
+            crtShSubdomains = crtInfo.subdomains,
+            ipClusters = ipClusters,
+            webGrade = webProbe?.webGrade ?: "STEALTH",
+            webHeaderChecks = webProbe?.headerChecks ?: emptyList(),
+            redirectChain = webProbe?.redirectChain ?: emptyList(),
+            tlsProtocol = webProbe?.tlsProtocol ?: "",
+            tlsCipher = webProbe?.tlsCipher ?: "",
+            tlsSubjectCn = webProbe?.tlsSubjectCn ?: "",
+            tlsIssuer = webProbe?.tlsIssuer ?: "",
+            tlsExpiresDays = webProbe?.tlsExpiresDays,
+            tlsSanCount = webProbe?.tlsSanCount ?: 0,
+            tlsSanSample = webProbe?.tlsSanSample ?: emptyList(),
+            serverBanner = webProbe?.serverBanner ?: "",
+            hasRobotsTxt = webProbe?.hasRobotsTxt,
+            hasSecurityTxt = webProbe?.hasSecurityTxt,
+            htmlTitle = webProbe?.htmlTitle ?: "",
+            htmlTitleBrandMismatch = webProbe?.htmlTitleBrandMismatch ?: "",
+            htmlHasPasswordForm = webProbe?.htmlHasPasswordForm ?: false,
+            htmlHasCardForm = webProbe?.htmlHasCardForm ?: false,
+            htmlExfilTargets = webProbe?.htmlExfilTargets ?: emptyList()
+        )
+        val diffs = if (previousReport != null) computeDiff(previousReport, draft) else emptyList()
+        draft.copy(diffNotes = diffs)
+    }
+
+    private fun parseUrlAnatomy(rawInput: String): UrlAnatomy? {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return null
+        val withScheme = if (trimmed.contains("://")) trimmed else "https://$trimmed"
+        val parsedUrl = runCatching { URL(withScheme) }.getOrNull()
+        val scheme = parsedUrl?.protocol?.lowercase(Locale.ROOT) ?: "https"
+        val userInfo = parsedUrl?.userInfo.orEmpty()
+        val rawHost = (parsedUrl?.host ?: trimmed.substringBefore("/").substringBefore("?"))
+            .trim().trimEnd('.').lowercase(Locale.ROOT)
+        if (rawHost.isEmpty()) return null
+
+        val port = parsedUrl?.port ?: -1
+        val pathAndQuery = buildString {
+            val p = parsedUrl?.path.orEmpty()
+            val q = parsedUrl?.query.orEmpty()
+            if (p.isNotEmpty() && p != "/") append(p)
+            if (q.isNotEmpty()) { append('?'); append(q) }
+        }
+
+        val isIp = rawHost.matches(Regex("""^\d{1,3}(\.\d{1,3}){3}$""")) || rawHost.contains(':')
+        val normHost = if (isIp) rawHost else (ConfigStore.normalizeDomain(rawHost) ?: rawHost)
+        val root = if (isIp) rawHost else DomainEngine.extractRootDomain(normHost).ifBlank { normHost }
+        val tld = if (isIp) "" else root.substringAfterLast('.', "")
+        val rootLabel = if (isIp) rawHost else root.substringBeforeLast('.', root)
+        val sub = if (!isIp && normHost.length > root.length && normHost.endsWith(".$root")) {
+            normHost.removeSuffix(".$root")
+        } else ""
+        val subDepth = if (sub.isEmpty()) 0 else sub.count { it == '.' } + 1
+
+        val isPunycode = normHost.startsWith("xn--") || normHost.contains(".xn--")
+        val unicodeDom = runCatching { IDN.toUnicode(normHost) }.getOrDefault(normHost)
+        val isShortener = root in SHORTENERS || normHost in SHORTENERS
+        val abusedEntry = ABUSED_PLATFORMS.entries.firstOrNull { normHost == it.key || normHost.endsWith(".${it.key}") }
+
+        val fullLower = "$normHost/$pathAndQuery".lowercase(Locale.ROOT)
+        val foundKw = SUSPICIOUS_PATH_KEYWORDS.filter { kw -> fullLower.contains(kw) }.distinct()
+        val hasObf = pathAndQuery.length > 90 || Regex("""[A-Za-z0-9+/]{36,}={0,2}""").containsMatchIn(pathAndQuery)
+
+        return UrlAnatomy(
+            rawInput = trimmed,
+            scheme = scheme,
+            userInfo = userInfo,
+            subdomain = sub,
+            rootLabel = rootLabel,
+            tld = tld,
+            port = port,
+            pathAndQuery = pathAndQuery,
+            subdomainDepth = subDepth,
+            isIpLiteral = isIp,
+            isShortener = isShortener,
+            isAbusedFreeHost = abusedEntry != null,
+            abusedPlatformName = abusedEntry?.value ?: "",
+            isPunycode = isPunycode,
+            unicodeDomain = unicodeDom,
+            suspiciousKeywords = foundKw,
+            hasObfuscatedParams = hasObf
+        )
+    }
+
+    private fun normalizeConfusables(s: String): String {
+        return s.lowercase(Locale.ROOT)
+            .replace("rn", "m")
+            .replace("vv", "w")
+            .replace('0', 'o')
+            .replace('1', 'l')
+            .replace('3', 'e')
+            .replace('5', 's')
+            .replace('4', 'a')
+            .replace('7', 't')
+            .replace('а', 'a') // Cyrillic
+            .replace('е', 'e')
+            .replace('о', 'o')
+            .replace('р', 'p')
+            .replace('с', 'c')
+            .replace('х', 'x')
+            .replace('і', 'i')
+    }
+
+    private fun detectLookalike(domain: String, rootDomain: String): LookalikeMatch? {
+        val normFull = normalizeConfusables(domain)
+        val sld = normalizeConfusables(rootDomain.substringBefore('.'))
+        val subPart = if (domain.length > rootDomain.length) normalizeConfusables(domain.removeSuffix(".$rootDomain")) else ""
+
+        for (brand in PROTECTED_BRANDS) {
+            if (rootDomain == brand.officialDomain || domain.endsWith(".${brand.officialDomain}")) return null
+            val brandSld = brand.officialDomain.substringBefore('.')
+
+            // 1. Subdomain spoofing: e.g. pbz.hr.verify-session.xyz or paypal.com.evil.top
+            if (subPart.isNotEmpty() && (subPart.contains(brand.officialDomain) || brand.tokens.any { it.length >= 4 && subPart.contains(it) })) {
+                return LookalikeMatch(brand.displayName, brand.officialDomain, 96, "Subdomain Spoofing", domain)
+            }
+
+            // 2. Combosquatting: e.g. posta-paket-hr.xyz or revolut-verify.top
+            val comboToken = brand.tokens.firstOrNull { tok -> tok.length >= 4 && sld.contains(tok) && sld != tok }
+            if (comboToken != null) {
+                return LookalikeMatch(brand.displayName, brand.officialDomain, 92, "Combosquatting ($comboToken)", domain)
+            }
+            if (sld == brandSld && rootDomain != brand.officialDomain) {
+                return LookalikeMatch(brand.displayName, brand.officialDomain, 95, "TLD Swap", domain)
+            }
+
+            // 3. Typosquatting (Damerau-Levenshtein <= 2 for brands >= 5 chars, or <= 1 for 4 chars)
+            if (brandSld.length >= 4 && kotlin.math.abs(sld.length - brandSld.length) <= 2) {
+                val dist = damerauLevenshtein(sld, brandSld)
+                val maxDist = if (brandSld.length >= 6) 2 else 1
+                if (dist in 1..maxDist) {
+                    val sim = ((1.0 - dist.toDouble() / maxOf(sld.length, brandSld.length)) * 100.0).toInt().coerceIn(70, 98)
+                    val tech = if (normFull != domain.lowercase(Locale.ROOT)) "Homoglyph / Typosquatting" else "Typosquatting (edit=$dist)"
+                    return LookalikeMatch(brand.displayName, brand.officialDomain, sim, tech, domain)
+                }
+            }
+        }
+        return null
+    }
+
+    private fun damerauLevenshtein(a: String, b: String): Int {
+        val m = a.length
+        val n = b.length
+        val d = Array(m + 1) { IntArray(n + 1) }
+        for (i in 0..m) d[i][0] = i
+        for (j in 0..n) d[0][j] = j
+        for (i in 1..m) {
+            for (j in 1..n) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                var best = min(min(d[i - 1][j] + 1, d[i][j - 1] + 1), d[i - 1][j - 1] + cost)
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                    best = min(best, d[i - 2][j - 2] + 1)
+                }
+                d[i][j] = best
+            }
+        }
+        return d[m][n]
+    }
+
+    private fun checkDohThreat(domain: String, engineName: String, dohUrl: String): ThreatEngineCheck {
+        val resolver = DnsUpstreamResolver()
+        val t0 = System.nanoTime()
+        return try {
+            val q = DnsCodec.buildSimpleQuery(domain, 1, txId = 0x6C12)
+            val resp = resolver.resolve(q, UpstreamPreset("chk", engineName, engineName, DnsProtocol.DOH, dohUrl))
+            val ms = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+            if (resp == null || resp.size < 12) {
+                ThreatEngineCheck(engineName, "UNREACHABLE", false, ms)
+            } else {
+                val rcode = resp[3].toInt() and 0x0F
+                val isZeroIp = resp.size >= 4 &&
+                    resp[resp.size - 4].toInt() == 0 && resp[resp.size - 3].toInt() == 0 &&
+                    resp[resp.size - 2].toInt() == 0 && resp[resp.size - 1].toInt() == 0
+                val blocked = rcode == 3 || isZeroIp
+                ThreatEngineCheck(engineName, if (blocked) "THREAT" else "CLEAN", blocked, ms)
+            }
+        } catch (_: Exception) {
+            ThreatEngineCheck(engineName, "UNREACHABLE", false, ((System.nanoTime() - t0) / 1_000_000L))
+        } finally {
+            resolver.close()
+        }
+    }
+
+    private fun checkUrlhaus(domain: String, rootDomain: String): Pair<ThreatEngineCheck, List<String>> {
+        val t0 = System.nanoTime()
+        return try {
+            val body = "host=" + URLEncoder.encode(domain, "UTF-8")
+            val conn = (URL("https://urlhaus-api.abuse.ch/v1/host/").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 3500
+                readTimeout = 3500
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                setRequestProperty("User-Agent", "NullShield/3.7")
+            }
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val ms = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+            if (conn.responseCode in 200..299) {
+                val json = JSONObject(conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+                val qStatus = json.optString("query_status")
+                if (qStatus == "ok") {
+                    val tags = LinkedHashSet<String>()
+                    val urls = json.optJSONArray("urls")
+                    if (urls != null) {
+                        for (i in 0 until minOf(urls.length(), 10)) {
+                            val u = urls.optJSONObject(i) ?: continue
+                            u.optString("threat").takeIf { it.isNotBlank() }?.let { tags.add(it) }
+                            u.optJSONArray("tags")?.let { ta ->
+                                for (k in 0 until ta.length()) ta.optString(k).takeIf { it.isNotBlank() }?.let { tags.add(it) }
+                            }
+                        }
+                    }
+                    val count = json.optInt("url_count", urls?.length() ?: 1)
+                    ThreatEngineCheck("URLhaus (abuse.ch)", "REPORTED", true, ms, "$count malicious URL(s)") to tags.take(6)
+                } else {
+                    ThreatEngineCheck("URLhaus (abuse.ch)", "CLEAN", false, ms) to emptyList()
+                }
+            } else {
+                ThreatEngineCheck("URLhaus (abuse.ch)", "UNREACHABLE", false, ms) to emptyList()
+            }
+        } catch (_: Exception) {
+            val ms = ((System.nanoTime() - t0) / 1_000_000L)
+            ThreatEngineCheck("URLhaus (abuse.ch)", "UNREACHABLE", false, ms) to emptyList()
+        }
+    }
+
+    private data class CrtShResult(val firstCertDate: String, val firstCertAgeDays: Long?, val certCount: Int, val subdomains: List<String>)
+
+    private fun fetchCrtShInfo(rootDomain: String): CrtShResult {
+        return try {
+            val q = URLEncoder.encode("%.$rootDomain", "UTF-8")
+            val conn = (URL("https://crt.sh/?q=$q&output=json").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 4000
+                readTimeout = 4500
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "NullShield/3.7")
+            }
+            if (conn.responseCode !in 200..299) return CrtShResult("", null, 0, emptyList())
+            val raw = readBoundedText(conn, 200_000)
+            val arr = JSONArray(raw)
+            var earliest = ""
+            val subs = LinkedHashSet<String>()
+            for (i in 0 until minOf(arr.length(), 200)) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val nb = obj.optString("not_before", "").take(10)
+                if (nb.length == 10 && (earliest.isEmpty() || nb < earliest)) earliest = nb
+                val nameVal = obj.optString("name_value", "")
+                nameVal.lines().forEach { line ->
+                    val cleaned = line.trim().removePrefix("*.").lowercase(Locale.ROOT)
+                    if (cleaned.endsWith(rootDomain) && cleaned != rootDomain && subs.size < 12) {
+                        subs.add(cleaned)
+                    }
+                }
+            }
+            val age = if (earliest.length == 10) {
+                runCatching { ChronoUnit.DAYS.between(LocalDate.parse(earliest), LocalDate.now()) }.getOrNull()
+            } else null
+            CrtShResult(earliest, age, arr.length(), subs.toList())
+        } catch (_: Exception) {
+            CrtShResult("", null, 0, emptyList())
+        }
+    }
+
+    private fun inspectIp(ip: String): IpClusterInfo {
+        val isPrivate = ip.startsWith("127.") || ip.startsWith("10.") || ip.startsWith("192.168.") ||
+            ip.startsWith("169.254.") || ip == "::1" || ip.startsWith("fc") || ip.startsWith("fd") || ip.startsWith("fe80")
+        val ptr = runCatching {
+            val h = InetAddress.getByName(ip).canonicalHostName
+            if (h == ip) "" else h
+        }.getOrDefault("")
+        val info = if (!isPrivate) fetchJson("https://ipwho.is/$ip", acceptDnsJson = false) else null
+        val conn = info?.optJSONObject("connection")
+        val asn = conn?.optInt("asn", 0) ?: 0
+        val org = conn?.optString("org").orEmpty().ifBlank { conn?.optString("isp").orEmpty() }
+        val country = info?.optString("country", "").orEmpty()
+        val city = info?.optString("city", "").orEmpty()
+        val sec = info?.optJSONObject("security")
+        val proxyVpn = (sec?.optBoolean("proxy", false) == true) ||
+            (sec?.optBoolean("vpn", false) == true) ||
+            (sec?.optBoolean("tor", false) == true)
+        val orgLower = org.lowercase(Locale.ROOT)
+        val infraType = when {
+            isPrivate -> "PRIVATE / LAN"
+            proxyVpn -> "PROXY / VPN"
+            listOf("cloudflare", "akamai", "fastly", "cloudfront", "incapsula").any { it in orgLower } -> "CDN"
+            listOf("amazon", "aws", "google", "microsoft", "azure", "digitalocean", "hetzner", "ovh", "linode", "vultr", "contabo").any { it in orgLower } -> "CLOUD / HOSTING"
+            else -> "HOSTING / ISP"
+        }
+        return IpClusterInfo(ip, ptr, country, city, asn, org, proxyVpn, isPrivate, infraType)
+    }
+
+    private data class ActiveWebProbeResult(
+        val webGrade: String,
+        val headerChecks: List<SecurityCheckItem>,
+        val redirectChain: List<RedirectNode>,
+        val tlsProtocol: String,
+        val tlsCipher: String,
+        val tlsSubjectCn: String,
+        val tlsIssuer: String,
+        val tlsExpiresDays: Long?,
+        val tlsSanCount: Int,
+        val tlsSanSample: List<String>,
+        val serverBanner: String,
+        val hasRobotsTxt: Boolean?,
+        val hasSecurityTxt: Boolean?,
+        val htmlTitle: String,
+        val htmlTitleBrandMismatch: String,
+        val htmlHasPasswordForm: Boolean,
+        val htmlHasCardForm: Boolean,
+        val htmlExfilTargets: List<String>
+    )
+
+    private fun runActiveWebProbe(app: NullShieldApp, rawInput: String, domain: String, rootDomain: String): ActiveWebProbeResult {
+        val redirects = mutableListOf<RedirectNode>()
+        var currentUrl = if (rawInput.startsWith("http://", true) || rawInput.startsWith("https://", true)) rawInput else "https://$domain"
+        var finalConn: HttpURLConnection? = null
+        var tlsProto = ""
+        var tlsCipher = ""
+        var tlsCn = ""
+        var tlsIssuer = ""
+        var tlsExpDays: Long? = null
+        var sanCount = 0
+        val sanSample = mutableListOf<String>()
+
+        try {
+            for (step in 1..6) {
+                val urlObj = URL(currentUrl)
+                val host = urlObj.host.lowercase(Locale.ROOT)
+                val isHttps = urlObj.protocol.equals("https", true)
+                val isBlk = app.domainEngine.evaluate(host).action == DnsAction.BLOCKED
+                val conn = (urlObj.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 3500
+                    readTimeout = 4000
+                    instanceFollowRedirects = false
+                    requestMethod = "GET"
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) NullShield-Forensics/3.7")
+                    setRequestProperty("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
+                }
+                conn.connect()
+                val code = conn.responseCode
+                redirects.add(RedirectNode(step, code, host, currentUrl, isHttps, isBlk))
+
+                if (conn is HttpsURLConnection && tlsIssuer.isEmpty()) {
+                    tlsCipher = runCatching { conn.cipherSuite.orEmpty() }.getOrDefault("")
+                    tlsProto = if (tlsCipher.contains("TLS_AES") || tlsCipher.contains("CHACHA20")) "TLS 1.3" else "TLS 1.2"
+                    val cert = runCatching { conn.serverCertificates.firstOrNull() as? X509Certificate }.getOrNull()
+                    if (cert != null) {
+                        tlsIssuer = cert.issuerX500Principal?.name?.substringAfter("O=")?.substringBefore(",") ?: "Unknown CA"
+                        tlsCn = cert.subjectX500Principal?.name?.substringAfter("CN=")?.substringBefore(",") ?: host
+                        tlsExpDays = (cert.notAfter.time - System.currentTimeMillis()) / 86_400_000L
+                        runCatching {
+                            val sans = cert.subjectAlternativeNames
+                            if (sans != null) {
+                                sanCount = sans.size
+                                for (entry in sans) {
+                                    val name = entry.getOrNull(1)?.toString() ?: continue
+                                    if (sanSample.size < 8) sanSample.add(name)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val loc = conn.getHeaderField("Location")
+                if (code in 300..399 && !loc.isNullOrBlank()) {
+                    val nextUrl = if (loc.startsWith("http", true)) loc else URL(urlObj, loc).toString()
+                    conn.disconnect()
+                    currentUrl = nextUrl
+                } else {
+                    finalConn = conn
+                    break
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        val active = finalConn
+        val hsts = active?.getHeaderField("Strict-Transport-Security")
+        val csp = active?.getHeaderField("Content-Security-Policy")
+        val xfo = active?.getHeaderField("X-Frame-Options")
+        val xcto = active?.getHeaderField("X-Content-Type-Options")
+        val refPol = active?.getHeaderField("Referrer-Policy")
+        val permPol = active?.getHeaderField("Permissions-Policy")
+        val coop = active?.getHeaderField("Cross-Origin-Opener-Policy")
+        val serverBanner = listOfNotNull(
+            active?.getHeaderField("Server"),
+            active?.getHeaderField("X-Powered-By"),
+            if (active?.getHeaderField("CF-Ray") != null) "Cloudflare" else null
+        ).joinToString(" · ")
+
+        val headerChecks = listOf(
+            SecurityCheckItem("HSTS", if (hsts != null) (if ("preload" in hsts) "PRELOAD" else "ACTIVE") else "MISSING", passed = hsts != null),
+            SecurityCheckItem("CSP", if (csp != null) "ACTIVE" else "MISSING", passed = csp != null),
+            SecurityCheckItem("X-Frame-Opt", xfo?.take(12) ?: "MISSING", passed = xfo != null),
+            SecurityCheckItem("X-Content-Type", xcto?.take(12) ?: "MISSING", passed = xcto != null),
+            SecurityCheckItem("Referrer-Pol", refPol?.take(14) ?: "MISSING", passed = refPol != null, warnOnly = true),
+            SecurityCheckItem("Permissions", if (permPol != null) "ACTIVE" else "MISSING", passed = permPol != null, warnOnly = true),
+            SecurityCheckItem("COOP", coop?.take(12) ?: "NONE", passed = coop != null, warnOnly = true)
+        )
+
+        var hdrScore = 0
+        if (tlsIssuer.isNotEmpty()) hdrScore += 30
+        if (hsts != null) hdrScore += 20
+        if (csp != null) hdrScore += 20
+        if (xfo != null) hdrScore += 10
+        if (xcto != null) hdrScore += 10
+        if (refPol != null) hdrScore += 10
+        val webGrade = if (active == null) "ERR" else scoreToGrade(hdrScore)
+
+        // Safe passive HTML text scan (max 64 KB, zero JS execution)
+        var htmlTitle = ""
+        var titleMismatch = ""
+        var hasPwd = false
+        var hasCard = false
+        val exfils = LinkedHashSet<String>()
+
+        if (active != null) {
+            val contentType = active.contentType.orEmpty().lowercase(Locale.ROOT)
+            if (contentType.contains("html") || contentType.contains("text") || contentType.isEmpty()) {
+                val html = runCatching { readBoundedText(active, 65_536) }.getOrDefault("")
+                if (html.isNotEmpty()) {
+                    Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+                        .find(html)?.groupValues?.getOrNull(1)?.let {
+                            htmlTitle = it.replace(Regex("""\s+"""), " ").trim().take(100)
+                        }
+                    val htmlLower = html.lowercase(Locale.ROOT)
+                    hasPwd = Regex("""type\s*=\s*["']?password["']?""").containsMatchIn(htmlLower)
+                    hasCard = Regex("""(card.?number|cc-number|cvv|cvc|iban|expir|broj.?kartice|sigurnosni.?kod)""").containsMatchIn(htmlLower) &&
+                        htmlLower.contains("<input")
+
+                    if (htmlLower.contains("api.telegram.org/bot")) exfils.add("Telegram Bot API")
+                    if (htmlLower.contains("discord.com/api/webhooks")) exfils.add("Discord Webhook")
+
+                    // Check cross-domain <form action="https://otherdomain/...">
+                    Regex("""<form[^>]+action\s*=\s*["'](https?://[^"']+)["']""", RegexOption.IGNORE_CASE)
+                        .findAll(html).take(4).forEach { m ->
+                            val targetHost = runCatching { URL(m.groupValues[1]).host.lowercase(Locale.ROOT) }.getOrDefault("")
+                            if (targetHost.isNotEmpty() && !targetHost.endsWith(rootDomain)) {
+                                exfils.add("Cross-domain form -> $targetHost")
+                            }
+                        }
+
+                    // Check Title vs Brand Mismatch
+                    if (htmlTitle.isNotBlank()) {
+                        val titleLow = htmlTitle.lowercase(Locale.ROOT)
+                        for (brand in PROTECTED_BRANDS) {
+                            if (rootDomain == brand.officialDomain || domain.endsWith(".${brand.officialDomain}")) continue
+                            val matchedName = titleLow.contains(brand.displayName.lowercase(Locale.ROOT)) ||
+                                brand.tokens.any { it.length >= 4 && titleLow.contains(it) }
+                            if (matchedName) {
+                                titleMismatch = "${brand.displayName} (official: ${brand.officialDomain})"
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+            runCatching { active.disconnect() }
+        }
+
+        val hasRobots = quickHeadExists("https://$domain/robots.txt")
+        val hasSecTxt = quickHeadExists("https://$domain/.well-known/security.txt")
+
+        return ActiveWebProbeResult(
+            webGrade = webGrade,
+            headerChecks = headerChecks,
+            redirectChain = redirects,
+            tlsProtocol = tlsProto,
+            tlsCipher = tlsCipher,
+            tlsSubjectCn = tlsCn,
+            tlsIssuer = tlsIssuer,
+            tlsExpiresDays = tlsExpDays,
+            tlsSanCount = sanCount,
+            tlsSanSample = sanSample,
+            serverBanner = serverBanner,
+            hasRobotsTxt = hasRobots,
+            hasSecurityTxt = hasSecTxt,
+            htmlTitle = htmlTitle,
+            htmlTitleBrandMismatch = titleMismatch,
+            htmlHasPasswordForm = hasPwd,
+            htmlHasCardForm = hasCard,
+            htmlExfilTargets = exfils.toList()
+        )
+    }
+
+    private fun quickHeadExists(urlStr: String): Boolean? {
+        return try {
+            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 2000; readTimeout = 2000; requestMethod = "HEAD"
+                setRequestProperty("User-Agent", "NullShield/3.7")
+            }
+            val ok = conn.responseCode in 200..299
+            conn.disconnect()
+            ok
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun readBoundedText(conn: HttpURLConnection, maxBytes: Int): String {
+        val stream = runCatching { conn.inputStream }.getOrNull() ?: return ""
+        val buf = ByteArray(4096)
+        val out = ByteArrayOutputStream()
+        var total = 0
+        stream.use { ins ->
+            while (total < maxBytes) {
+                val r = ins.read(buf, 0, minOf(buf.size, maxBytes - total))
+                if (r <= 0) break
+                out.write(buf, 0, r)
+                total += r
+            }
+        }
+        return out.toString("UTF-8")
+    }
+
+    private fun fetchDnsJson(domain: String, type: String): JSONObject? {
+        return fetchJson("https://cloudflare-dns.com/dns-query?name=$domain&type=$type", acceptDnsJson = true)
+    }
+
+    private fun fetchJson(urlStr: String, acceptDnsJson: Boolean): JSONObject? {
+        return try {
+            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 3500
+                readTimeout = 3500
+                instanceFollowRedirects = true
+                setRequestProperty("Accept", if (acceptDnsJson) "application/dns-json" else "application/json")
+                setRequestProperty("User-Agent", "NullShield/3.7")
+            }
+            if (conn.responseCode in 200..299) {
+                JSONObject(readBoundedText(conn, 150_000))
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractAnswers(json: JSONObject?, types: Set<Int>): List<String> {
+        val arr = json?.optJSONArray("Answer") ?: return emptyList()
+        val out = ArrayList<String>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optInt("type", 0) in types) {
+                val data = o.optString("data", "").trim().trim('"').trimEnd('.')
+                if (data.isNotBlank() && data !in out) out.add(data)
+            }
+        }
+        return out
+    }
+
+    private fun extractMinTtl(json: JSONObject?): Int {
+        val arr = json?.optJSONArray("Answer") ?: return -1
+        var minTtl = Int.MAX_VALUE
+        for (i in 0 until arr.length()) {
+            val ttl = arr.optJSONObject(i)?.optInt("TTL", -1) ?: -1
+            if (ttl > 0 && ttl < minTtl) minTtl = ttl
+        }
+        return if (minTtl == Int.MAX_VALUE) -1 else minTtl
+    }
+
+    private fun scoreToGrade(pts: Int): String = when {
+        pts >= 92 -> "A+"
+        pts >= 80 -> "A"
+        pts >= 65 -> "B"
+        pts >= 50 -> "C"
+        pts >= 35 -> "D"
+        else -> "F"
+    }
+
+    private fun computeEntropy(s: String): Double {
+        if (s.isEmpty()) return 0.0
+        val counts = HashMap<Char, Int>()
+        for (c in s) counts[c] = (counts[c] ?: 0) + 1
+        val len = s.length.toDouble()
+        val ln2 = ln(2.0)
+        var ent = 0.0
+        for (c in counts.values) {
+            val p = c / len
+            ent -= p * (ln(p) / ln2)
+        }
+        return ent
+    }
+}

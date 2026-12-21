@@ -170,4 +170,8 @@
     <string name="stale_lists_warning_title">Blocklists Outdated</string>
     <string name="dry_run_profile_label">Profile Dry-Run Simulator</string>
     <string name="nav_site">Site</string>
+    <string name="share_check_label">Check Link in NullShield</string>
+    <string name="site_analysis_title">Site Analysis</string>
+    <string name="site_mode_stealth">STEALTH</string>
+    <string name="site_mode_active">ACTIVE</string>
 </resources>

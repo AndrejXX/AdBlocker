@@ -18,6 +18,7 @@ import androidx.core.os.LocaleListCompat
 import com.nullshield.dns.data.ActivityLogBuffer
 import com.nullshield.dns.data.AppConfig
 import com.nullshield.dns.data.ConfigStore
+import com.nullshield.dns.data.SiteAnalysisHistoryStore
 import com.nullshield.dns.data.VpnStatus
 import com.nullshield.dns.engine.DnsCache
 import com.nullshield.dns.engine.DomainEngine
@@ -55,6 +56,8 @@ class NullShieldApp : Application() {
         private set
     lateinit var listSyncManager: ListSyncManager
         private set
+    lateinit var siteHistoryStore: SiteAnalysisHistoryStore
+        private set
 
     private val uidAppCache = ConcurrentHashMap<Int, Pair<String, String>>()
     private val watchlistAlertThrottle = ConcurrentHashMap<String, Long>()
@@ -79,6 +82,7 @@ class NullShieldApp : Application() {
         dnsCache = DnsCache(maxEntries = 2048)
         activityLog = ActivityLogBuffer(this, initialCapacity = configStore.current.logCapacity)
         listSyncManager = ListSyncManager(this, configStore, domainEngine, dnsCache)
+        siteHistoryStore = SiteAnalysisHistoryStore(this)
 
         installCrashLogger()
         runCatching { applyAppLanguage(configStore.current.appLanguage) }
