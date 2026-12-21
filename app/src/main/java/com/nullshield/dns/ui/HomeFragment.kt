@@ -744,6 +744,16 @@ class HomeFragment : Fragment() {
 
         binding.cardPrivateDnsWarning.visibility = if (rt.privateDnsActive) View.VISIBLE else View.GONE
         binding.cardCaptivePortal.visibility = if (rt.captivePortalDetected) View.VISIBLE else View.GONE
+        val staleDays = 3L
+        val isStale = cfg.lastGlobalSyncMs > 0L && (System.currentTimeMillis() - cfg.lastGlobalSyncMs) > staleDays * 86_400_000L
+        binding.cardStaleListsWarning.visibility = if (isStale) View.VISIBLE else View.GONE
+        if (isStale) {
+            val daysAgo = ((System.currentTimeMillis() - cfg.lastGlobalSyncMs) / 86_400_000L)
+            binding.tvStaleListsDesc.text = "Last sync was ${daysAgo}d ago · Tap to sync now"
+            binding.cardStaleListsWarning.setOnClickListener {
+                app.appScope.launch { app.listSyncManager.syncAll(forceRecompile = false) }
+            }
+        }
 
         val showTrusted = cfg.trustedWifiEnabled && rt.trustedWifiBypass && rt.vpnStatus == VpnStatus.ACTIVE
         binding.cardTrustedWifiBanner.visibility = if (showTrusted) View.VISIBLE else View.GONE

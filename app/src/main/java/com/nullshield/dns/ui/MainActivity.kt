@@ -167,7 +167,9 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_ACTIVE_TAB, activeTabIndex)
         outState.putBoolean(STATE_UNLOCKED, isUnlockedThisSession)
+            handleShortcutIntent(intent)
     }
+
 
     private fun applyActivityTheme(theme: AppThemeSpec) {
         binding.root.setBackgroundColor(theme.bg)

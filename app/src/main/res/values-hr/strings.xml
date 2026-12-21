@@ -48,4 +48,12 @@
     <string name="auto_backup_label">Automatski JSON backup</string>
     <string name="export_json">Izvezi JSON</string>
     <string name="import_json">Uvezi JSON</string>
+    <string name="shortcut_pause_5m_short">Pauza 5m</string>
+    <string name="shortcut_pause_5m_long">Pauziraj zaštitu na 5 minuta</string>
+    <string name="shortcut_safe_mode_short">Safe Mode</string>
+    <string name="shortcut_safe_mode_long">Safe Mode (Light na 10m)</string>
+    <string name="shortcut_analyzer_short">Analiza sitea</string>
+    <string name="shortcut_analyzer_long">Dubinska analiza sitea i malwarea</string>
+    <string name="stale_lists_warning_title">Liste su zastarjele</string>
+    <string name="dry_run_profile_label">Simulacija profila (Dry-Run)</string>
 </resources>

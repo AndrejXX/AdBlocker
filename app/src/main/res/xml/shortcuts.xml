@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="pause_5m"
+        android:enabled="true"
+        android:icon="@drawable/ic_tile_shield"
+        android:shortcutShortLabel="@string/shortcut_pause_5m_short"
+        android:shortcutLongLabel="@string/shortcut_pause_5m_long">
+        <intent
+            android:action="com.nullshield.dns.SHORTCUT_PAUSE_5M"
+            android:targetClass="com.nullshield.dns.ui.MainActivity"
+            android:targetPackage="com.nullshield.dns" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="safe_mode_10m"
+        android:enabled="true"
+        android:icon="@drawable/ic_shield_filled"
+        android:shortcutShortLabel="@string/shortcut_safe_mode_short"
+        android:shortcutLongLabel="@string/shortcut_safe_mode_long">
+        <intent
+            android:action="com.nullshield.dns.SHORTCUT_SAFE_MODE"
+            android:targetClass="com.nullshield.dns.ui.MainActivity"
+            android:targetPackage="com.nullshield.dns" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="site_analyzer"
+        android:enabled="true"
+        android:icon="@drawable/ic_dns"
+        android:shortcutShortLabel="@string/shortcut_analyzer_short"
+        android:shortcutLongLabel="@string/shortcut_analyzer_long">
+        <intent
+            android:action="com.nullshield.dns.SHORTCUT_ANALYZER"
+            android:targetClass="com.nullshield.dns.ui.MainActivity"
+            android:targetPackage="com.nullshield.dns" />
+    </shortcut>
+</shortcuts>

@@ -161,4 +161,12 @@
     <string name="day_night_theme_label">Auto Day / Night Theme Pair</string>
     <string name="security_health_label">Security Health Score</string>
     <string name="retry_throttle_label">Auto-Throttle Retry Storms (Battery)</string>
+    <string name="shortcut_pause_5m_short">Pause 5m</string>
+    <string name="shortcut_pause_5m_long">Pause protection for 5 minutes</string>
+    <string name="shortcut_safe_mode_short">Safe Mode</string>
+    <string name="shortcut_safe_mode_long">Safe Mode (Light for 10m)</string>
+    <string name="shortcut_analyzer_short">Site Analyzer</string>
+    <string name="shortcut_analyzer_long">Deep Site &amp; Malware Analyzer</string>
+    <string name="stale_lists_warning_title">Blocklists Outdated</string>
+    <string name="dry_run_profile_label">Profile Dry-Run Simulator</string>
 </resources>

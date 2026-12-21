@@ -58,6 +58,7 @@ class ActivityLogBuffer(
     private val appBlockCounts = HashMap<String, Long>()
     private val appLabels = HashMap<String, String>()
     private val seenDomains = LinkedHashSet<String>(1024)
+    private val seenDomains30d = LinkedHashMap<String, Long>(2048)
     private var screenOffBlockedToday = 0L
     private var newDomainsToday = 0
     private val appScreenOffBlockCounts = HashMap<String, Long>()
@@ -104,6 +105,16 @@ class ActivityLogBuffer(
 
         synchronized(lock) {
             val normDomain = domain.trimEnd('.').lowercase(Locale.ROOT)
+            val cutoff30d = nowMs - 30L * 86_400_000L
+            val prev30 = seenDomains30d[normDomain]
+            val isFirstIn30d = normDomain.isNotEmpty() && (prev30 == null || prev30 < cutoff30d)
+            if (normDomain.isNotEmpty()) {
+                seenDomains30d[normDomain] = nowMs
+                if (seenDomains30d.size > 6000) {
+                    val it = seenDomains30d.entries.iterator()
+                    repeat(500) { if (it.hasNext()) { it.next(); it.remove() } }
+                }
+            }
             val isFirstSeen = if (normDomain.isNotEmpty() && !seenDomains.contains(normDomain)) {
                 if (seenDomains.size >= MAX_SEEN_DOMAINS) {
                     val iter = seenDomains.iterator()
@@ -127,6 +138,7 @@ class ActivityLogBuffer(
                 appPackage = appPackage,
                 appLabel = appLabel,
                 isFirstSeen = isFirstSeen,
+                isFirstIn30d = isFirstIn30d,
                 isScreenOff = isScreenOff,
                 isWatchlisted = isWatchlisted
             )
@@ -361,6 +373,7 @@ class ActivityLogBuffer(
             appLabels.clear()
             appRecentBlockedTimestamps.clear()
             seenDomains.clear()
+            seenDomains30d.clear()
             screenOffBlockedToday = 0L
             newDomainsToday = 0
             appScreenOffBlockCounts.clear()

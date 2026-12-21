@@ -92,7 +92,8 @@ class FiltersFragment : Fragment() {
         }
 
         binding.helpPrivacyPacks.setOnClickListener { HelpDialog.show(requireContext(), HelpDialog.PRIVACY_PACKS_TITLE, HelpDialog.PRIVACY_PACKS_MSG) }
-        binding.btnListOptimizer.setOnClickListener { showListOptimizerDialog() }
+        binding.btnListOptimizer.setOnClickListener { showDryRunSimulatorDialog() }
+        binding.btnListOptimizer.setOnLongClickListener { showListOptimizerDialog(); true }
         binding.btnImportLocalList.setOnClickListener { localListLauncher.launch(arrayOf("text/plain", "*/*")) }
 
         binding.helpFilterProfile.setOnClickListener {
@@ -505,6 +506,43 @@ class FiltersFragment : Fragment() {
             row.root.setOnClickListener { Toast.makeText(ctx, pack.description, Toast.LENGTH_SHORT).show() }
             binding.containerPrivacyPacks.addView(row.root)
         }
+    }
+
+    private fun showDryRunSimulatorDialog() {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val options = listOf(
+            FilterProfile.LIGHT, FilterProfile.BALANCED, FilterProfile.STRICT
+        ).map { prof ->
+            val targetIds = when (prof) {
+                FilterProfile.LIGHT -> com.nullshield.dns.data.DefaultSources.LIGHT_IDS
+                FilterProfile.BALANCED -> com.nullshield.dns.data.DefaultSources.BALANCED_IDS
+                FilterProfile.STRICT -> com.nullshield.dns.data.DefaultSources.STRICT_IDS
+                FilterProfile.CUSTOM -> emptySet()
+            }
+            val estRules = cfg.sources.filter { it.isBuiltIn && it.id in targetIds }.sumOf { it.domainCount }
+            val delta = estRules - cfg.compiledRuleCount
+            val sign = if (delta >= 0) "+" else ""
+            StyledOptionItem(
+                id = prof.name,
+                title = "${prof.name} (~${numFmt.format(estRules)} rules)",
+                subtitle = "Delta vs active: $sign${numFmt.format(delta)} rules",
+                description = "${targetIds.size} built-in lists · Tap to apply profile",
+                topBadge = if (prof == cfg.profile) "ACTIVE" else "SIMULATE",
+                topBadgeHighlight = prof == cfg.profile
+            )
+        }
+        StyledDialogHelper.showSingleChoice(
+            context = ctx, theme = AppThemeCatalog.byId(cfg.themeId),
+            title = "Dry-Run Profile Simulator", subtitle = "PREVIEW IMPACT BEFORE SWITCHING",
+            iconRes = R.drawable.ic_shield_filled, options = options, selectedId = cfg.profile.name,
+            instantSelect = true, cancelButtonText = "Close",
+            onApply = { chosen ->
+                val target = runCatching { FilterProfile.valueOf(chosen.id) }.getOrNull() ?: return@showSingleChoice
+                app.configStore.applyProfile(target)
+                app.appScope.launch { app.listSyncManager.syncAll(forceRecompile = false) }
+            }
+        )
     }
 
     private fun showListOptimizerDialog() {

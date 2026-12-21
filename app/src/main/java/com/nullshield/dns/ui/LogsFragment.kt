@@ -685,6 +685,18 @@ class LogsFragment : Fragment() {
             holder.binding.tvLogMeta.setTextColor(theme.textSecondary)
 
             if (row.isFirstSeen) {
+                holder.binding.tvLogNewBadge.text = "NEW"
+                holder.binding.tvLogNewBadge.visibility = View.VISIBLE
+                val newBg = ColorUtils.blendARGB(theme.surface, theme.info, if (theme.isLight) 0.14f else 0.22f)
+                holder.binding.tvLogNewBadge.background = ThemeStyler.pillDrawable(ctx, theme, newBg, theme.info)
+                holder.binding.tvLogNewBadge.setTextColor(theme.info)
+            } else if (entry.isFirstIn30d) {
+                holder.binding.tvLogNewBadge.text = "30D"
+                holder.binding.tvLogNewBadge.visibility = View.VISIBLE
+                val bg30 = ColorUtils.blendARGB(theme.surface, theme.accentSecondary, if (theme.isLight) 0.12f else 0.18f)
+                holder.binding.tvLogNewBadge.background = ThemeStyler.pillDrawable(ctx, theme, bg30, theme.accentSecondary)
+                holder.binding.tvLogNewBadge.setTextColor(theme.accentSecondary)
+            } else if (false) {
                 holder.binding.tvLogNewBadge.visibility = View.VISIBLE
                 val newBg = ColorUtils.blendARGB(theme.surface, theme.info, if (theme.isLight) 0.14f else 0.22f)
                 holder.binding.tvLogNewBadge.background = ThemeStyler.pillDrawable(ctx, theme, newBg, theme.info)

@@ -813,6 +813,7 @@ data class DnsLogEntry(
     val appPackage: String = "",
     val appLabel: String = "",
     val isFirstSeen: Boolean = false,
+    val isFirstIn30d: Boolean = false,
     val isScreenOff: Boolean = false,
     val isWatchlisted: Boolean = false
 )
