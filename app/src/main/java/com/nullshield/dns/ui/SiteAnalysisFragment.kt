@@ -236,8 +236,8 @@ class SiteAnalysisFragment : Fragment() {
         for (item in filtered) {
             val card = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                clickable = true
-                focusable = true
+                isClickable = true
+                isFocusable = true
                 val pH = (13 * dp).toInt()
                 val pV = (11 * dp).toInt()
                 setPadding(pH, pV, pH, pV)
