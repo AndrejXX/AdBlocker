@@ -14,23 +14,13 @@ android {
         versionCode = 21
         versionName = "3.2.0"
     }
-
-    signingConfigs {
-        create("release") {
-            val envPath = System.getenv("SIGNING_KEYSTORE_PATH")
-            val defaultFile = rootProject.file("signing/secret.jks")
-            storeFile = if (!envPath.isNullOrBlank()) file(envPath) else defaultFile
-            storePassword = System.getenv("KEYSTORE_PASSWORD").takeUnless { it.isNullOrBlank() } ?: "HudBrowser2026"
-            keyAlias = System.getenv("KEY_ALIAS").takeUnless { it.isNullOrBlank() } ?: "hudbrowser"
-            keyPassword = System.getenv("KEY_PASSWORD").takeUnless { it.isNullOrBlank() } ?: "HudBrowser2026"
-        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

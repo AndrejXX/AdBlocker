@@ -5,8 +5,6 @@
 # Android entry points & components
 -keep class com.nullshield.dns.NullShieldApp { *; }
 -keep class com.nullshield.dns.vpn.** { *; }
--keep class com.nullshield.dns.vpn.BridgeReceiver { *; }
--keep class com.nullshield.dns.vpn.NullShieldBridgeProvider { *; }
 -keep class com.nullshield.dns.sync.SyncWorker { *; }
 -keep class com.nullshield.dns.widget.NullShieldWidgetProvider { *; }
 -keep class com.nullshield.dns.ui.MainActivity { *; }
