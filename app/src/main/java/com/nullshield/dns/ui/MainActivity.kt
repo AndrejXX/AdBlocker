@@ -245,7 +245,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun navigateToTab(index: Int) {
-        if (index !in 0..4) return
+        if (index !in 0..5) return
         if (index == activeTabIndex) {
             positionCapsuleIndicator(index, animate = false)
             return
@@ -316,7 +316,7 @@ class MainActivity : AppCompatActivity() {
         }
         binding.capsuleIndicator.background = pillBg
 
-        for (i in 0..4) {
+        for (i in 0..5) {
             val selected = (i == activeTabIndex)
             val tint = if (selected) activeColor else inactiveColor
             tabIcons[i].setColorFilter(tint)

@@ -11,8 +11,8 @@ android {
         applicationId = "com.nullshield.dns"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "3.6.7"
+        versionCode = 35
+        versionName = "3.6.8"
     }
 
     signingConfigs {
