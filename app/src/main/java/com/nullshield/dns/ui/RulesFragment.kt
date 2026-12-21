@@ -28,6 +28,7 @@ import com.nullshield.dns.data.AppDnsPolicy
 import com.nullshield.dns.data.DnsRewriteRule
 import com.nullshield.dns.data.DomainRule
 import com.nullshield.dns.data.RuleMatchType
+import com.nullshield.dns.data.UpstreamPresets
 import com.nullshield.dns.databinding.FragmentRulesBinding
 import com.nullshield.dns.databinding.ItemAppEntryBinding
 import com.nullshield.dns.databinding.ItemDomainRuleBinding
@@ -57,12 +58,14 @@ class RulesFragment : Fragment() {
     private data class AppRowModel(
         val entry: AppEntry,
         val policy: AppDnsPolicy,
-        val themeId: String
+        val themeId: String,
+        val isSelected: Boolean = false
     )
 
     private data class DomainRowModel(
         val rule: DomainRule,
-        val themeId: String
+        val themeId: String,
+        val isSelected: Boolean = false
     )
 
     private data class RewriteRowModel(
@@ -76,11 +79,15 @@ class RulesFragment : Fragment() {
     private val app: NullShieldApp
         get() = requireActivity().application as NullShieldApp
 
-    private var currentTab = RulesTab.WHITELIST
+    private var currentTab = RulesTab.APPS
     private var pendingOpenApps = false
     private var installedApps: List<AppEntry> = emptyList()
     private var appsLoaded = false
     private var appSearchQuery = ""
+    private var ruleSearchQuery = ""
+    private var selectedRuleExpiryDays = 0
+    private val selectedBulkRules = LinkedHashSet<String>()
+    private val selectedBulkApps = LinkedHashSet<String>()
     private var showSystemApps = false
     private var vpnReloadJob: Job? = null
     private var currentTheme: AppThemeSpec = AppThemeCatalog.byId(AppThemeCatalog.DEFAULT_THEME_ID)
@@ -145,9 +152,31 @@ class RulesFragment : Fragment() {
             HelpDialog.show(requireContext(), HelpDialog.APP_CONTROL_TITLE, HelpDialog.APP_CONTROL_MSG)
         }
 
-        binding.btnOpenRuleTester.setOnClickListener {
-            DomainTesterDialog.show(requireContext(), app)
+        binding.btnRefreshRules.setOnClickListener {
+            app.configStore.pruneExpiredRules()
+            if (currentTab == RulesTab.APPS) {
+                appsLoaded = false
+                loadInstalledApps()
+            } else {
+                renderCurrentData()
+            }
+            Toast.makeText(requireContext(), "List refreshed", Toast.LENGTH_SHORT).show()
         }
+
+        binding.btnOpenRuleTester.setOnClickListener { DomainTesterDialog.show(requireContext(), app) }
+
+        binding.btnRuleExpiry.setOnClickListener {
+            selectedRuleExpiryDays = when (selectedRuleExpiryDays) { 0 -> 1; 1 -> 7; 7 -> 30; else -> 0 }
+            binding.btnRuleExpiry.text = when (selectedRuleExpiryDays) { 1 -> "24H"; 7 -> "7D"; 30 -> "30D"; else -> "PERM" }
+        }
+
+        binding.etSearchDomainRules.doAfterTextChanged { txt ->
+            ruleSearchQuery = txt?.toString()?.trim()?.lowercase(Locale.ROOT) ?: ""
+            renderCurrentData()
+        }
+
+        binding.btnBulkCancel.setOnClickListener { clearBulkSelection() }
+        binding.btnBulkApply.setOnClickListener { handleBulkAction() }
 
         binding.btnClearTempAllows.setOnClickListener {
             app.domainEngine.clearAllTemporaryAllows()
@@ -159,13 +188,12 @@ class RulesFragment : Fragment() {
 
         domainAdapter = DomainRuleAdapter(
             themeProvider = { currentTheme },
-            onEditNote = { rule -> showEditRuleNoteDialog(rule) },
+            onEditNote = { rule ->
+                if (selectedBulkRules.isNotEmpty()) toggleBulkRule(rule.domain) else showEditRuleNoteDialog(rule)
+            },
+            onLongClick = { rule -> toggleBulkRule(rule.domain) },
             onDelete = { rule ->
-                if (currentTab == RulesTab.WHITELIST) {
-                    app.configStore.removeWhitelist(rule.domain)
-                } else {
-                    app.configStore.removeBlacklist(rule.domain)
-                }
+                if (currentTab == RulesTab.WHITELIST) app.configStore.removeWhitelist(rule.domain) else app.configStore.removeBlacklist(rule.domain)
             }
         )
         binding.rvDomainRules.layoutManager = LinearLayoutManager(requireContext())
@@ -181,8 +209,9 @@ class RulesFragment : Fragment() {
         appsAdapter = AppsAdapter(
             themeProvider = { currentTheme },
             onAppClick = { entry, currentPolicy ->
-                showAppPolicyPickerDialog(entry, currentPolicy)
-            }
+                if (selectedBulkApps.isNotEmpty()) toggleBulkApp(entry.packageName) else showAppPolicyPickerDialog(entry, currentPolicy)
+            },
+            onAppLongClick = { entry -> toggleBulkApp(entry.packageName) }
         )
         binding.rvApps.layoutManager = LinearLayoutManager(requireContext())
         binding.rvApps.itemAnimator = null
@@ -195,6 +224,7 @@ class RulesFragment : Fragment() {
                 R.id.chipTabApps -> RulesTab.APPS
                 else -> RulesTab.WHITELIST
             }
+            clearBulkSelection()
             renderTabVisibility()
             renderCurrentData()
         }
@@ -203,10 +233,11 @@ class RulesFragment : Fragment() {
             val raw = binding.etAddDomain.text?.toString() ?: ""
             val note = binding.etAddDomainNote.text?.toString()?.trim() ?: ""
             val includeSub = binding.switchIncludeSubdomains.isChecked
+            val expMs = if (selectedRuleExpiryDays > 0) System.currentTimeMillis() + selectedRuleExpiryDays * 86_400_000L else 0L
             val ok = if (currentTab == RulesTab.WHITELIST) {
-                app.configStore.addWhitelist(raw, includeSub, note)
+                app.configStore.addWhitelist(raw, includeSub, note, expMs)
             } else {
-                app.configStore.addBlacklist(raw, includeSub, note)
+                app.configStore.addBlacklist(raw, includeSub, note, expMs)
             }
             if (ok) {
                 binding.etAddDomain.text?.clear()
@@ -347,6 +378,24 @@ class RulesFragment : Fragment() {
                 title = "Block All DNS",
                 description = if (supportsUid) "Kill-Switch: no DNS / internet access for this app" else "Requires Android 10+",
                 topBadge = "KILL-SWITCH"
+            ),
+            StyledOptionItem(
+                id = "__custom_dns__",
+                title = "Per-App Custom DNS",
+                subtitle = "Current: " + (app.configStore.current.appCustomDnsMap[entry.packageName]?.let { id ->
+                    UpstreamPresets.allAvailable(app.configStore.current).firstOrNull { it.id == id }?.shortName
+                } ?: "System Default"),
+                isActionRow = true,
+                actionHint = "EDIT",
+                actionIconRes = R.drawable.ic_dns
+            ),
+            StyledOptionItem(
+                id = "__watchlist__",
+                title = if (entry.packageName in app.configStore.current.watchlistApps) "Unpin from Watchlist" else "Pin to Watchlist",
+                description = "Receive alert whenever this app makes DNS requests",
+                isActionRow = true,
+                actionHint = if (entry.packageName in app.configStore.current.watchlistApps) "PINNED" else "OFF",
+                actionIconRes = R.drawable.ic_warning
             )
         )
 
@@ -360,6 +409,15 @@ class RulesFragment : Fragment() {
             options = options,
             selectedId = currentPolicy.name,
             applyButtonText = "APPLY POLICY",
+            onActionRowClick = { item ->
+                when (item.id) {
+                    "__custom_dns__" -> showPerAppDnsDialog(entry)
+                    "__watchlist__" -> {
+                        val added = app.configStore.toggleWatchlistApp(entry.packageName)
+                        Toast.makeText(ctx, if (added) "Pinned ${entry.label} to Watchlist" else "Unpinned ${entry.label}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
             onApply = { chosen ->
                 val nextPolicy = runCatching { AppDnsPolicy.valueOf(chosen.id) }.getOrDefault(AppDnsPolicy.FILTER)
                 if (!supportsUid && (nextPolicy == AppDnsPolicy.LIGHT || nextPolicy == AppDnsPolicy.BLOCK_ALL)) {
@@ -369,6 +427,77 @@ class RulesFragment : Fragment() {
                 applyAppPolicy(entry, nextPolicy)
             }
         )
+    }
+
+    private fun showPerAppDnsDialog(entry: AppEntry) {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val available = UpstreamPresets.allAvailable(cfg)
+        val curId = cfg.appCustomDnsMap[entry.packageName] ?: ""
+        val options = mutableListOf(StyledOptionItem("", "System Default DNS", description = "Use NullShield global primary DNS", topBadge = "DEFAULT"))
+        available.forEach { p -> options.add(StyledOptionItem(p.id, p.shortName, subtitle = p.endpoint, topBadge = p.protocol.name)) }
+        StyledDialogHelper.showSingleChoice(
+            context = ctx, theme = currentTheme, title = "Custom DNS · ${entry.label}", subtitle = "PER-APP UPSTREAM OVERRIDE",
+            iconRes = R.drawable.ic_dns, options = options, selectedId = curId, applyButtonText = "SAVE DNS",
+            onApply = { chosen ->
+                app.configStore.setAppCustomDns(entry.packageName, chosen.id.ifBlank { null })
+                Toast.makeText(ctx, "${entry.label} DNS: ${chosen.title}", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    private fun toggleBulkRule(domain: String) {
+        if (domain in selectedBulkRules) selectedBulkRules.remove(domain) else selectedBulkRules.add(domain)
+        updateBulkBar(); renderCurrentData()
+    }
+
+    private fun toggleBulkApp(pkg: String) {
+        if (pkg in selectedBulkApps) selectedBulkApps.remove(pkg) else selectedBulkApps.add(pkg)
+        updateBulkBar(); renderCurrentData()
+    }
+
+    private fun clearBulkSelection() {
+        selectedBulkRules.clear(); selectedBulkApps.clear()
+        updateBulkBar(); renderCurrentData()
+    }
+
+    private fun updateBulkBar() {
+        val count = if (currentTab == RulesTab.APPS) selectedBulkApps.size else selectedBulkRules.size
+        if (count == 0) { binding.barBulkActions.visibility = View.GONE; return }
+        binding.barBulkActions.visibility = View.VISIBLE
+        binding.tvBulkCount.text = "$count selected"
+        binding.btnBulkApply.text = if (currentTab == RulesTab.APPS) "SET POLICY" else "DELETE ($count)"
+    }
+
+    private fun handleBulkAction() {
+        if (currentTab == RulesTab.APPS && selectedBulkApps.isNotEmpty()) {
+            val pkgs = selectedBulkApps.toSet()
+            val options = listOf(
+                StyledOptionItem(AppDnsPolicy.FILTER.name, "Full Filtering", description = "Apply full blocklists to ${pkgs.size} apps"),
+                StyledOptionItem(AppDnsPolicy.LIGHT.name, "Light Filtering", description = "Ads only for ${pkgs.size} apps"),
+                StyledOptionItem(AppDnsPolicy.BYPASS.name, "Bypass VPN", description = "Exclude ${pkgs.size} apps from tunnel"),
+                StyledOptionItem(AppDnsPolicy.BLOCK_ALL.name, "Block All DNS", description = "Kill-Switch for ${pkgs.size} apps")
+            )
+            StyledDialogHelper.showSingleChoice(
+                context = requireContext(), theme = currentTheme, title = "Bulk App Policy (${pkgs.size})", subtitle = "APPLY TO SELECTED APPS",
+                iconRes = R.drawable.ic_shield_filled, options = options, selectedId = AppDnsPolicy.LIGHT.name, applyButtonText = "APPLY ALL",
+                onApply = { chosen ->
+                    val pol = runCatching { AppDnsPolicy.valueOf(chosen.id) }.getOrDefault(AppDnsPolicy.FILTER)
+                    app.configStore.bulkSetAppPolicy(pkgs, pol)
+                    if (pol == AppDnsPolicy.BYPASS) scheduleDebouncedVpnReload()
+                    if (pol == AppDnsPolicy.LIGHT && !app.domainEngine.hasLightDatabaseOnDisk()) {
+                        app.appScope.launch { app.listSyncManager.syncLightDatabase(forceDownload = true) }
+                    }
+                    Toast.makeText(requireContext(), "Updated ${pkgs.size} apps -> ${pol.name}", Toast.LENGTH_SHORT).show()
+                    clearBulkSelection()
+                }
+            )
+        } else if (selectedBulkRules.isNotEmpty()) {
+            val doms = selectedBulkRules.toSet()
+            app.configStore.bulkDeleteRules(doms, currentTab == RulesTab.WHITELIST)
+            Toast.makeText(requireContext(), "Deleted ${doms.size} rules", Toast.LENGTH_SHORT).show()
+            clearBulkSelection()
+        }
     }
 
     private fun applyAppPolicy(entry: AppEntry, nextPolicy: AppDnsPolicy) {
@@ -450,12 +579,14 @@ class RulesFragment : Fragment() {
         val tid = currentTheme.id
         when (currentTab) {
             RulesTab.WHITELIST -> {
-                domainAdapter.submitList(cfg.userWhitelist.map { DomainRowModel(it, tid) })
-                binding.tvEmptyRules.visibility = if (cfg.userWhitelist.isEmpty()) View.VISIBLE else View.GONE
+                val filtered = cfg.userWhitelist.filter { ruleSearchQuery.isEmpty() || it.domain.contains(ruleSearchQuery, true) || it.note.contains(ruleSearchQuery, true) }
+                domainAdapter.submitList(filtered.map { DomainRowModel(it, tid, it.domain in selectedBulkRules) })
+                binding.tvEmptyRules.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
             }
             RulesTab.BLACKLIST -> {
-                domainAdapter.submitList(cfg.userBlacklist.map { DomainRowModel(it, tid) })
-                binding.tvEmptyRules.visibility = if (cfg.userBlacklist.isEmpty()) View.VISIBLE else View.GONE
+                val filtered = cfg.userBlacklist.filter { ruleSearchQuery.isEmpty() || it.domain.contains(ruleSearchQuery, true) || it.note.contains(ruleSearchQuery, true) }
+                domainAdapter.submitList(filtered.map { DomainRowModel(it, tid, it.domain in selectedBulkRules) })
+                binding.tvEmptyRules.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
             }
             RulesTab.REWRITES -> {
                 rewriteAdapter.submitList(cfg.dnsRewrites.map { RewriteRowModel(it, tid) })
@@ -547,6 +678,7 @@ class RulesFragment : Fragment() {
     private class DomainRuleAdapter(
         private val themeProvider: () -> AppThemeSpec,
         private val onEditNote: (DomainRule) -> Unit,
+        private val onLongClick: (DomainRule) -> Unit,
         private val onDelete: (DomainRule) -> Unit
     ) : ListAdapter<DomainRowModel, DomainRuleAdapter.VH>(DIFF) {
 
@@ -560,7 +692,11 @@ class RulesFragment : Fragment() {
             val rule = row.rule
             val ctx = holder.binding.root.context
             val theme = themeProvider()
-            holder.binding.root.background = ThemeStyler.cardDrawable(ctx, theme)
+            holder.binding.root.background = if (row.isSelected) {
+                ThemeStyler.pillDrawable(ctx, theme, ColorUtils.blendARGB(theme.surface, theme.accent, 0.22f), theme.accent)
+            } else {
+                ThemeStyler.cardDrawable(ctx, theme)
+            }
             holder.binding.tvRuleDomain.setTextColor(theme.textPrimary)
             holder.binding.tvRuleScope.setTextColor(theme.textSecondary)
             holder.binding.btnDeleteRule.setColorFilter(theme.textSecondary)
@@ -590,7 +726,13 @@ class RulesFragment : Fragment() {
             } else {
                 holder.binding.tvRuleNote.visibility = View.GONE
             }
+            if (rule.expiresAtMs > 0L) {
+                val remHrs = ((rule.expiresAtMs - System.currentTimeMillis()).coerceAtLeast(0L) / 3_600_000L)
+                val expLabel = if (remHrs >= 24L) "${remHrs / 24L}d left" else "${remHrs.coerceAtLeast(1L)}h left"
+                holder.binding.tvRuleScope.text = "${holder.binding.tvRuleScope.text} · Expires ($expLabel)"
+            }
             holder.binding.root.setOnClickListener { onEditNote(rule) }
+            holder.binding.root.setOnLongClickListener { onLongClick(rule); true }
             holder.binding.btnDeleteRule.setOnClickListener { onDelete(rule) }
         }
 
@@ -644,7 +786,8 @@ class RulesFragment : Fragment() {
 
     private class AppsAdapter(
         private val themeProvider: () -> AppThemeSpec,
-        private val onAppClick: (AppEntry, AppDnsPolicy) -> Unit
+        private val onAppClick: (AppEntry, AppDnsPolicy) -> Unit,
+        private val onAppLongClick: (AppEntry) -> Unit
     ) : ListAdapter<AppRowModel, AppsAdapter.VH>(DIFF) {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -692,6 +835,10 @@ class RulesFragment : Fragment() {
                 }
             }
 
+            if (row.isSelected) {
+                holder.binding.root.background = ThemeStyler.pillDrawable(ctx, theme, ColorUtils.blendARGB(theme.surface, theme.accent, 0.22f), theme.accent)
+            }
+            holder.binding.root.setOnLongClickListener { onAppLongClick(entry); true }
             val openPicker = View.OnClickListener { onAppClick(entry, policy) }
             holder.binding.root.setOnClickListener(openPicker)
             holder.binding.btnAppPolicy.setOnClickListener(openPicker)

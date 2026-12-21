@@ -33,6 +33,13 @@ enum class AppDnsPolicy {
     BLOCK_ALL
 }
 
+enum class DgaSensitivity {
+    OFF,
+    LOW,
+    MEDIUM,
+    HIGH
+}
+
 enum class RuleMatchType {
     EXACT,
     SUBDOMAIN,
@@ -55,6 +62,12 @@ enum class DnsReason {
     QUICK_BLOCK,
     SCHEDULE_BLOCK,
     TLD_BLOCK,
+    PUNYCODE_BLOCK,
+    REBIND_BLOCK,
+    DGA_HEURISTIC,
+    AAAA_BLOCK,
+    PRIVACY_PACK,
+    SPLIT_HORIZON,
     SAFESEARCH,
     CNAME_CLOAK,
     DNS_REWRITE,
@@ -364,6 +377,7 @@ object DefaultSources {
     const val ID_PHISHING_ARMY = "phishing_army"
     const val ID_DANDELION_MALWARE = "dandelion_malware"
     const val ID_SCAM_BLOCKLIST = "scam_durablenapkin"
+    const val ID_HAGEZI_NRD = "hagezi_nrd_30d"
 
     // OEM & OS Telemetry
     const val ID_NATIVE_XIAOMI = "hagezi_native_xiaomi"
@@ -573,6 +587,15 @@ object DefaultSources {
             category = SourceCategory.SECURITY,
             description = "Community-verified online scam & fraud domains"
         ),
+        BlocklistSource(
+            id = ID_HAGEZI_NRD,
+            name = "Newly Registered Domains (NRD)",
+            url = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/dyndns.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.SECURITY,
+            description = "Dynamic DNS & newly abused domains heavily used in phishing and fresh malware campaigns"
+        ),
 
         // --- OEM & OS TELEMETRY ---
         BlocklistSource(
@@ -648,7 +671,28 @@ data class DomainRule(
     val includeSubdomains: Boolean = true,
     val matchType: RuleMatchType = if (includeSubdomains) RuleMatchType.SUBDOMAIN else RuleMatchType.EXACT,
     val addedAtMs: Long = System.currentTimeMillis(),
-    val note: String = ""
+    val note: String = "",
+    val expiresAtMs: Long = 0L
+) {
+    fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean {
+        return expiresAtMs > 0L && nowMs >= expiresAtMs
+    }
+}
+
+data class SavedConfigProfile(
+    val id: String,
+    val name: String,
+    val filterProfile: FilterProfile = FilterProfile.BALANCED,
+    val upstreamId: String = "cloudflare_doh",
+    val fallbackUpstreamId: String = "cloudflare_udp",
+    val blockedTlds: Set<String> = emptySet(),
+    val privacyPackIds: Set<String> = emptySet(),
+    val blockPunycodeEnabled: Boolean = true,
+    val dnsRebindingProtection: Boolean = true,
+    val dgaSensitivity: DgaSensitivity = DgaSensitivity.OFF,
+    val blockAaaaEnabled: Boolean = false,
+    val safeSearchEnabled: Boolean = false,
+    val youtubeRestrictedEnabled: Boolean = false
 )
 
 data class DnsRewriteRule(
@@ -670,6 +714,24 @@ data class AppConfig(
     val autoBackupEnabled: Boolean = false,
     val autoBackupUri: String = "",
     val lastAutoBackupMs: Long = 0L,
+    val unprotectedAutoProtectMin: Int = 0,
+    val blockPunycodeEnabled: Boolean = true,
+    val blockNrdEnabled: Boolean = false,
+    val dnsRebindingProtection: Boolean = true,
+    val dgaSensitivity: DgaSensitivity = DgaSensitivity.OFF,
+    val blockAaaaEnabled: Boolean = false,
+    val appCustomDnsMap: Map<String, String> = emptyMap(),
+    val splitHorizonEnabled: Boolean = false,
+    val splitHorizonDomains: Set<String> = setOf("local", "lan", "home"),
+    val splitHorizonDnsIp: String = "",
+    val privacyPackIds: Set<String> = emptySet(),
+    val notifyNewAppsEnabled: Boolean = true,
+    val watchlistDomains: Set<String> = emptySet(),
+    val watchlistApps: Set<String> = emptySet(),
+    val watchlistNotifyEnabled: Boolean = true,
+    val logCapacity: Int = 500,
+    val savedProfiles: List<SavedConfigProfile> = emptyList(),
+    val activeNamedProfileId: String = "",
     val alwaysOnEnabled: Boolean = true,
     val userDesiredActive: Boolean = false,
     val showNotificationStatus: Boolean = true,
@@ -727,7 +789,9 @@ data class DnsLogEntry(
     val latencyMs: Long,
     val appPackage: String = "",
     val appLabel: String = "",
-    val isFirstSeen: Boolean = false
+    val isFirstSeen: Boolean = false,
+    val isScreenOff: Boolean = false,
+    val isWatchlisted: Boolean = false
 )
 
 data class TopCounterItem(
@@ -755,6 +819,10 @@ data class StatsSnapshot(
     val totalQueriesWeek: Long = 0L,
     val blockedMonth: Long = 0L,
     val totalQueriesMonth: Long = 0L,
+    val prevWeekBlocked: Long = 0L,
+    val prevWeekTotal: Long = 0L,
+    val screenOffBlockedToday: Long = 0L,
+    val newDomainsToday: Int = 0,
     val cacheHitsToday: Long = 0L,
     val cacheLookupsToday: Long = 0L,
     val lastLatencyMs: Long = 0L,
@@ -764,6 +832,8 @@ data class StatsSnapshot(
     val dailyTrend30d: List<DailyTrendPoint> = emptyList(),
     val topBlockedDomains: List<TopCounterItem> = emptyList(),
     val topTrackerApps: List<TopCounterItem> = emptyList(),
+    val topScreenOffApps: List<TopCounterItem> = emptyList(),
+    val safeModePassedDomains: List<String> = emptyList(),
     val retryStormAlert: RetryStormAlert? = null
 ) {
     val blockRatePercent: Double
@@ -831,3 +901,79 @@ object TldCatalog {
         TldPreset("shop", "PROMO", "Frequent aggressive e-commerce ad trackers")
     )
 }
+
+
+data class PrivacyPack(
+    val id: String,
+    val name: String,
+    val badge: String,
+    val description: String,
+    val domains: Set<String>
+)
+
+object PrivacyPacksCatalog {
+    val ALL: List<PrivacyPack> = listOf(
+        PrivacyPack(
+            id = "oem_telemetry",
+            name = "OEM Telemetry Shield",
+            badge = "TELEMETRY",
+            description = "Blocks Xiaomi, Samsung, Huawei, OnePlus & Oppo background tracking beacons",
+            domains = setOf(
+                "tracking.miui.com", "tracking.intl.miui.com", "data.mistat.xiaomi.com",
+                "data.mistat.intl.xiaomi.com", "sdkconfig.ad.xiaomi.com", "sdkconfig.ad.intl.xiaomi.com",
+                "api.ad.xiaomi.com", "globalapi.ad.xiaomi.com", "logupdate.avlyun.sec.miui.com",
+                "samsungads.com", "smetrics.samsung.com", "nmetrics.samsung.com", "samsungcloudsolution.com",
+                "metrics.data.hicloud.com", "logservice.hicloud.com", "logbak.hicloud.com",
+                "open.oneplus.net", "analytics.oneplus.cn", "adx.ads.oppomobile.com", "data.ads.oppomobile.com"
+            )
+        ),
+        PrivacyPack(
+            id = "smart_tv_iot",
+            name = "Smart TV & IoT Trackers",
+            badge = "IOT / TV",
+            description = "Blocks LG, Samsung TV, Roku, FireTV, Sony & Tuya ACR telemetry endpoints",
+            domains = setOf(
+                "lgsmartad.com", "smartclip.net", "ngfts.lge.com", "yumenetworks.com",
+                "acr0.samsungcloudsolution.com", "lcprd1.samsungcloudsolution.net",
+                "scribe.logs.roku.com", "cooper.logs.roku.com", "display.ravm.tv",
+                "device-metrics-us.amazon.com", "device-metrics-us-2.amazon.com",
+                "fls-na.amazon.com", "mads.amazon.com", "tuyaeu.com", "tuyaus.com"
+            )
+        ),
+        PrivacyPack(
+            id = "crypto_miners",
+            name = "Crypto Miners & Cryptojacking",
+            badge = "SECURITY",
+            description = "Blocks in-browser cryptojacking scripts and unauthorized mining pools",
+            domains = setOf(
+                "coinhive.com", "coin-hive.com", "authedmine.com", "cryptoloot.pro",
+                "crypto-loot.com", "jsecoin.com", "minero.cc", "webminepool.com",
+                "monerominer.rocks", "ppoi.org", "miner.pr0gramm.com", "webminerpool.com",
+                "statdynamic.com", "afminer.com", "coinimp.com", "hostingcloud.racing"
+            )
+        ),
+        PrivacyPack(
+            id = "gambling_pack",
+            name = "Gambling & Betting Shield",
+            badge = "FOCUS",
+            description = "Blocks major online casinos, sportsbooks, and gambling ad networks",
+            domains = setOf(
+                "bet365.com", "betway.com", "bwin.com", "888casino.com", "888sport.com",
+                "pokerstars.com", "unibet.com", "williamhill.com", "ladbrokes.com",
+                "paddypower.com", "betfair.com", "1xbet.com", "stake.com", "roobet.com",
+                "supersport.hr", "psk.hr", "germaniasport.hr", "favbet.hr", "admiral.hr"
+            )
+        )
+    )
+
+    fun byId(id: String): PrivacyPack? = ALL.firstOrNull { it.id == id }
+}
+
+data class AppInspectorStats(
+    val packageName: String,
+    val appLabel: String,
+    val blockedCount: Long,
+    val allowedCount: Long,
+    val screenOffBlockedCount: Long,
+    val topBlockedDomains: List<Pair<String, Int>>
+)

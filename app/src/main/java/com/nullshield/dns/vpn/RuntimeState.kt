@@ -16,13 +16,22 @@ import kotlinx.coroutines.flow.asStateFlow
 
 data class RuntimeSnapshot(
     val vpnStatus: VpnStatus = VpnStatus.INACTIVE,
+    val pauseStartedAtMs: Long = 0L,
     val pauseUntilMs: Long = 0L,
+    val safeModeStartedAtMs: Long = 0L,
+    val safeModeUntilMs: Long = 0L,
+    val unprotectedTimerStartedAtMs: Long = 0L,
+    val unprotectedAutoProtectUntilMs: Long = 0L,
     val privateDnsActive: Boolean = false,
     val captivePortalDetected: Boolean = false,
     val currentWifiSsid: String = "",
     val trustedWifiBypass: Boolean = false,
     val networkTransport: NetworkTransportType = NetworkTransportType.UNKNOWN
-)
+) {
+    fun isSafeModeActive(nowMs: Long = System.currentTimeMillis()): Boolean {
+        return vpnStatus == VpnStatus.ACTIVE && safeModeUntilMs > nowMs
+    }
+}
 
 object RuntimeState {
     private val _state = MutableStateFlow(RuntimeSnapshot())
@@ -31,11 +40,29 @@ object RuntimeState {
     val current: RuntimeSnapshot
         get() = _state.value
 
-    fun setVpnStatus(status: VpnStatus, pauseUntilMs: Long = 0L) {
-        _state.value = _state.value.copy(
+    fun setVpnStatus(status: VpnStatus, pauseUntilMs: Long = 0L, pauseStartedAtMs: Long = 0L) {
+        val cur = _state.value
+        val clearSafe = status != VpnStatus.ACTIVE
+        val clearUnprot = status != VpnStatus.INACTIVE
+        _state.value = cur.copy(
             vpnStatus = status,
-            pauseUntilMs = pauseUntilMs
+            pauseStartedAtMs = if (status == VpnStatus.PAUSED) {
+                if (pauseStartedAtMs > 0L) pauseStartedAtMs else cur.pauseStartedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+            } else 0L,
+            pauseUntilMs = if (status == VpnStatus.PAUSED) pauseUntilMs else 0L,
+            safeModeStartedAtMs = if (clearSafe) 0L else cur.safeModeStartedAtMs,
+            safeModeUntilMs = if (clearSafe) 0L else cur.safeModeUntilMs,
+            unprotectedTimerStartedAtMs = if (clearUnprot) 0L else cur.unprotectedTimerStartedAtMs,
+            unprotectedAutoProtectUntilMs = if (clearUnprot) 0L else cur.unprotectedAutoProtectUntilMs
         )
+    }
+
+    fun setSafeMode(startedAtMs: Long, untilMs: Long) {
+        _state.value = _state.value.copy(safeModeStartedAtMs = startedAtMs, safeModeUntilMs = untilMs)
+    }
+
+    fun setUnprotectedAutoProtectTimer(startedAtMs: Long, untilMs: Long) {
+        _state.value = _state.value.copy(unprotectedTimerStartedAtMs = startedAtMs, unprotectedAutoProtectUntilMs = untilMs)
     }
 
     fun refreshSystemNetworkFlags(context: Context, knownCapabilities: NetworkCapabilities? = null) {

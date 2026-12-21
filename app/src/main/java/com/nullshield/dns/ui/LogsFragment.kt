@@ -35,6 +35,14 @@ import com.nullshield.dns.ui.theme.AppThemeSpec
 import com.nullshield.dns.ui.theme.ThemeStyler
 import com.nullshield.dns.vpn.NullShieldVpnService
 import kotlinx.coroutines.launch
+import java.net.URL
+import java.net.InetAddress
+import java.net.HttpURLConnection
+import org.json.JSONObject
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.google.android.material.snackbar.Snackbar
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -43,6 +51,7 @@ class LogsFragment : Fragment() {
 
     private enum class LogFilter { ALL, BLOCKED, ALLOWED }
     private enum class GroupMode { LIVE, GROUPED, ROOT }
+    private enum class QuickFilter(val label: String) { NONE("ALL+"), NEW_ONLY("NEW"), SLOW(">150ms"), CNAME("CNAME"), TLD("TLD"), SCREEN_OFF("OFF-SCR"), PINNED("PIN") }
 
     private data class DisplayRow(
         val key: String,
@@ -65,6 +74,7 @@ class LogsFragment : Fragment() {
     private var currentFilter = LogFilter.ALL
     private var pendingExternalFilter: LogFilter? = null
     private var groupMode = GroupMode.LIVE
+    private var quickFilter = QuickFilter.NONE
     private var exportAsCsv = true
     private var selectedAppPkg: String = ""
     private var searchQuery = ""
@@ -111,17 +121,26 @@ class LogsFragment : Fragment() {
             onQuickAction = { row ->
                 val includeSub = row.isRootGroup
                 val target = row.targetDomain
-                if (row.entry.action == DnsAction.BLOCKED) {
+                val prevAction = row.entry.action
+                val prevReason = row.entry.reason
+                val label = if (includeSub) "*.$target" else target
+                if (prevAction == DnsAction.BLOCKED) {
                     app.configStore.addWhitelist(target, includeSubdomains = includeSub)
                     app.activityLog.reclassifyDomain(target, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, includeSubdomains = includeSub)
-                    val label = if (includeSub) "*.$target" else target
-                    Toast.makeText(requireContext(), "Allowed: $label", Toast.LENGTH_SHORT).show()
+                    Snackbar.make(binding.root, "Allowed: $label", Snackbar.LENGTH_LONG)
+                        .setAction("UNDO") {
+                            app.configStore.removeWhitelist(target)
+                            app.activityLog.reclassifyDomain(target, prevAction, prevReason, includeSubdomains = includeSub)
+                        }.show()
                 } else {
                     app.domainEngine.removeTemporaryAllow(target, includeSubdomains = includeSub)
                     app.configStore.addBlacklist(target, includeSubdomains = includeSub)
                     app.activityLog.reclassifyDomain(target, DnsAction.BLOCKED, DnsReason.USER_BLACKLIST, includeSubdomains = includeSub)
-                    val label = if (includeSub) "*.$target" else target
-                    Toast.makeText(requireContext(), "Blocked: $label", Toast.LENGTH_SHORT).show()
+                    Snackbar.make(binding.root, "Blocked: $label", Snackbar.LENGTH_LONG)
+                        .setAction("UNDO") {
+                            app.configStore.removeBlacklist(target)
+                            app.activityLog.reclassifyDomain(target, prevAction, prevReason, includeSubdomains = includeSub)
+                        }.show()
                 }
             },
             onRowClick = { row -> showDomainOptionsDialog(row) }
@@ -186,9 +205,21 @@ class LogsFragment : Fragment() {
 
         binding.btnFilterApp.setOnClickListener { showAppFilterDialog() }
 
-        binding.btnClearLog.setOnClickListener {
-            app.activityLog.clearLog()
+        binding.btnRefreshLogs.setOnClickListener {
+            app.activityLog.forceRefreshFlows()
+            applyFilter()
+            Toast.makeText(requireContext(), "Logs refreshed", Toast.LENGTH_SHORT).show()
         }
+
+        binding.btnLogQuickFilter.setOnClickListener {
+            val all = QuickFilter.entries
+            quickFilter = all[(quickFilter.ordinal + 1) % all.size]
+            binding.btnLogQuickFilter.text = quickFilter.label
+            binding.btnLogQuickFilter.setTextColor(if (quickFilter == QuickFilter.NONE) currentTheme.textSecondary else currentTheme.accent)
+            applyFilter()
+        }
+
+        binding.btnClearLog.setOnClickListener { app.activityLog.clearLog() }
 
         applyTheme(currentTheme)
         updateGroupButtonLabel()
@@ -213,7 +244,7 @@ class LogsFragment : Fragment() {
                 launch {
                     app.activityLog.entries.collect { entries ->
                         allEntries = entries
-                        binding.tvLogCount.text = "${entries.size} / 500"
+                        binding.tvLogCount.text = "${entries.size} / ${app.activityLog.getCapacity()}"
                         applyFilter()
                     }
                 }
@@ -324,7 +355,16 @@ class LogsFragment : Fragment() {
                 entry.domain.contains(searchQuery) ||
                 entry.appLabel.lowercase(Locale.ROOT).contains(searchQuery) ||
                 entry.appPackage.lowercase(Locale.ROOT).contains(searchQuery)
-            matchesTab && matchesApp && matchesQuery
+            val matchesQuick = when (quickFilter) {
+                QuickFilter.NONE -> true
+                QuickFilter.NEW_ONLY -> entry.isFirstSeen
+                QuickFilter.SLOW -> entry.latencyMs >= 150L
+                QuickFilter.CNAME -> entry.reason == DnsReason.CNAME_CLOAK
+                QuickFilter.TLD -> entry.reason == DnsReason.TLD_BLOCK
+                QuickFilter.SCREEN_OFF -> entry.isScreenOff
+                QuickFilter.PINNED -> entry.isWatchlisted
+            }
+            matchesTab && matchesApp && matchesQuery && matchesQuick
         }
         lastFilteredRaw = filtered
         val tid = currentTheme.id
@@ -448,7 +488,9 @@ class LogsFragment : Fragment() {
             StyledOptionItem("bl_exact", "Block exact", subtitle = domain, topBadge = "BLACKLIST"),
             StyledOptionItem("bl_sub", "Block root + subdomains", subtitle = "*.$rootDomain", topBadge = "WILDCARD"),
             StyledOptionItem("test", "Test rule", description = "Inspect matching list & latency", isActionRow = true, actionIconRes = R.drawable.ic_dns),
-            StyledOptionItem("copy", "Copy domain", subtitle = domain, isActionRow = true, actionIconRes = R.drawable.ic_check)
+            StyledOptionItem("copy", "Copy domain", subtitle = domain, isActionRow = true, actionIconRes = R.drawable.ic_check),
+            StyledOptionItem("rdap", "Live RDAP / ASN Lookup", description = "Check domain owner, registrar, ASN & country", isActionRow = true, actionIconRes = R.drawable.ic_dns),
+            StyledOptionItem("pin", if (domain in app.configStore.current.watchlistDomains) "Unpin from Watchlist" else "Pin to Watchlist", description = "Highlight & alert whenever this domain connects", isActionRow = true, actionIconRes = R.drawable.ic_warning)
         )
 
         if (hasControllableApp) {
@@ -475,6 +517,11 @@ class LogsFragment : Fragment() {
                         val cm = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("domain", domain))
                         Toast.makeText(requireContext(), "Copied: $domain", Toast.LENGTH_SHORT).show()
+                    }
+                    "rdap" -> runRdapAsnLookup(domain, rootDomain)
+                    "pin" -> {
+                        val added = app.configStore.toggleWatchlistDomain(domain)
+                        Toast.makeText(requireContext(), if (added) "Pinned to Watchlist: $domain" else "Removed from Watchlist", Toast.LENGTH_SHORT).show()
                     }
                 }
             },
@@ -541,6 +588,64 @@ class LogsFragment : Fragment() {
         )
     }
 
+    private fun runRdapAsnLookup(domain: String, rootDomain: String) {
+        val ctx = requireContext()
+        Toast.makeText(ctx, "Looking up RDAP & ASN for $rootDomain…", Toast.LENGTH_SHORT).show()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                val sb = StringBuilder()
+                val ip = runCatching { InetAddress.getByName(domain).hostAddress }.getOrNull()
+                if (!ip.isNullOrBlank()) {
+                    sb.appendLine("Resolved IP: $ip")
+                    val ipInfo = fetchJson("https://ipwho.is/$ip")
+                    if (ipInfo != null) {
+                        val conn = ipInfo.optJSONObject("connection")
+                        val org = conn?.optString("org").orEmpty().ifBlank { conn?.optString("isp").orEmpty() }
+                        val asn = conn?.optInt("asn", 0) ?: 0
+                        val country = ipInfo.optString("country", "")
+                        val city = ipInfo.optString("city", "")
+                        if (asn > 0) sb.appendLine("ASN: AS$asn")
+                        if (org.isNotBlank()) sb.appendLine("Network / Org: $org")
+                        if (country.isNotBlank()) sb.appendLine("Location: $city, $country".trim(',', ' '))
+                    }
+                } else {
+                    sb.appendLine("Resolved IP: (blocked or unreachable)")
+                }
+                val rdap = fetchJson("https://rdap.org/domain/$rootDomain")
+                if (rdap != null) {
+                    sb.appendLine()
+                    sb.appendLine("RDAP ($rootDomain):")
+                    val events = rdap.optJSONArray("events")
+                    if (events != null) {
+                        for (i in 0 until events.length()) {
+                            val ev = events.optJSONObject(i) ?: continue
+                            val act = ev.optString("eventAction", "")
+                            val dt = ev.optString("eventDate", "").take(10)
+                            if (act in setOf("registration", "expiration", "last changed") && dt.isNotBlank()) {
+                                sb.appendLine("• ${act.replaceFirstChar { it.uppercase() }}: $dt")
+                            }
+                        }
+                    }
+                } else {
+                    sb.appendLine("\nRDAP lookup unavailable for $rootDomain")
+                }
+                sb.toString().trim()
+            }
+            if (!isAdded) return@launch
+            MaterialAlertDialogBuilder(requireContext()).setTitle("WHOIS / RDAP · $domain").setMessage(report).setPositiveButton("Close", null).show()
+        }
+    }
+
+    private fun fetchJson(urlStr: String): JSONObject? {
+        return try {
+            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 4000; readTimeout = 4000; instanceFollowRedirects = true
+                setRequestProperty("Accept", "application/json"); setRequestProperty("User-Agent", "NullShield/3.5")
+            }
+            if (conn.responseCode in 200..299) JSONObject(conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }) else null
+        } catch (_: Exception) { null }
+    }
+
     override fun onDestroyView() {
         super.onDestroyView()
         _binding = null
@@ -573,7 +678,8 @@ class LogsFragment : Fragment() {
             val ts = timeFmt.format(Date(entry.timestampMs))
             val appPart = if (entry.appLabel.isNotBlank()) " · ${entry.appLabel}" else ""
             val subPart = if (row.isRootGroup) " · ${row.subdomainCount} host${if (row.subdomainCount == 1) "" else "s"}" else ""
-            holder.binding.tvLogMeta.text = "$ts$appPart$subPart · ${entry.queryType} · ${entry.latencyMs}ms · ${entry.reason.name}"
+            val flagsPart = (if (entry.isWatchlisted) " · ★PIN" else "") + (if (entry.isScreenOff) " · SLEEP" else "")
+            holder.binding.tvLogMeta.text = "$ts$appPart$subPart$flagsPart · ${entry.queryType} · ${entry.latencyMs}ms · ${entry.reason.name}"
             holder.binding.tvLogMeta.setTextColor(theme.textSecondary)
 
             if (row.isFirstSeen) {

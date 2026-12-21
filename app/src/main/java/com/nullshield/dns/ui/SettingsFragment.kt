@@ -56,6 +56,9 @@ import com.nullshield.dns.ui.widget.PowerButtonSpeed
 import com.nullshield.dns.ui.widget.PowerButtonIcon
 import com.nullshield.dns.data.TldCatalog
 import com.nullshield.dns.data.FilterProfile
+import java.net.URL
+import java.net.HttpURLConnection
+import com.nullshield.dns.data.DgaSensitivity
 import com.nullshield.dns.update.UpdateChecker
 import com.nullshield.dns.vpn.AutomationReceiver
 import com.nullshield.dns.vpn.NullShieldVpnService
@@ -252,6 +255,10 @@ class SettingsFragment : Fragment() {
         binding.helpTldBlocker.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.TLD_BLOCKER_TITLE, HelpDialog.TLD_BLOCKER_MSG) }
         binding.helpNetworkAutoProfile.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.NETWORK_PROFILE_TITLE, HelpDialog.NETWORK_PROFILE_MSG) }
         binding.helpAutoBackup.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.AUTO_BACKUP_TITLE, HelpDialog.AUTO_BACKUP_MSG) }
+        binding.helpAutoProtect.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.AUTO_PROTECT_TITLE, HelpDialog.AUTO_PROTECT_MSG) }
+        binding.helpSplitHorizon.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.SPLIT_HORIZON_TITLE, HelpDialog.SPLIT_HORIZON_MSG) }
+        binding.helpDnsLeak.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.DNS_LEAK_TITLE, HelpDialog.DNS_LEAK_MSG) }
+        binding.helpConfigProfiles.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.CONFIG_PROFILES_TITLE, HelpDialog.CONFIG_PROFILES_MSG) }
     }
 
     private fun setupCrashLogButton() {
@@ -340,6 +347,34 @@ class SettingsFragment : Fragment() {
         binding.rowTldBlocker.setOnClickListener { showTldBlockerDialog() }
         binding.rowNetworkAutoProfile.setOnClickListener { showNetworkAutoProfileDialog() }
         binding.rowAutoBackup.setOnClickListener { showAutoBackupDialog() }
+        binding.btnRefreshSettings.setOnClickListener {
+            val cur = app.configStore.current
+            val t = AppThemeCatalog.byId(cur.themeId)
+            renderConfig(cur, t)
+            renderBatteryStatus(t)
+            Toast.makeText(requireContext(), "Settings refreshed", Toast.LENGTH_SHORT).show()
+        }
+        binding.rowAutoProtectTimer.setOnClickListener { showAutoProtectTimerDialog() }
+        binding.rowDgaHeuristic.setOnClickListener { showDgaSensitivityDialog() }
+        binding.rowSplitHorizon.setOnClickListener { showSplitHorizonDialog() }
+        binding.rowWatchlistManager.setOnClickListener { showWatchlistManagerDialog() }
+        binding.rowDnsLeakTest.setOnClickListener { runDnsLeakTest() }
+        binding.rowLogCapacityRam.setOnClickListener { showLogCapacityAndRamDialog() }
+        binding.rowConfigProfiles.setOnClickListener { showConfigProfilesDialog() }
+        binding.btnQrShare.setOnClickListener { QrTransferHelper.showExportQrDialog(requireContext(), app, AppThemeCatalog.byId(app.configStore.current.themeId)) }
+        binding.btnQrImport.setOnClickListener { QrTransferHelper.showImportCodeDialog(requireContext(), app) }
+        binding.switchBlockPunycode.setOnCheckedChangeListener { _, isChecked -> if (!suppressUiListeners) app.configStore.update { it.copy(blockPunycodeEnabled = isChecked) } }
+        binding.switchBlockNrd.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressUiListeners) return@setOnCheckedChangeListener
+            app.configStore.setNrdBlockingEnabled(isChecked)
+            if (isChecked) {
+                Toast.makeText(requireContext(), "NRD list enabled — syncing…", Toast.LENGTH_SHORT).show()
+                app.appScope.launch { app.listSyncManager.syncAll(forceRecompile = false) }
+            }
+        }
+        binding.switchDnsRebinding.setOnCheckedChangeListener { _, isChecked -> if (!suppressUiListeners) app.configStore.update { it.copy(dnsRebindingProtection = isChecked) } }
+        binding.switchBlockAaaa.setOnCheckedChangeListener { _, isChecked -> if (!suppressUiListeners) app.configStore.update { it.copy(blockAaaaEnabled = isChecked) } }
+        binding.switchNotifyNewApps.setOnCheckedChangeListener { _, isChecked -> if (!suppressUiListeners) app.configStore.update { it.copy(notifyNewAppsEnabled = isChecked) } }
         binding.rowBlockMode.setOnClickListener { showBlockModeDialog() }
         binding.rowBypassedApps.setOnClickListener {
             (activity as? MainActivity)?.navigateToRulesApps()
@@ -490,6 +525,22 @@ class SettingsFragment : Fragment() {
         } else {
             "Off · Same profile on Wi-Fi and Mobile"
         }
+
+        binding.switchBlockPunycode.isChecked = cfg.blockPunycodeEnabled
+        binding.switchBlockNrd.isChecked = cfg.blockNrdEnabled
+        binding.switchDnsRebinding.isChecked = cfg.dnsRebindingProtection
+        binding.switchBlockAaaa.isChecked = cfg.blockAaaaEnabled
+        binding.switchNotifyNewApps.isChecked = cfg.notifyNewAppsEnabled
+
+        binding.tvAutoProtectSummary.text = if (cfg.unprotectedAutoProtectMin > 0) "Active · Auto-protect ${cfg.unprotectedAutoProtectMin}m after manual stop" else "Off · Stay off when manually stopped"
+        binding.tvDgaSummary.text = "${cfg.dgaSensitivity.name} · Local Shannon-entropy malware detector"
+        binding.tvSplitHorizonSummary.text = if (cfg.splitHorizonEnabled && cfg.splitHorizonDnsIp.isNotBlank()) "Active · ${cfg.splitHorizonDomains.joinToString(", ") { ".$it" }} -> ${cfg.splitHorizonDnsIp}" else "Off · Forward local suffixes to router/NAS DNS"
+        binding.tvWatchlistSummary.text = "${cfg.watchlistDomains.size} domains · ${cfg.watchlistApps.size} apps pinned"
+        val rtMem = Runtime.getRuntime()
+        val usedMb = (rtMem.totalMemory() - rtMem.freeMemory()) / (1024L * 1024L)
+        binding.tvLogRamSummary.text = "Buffer: ${cfg.logCapacity} · Cache: ${app.dnsCache.size()} · Heap: ${usedMb} MB"
+        val activeProfName = cfg.savedProfiles.firstOrNull { it.id == cfg.activeNamedProfileId }?.name
+        binding.tvConfigProfilesSummary.text = if (activeProfName != null) "Active: $activeProfName · ${cfg.savedProfiles.size} saved" else "${cfg.savedProfiles.size} saved snapshots (Home / Work / Travel)"
 
         binding.tvAutoBackupSummary.text = if (cfg.autoBackupEnabled && cfg.autoBackupUri.isNotBlank()) {
             val whenStr = if (cfg.lastAutoBackupMs > 0L) {
@@ -1536,6 +1587,179 @@ class SettingsFragment : Fragment() {
                         app.configStore.update { it.copy(autoBackupEnabled = false) }
                         Toast.makeText(ctx, "Auto JSON Backup disabled", Toast.LENGTH_SHORT).show()
                     }
+                }
+            }
+        )
+    }
+
+    private fun showAutoProtectTimerDialog() {
+        val cfg = app.configStore.current
+        val options = listOf(
+            StyledOptionItem("0", "Off (Manual)", description = "Stay unprotected until you turn NullShield back on", topBadge = "OFF"),
+            StyledOptionItem("5", "5 minutes", description = "Auto re-enable protection 5m after manual stop", topBadge = "5M"),
+            StyledOptionItem("15", "15 minutes", description = "Recommended safety net for quick troubleshooting", topBadge = "RECOMMENDED", topBadgeHighlight = true),
+            StyledOptionItem("30", "30 minutes", description = "Auto re-enable after half an hour", topBadge = "30M"),
+            StyledOptionItem("60", "60 minutes", description = "Auto re-enable after 1 hour", topBadge = "60M")
+        )
+        StyledDialogHelper.showSingleChoice(
+            context = requireContext(), theme = AppThemeCatalog.byId(cfg.themeId), title = "Unprotected Auto-Protect", subtitle = "AUTO-RESTART COUNTDOWN ON STOP",
+            iconRes = R.drawable.ic_shield_filled, options = options, selectedId = cfg.unprotectedAutoProtectMin.toString(), applyButtonText = "SAVE TIMER",
+            onApply = { chosen -> app.configStore.update { it.copy(unprotectedAutoProtectMin = chosen.id.toIntOrNull() ?: 0) } }
+        )
+    }
+
+    private fun showDgaSensitivityDialog() {
+        val cfg = app.configStore.current
+        val options = listOf(
+            StyledOptionItem(DgaSensitivity.OFF.name, "Off", description = "Disable entropy-based heuristic blocking", topBadge = "OFF"),
+            StyledOptionItem(DgaSensitivity.LOW.name, "Low (Conservative)", description = "Only flags very long, high-entropy random domains (>=16 chars)", topBadge = "SAFE", topBadgeHighlight = true),
+            StyledOptionItem(DgaSensitivity.MEDIUM.name, "Medium (Balanced)", description = "Flags suspicious random malware domains (>=13 chars)", topBadge = "BALANCED"),
+            StyledOptionItem(DgaSensitivity.HIGH.name, "High (Aggressive)", description = "Maximum heuristic sensitivity (>=10 chars — may flag CDN hashes)", topBadge = "STRICT")
+        )
+        StyledDialogHelper.showSingleChoice(
+            context = requireContext(), theme = AppThemeCatalog.byId(cfg.themeId), title = "DGA Malware Heuristic", subtitle = "LOCAL SHANNON-ENTROPY ENGINE",
+            iconRes = R.drawable.ic_shield_filled, options = options, selectedId = cfg.dgaSensitivity.name, applyButtonText = "APPLY LEVEL",
+            onApply = { chosen -> app.configStore.update { it.copy(dgaSensitivity = runCatching { DgaSensitivity.valueOf(chosen.id) }.getOrDefault(DgaSensitivity.OFF)) } }
+        )
+    }
+
+    private fun showSplitHorizonDialog() {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val container = android.widget.LinearLayout(ctx).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(48, 24, 48, 12) }
+        val etIp = EditText(ctx).apply { hint = "Router / LAN DNS IP (e.g. 192.168.1.1)"; setText(cfg.splitHorizonDnsIp); setSingleLine(true) }
+        val etSuffixes = EditText(ctx).apply { hint = "Local suffixes comma-separated (e.g. local, lan, home)"; setText(cfg.splitHorizonDomains.sorted().joinToString(", ")); setSingleLine(true) }
+        container.addView(etIp); container.addView(etSuffixes)
+        MaterialAlertDialogBuilder(ctx).setTitle("Split-Horizon LAN DNS").setView(container)
+            .setPositiveButton("Enable & Save") { _, _ ->
+                val ip = etIp.text?.toString()?.trim().orEmpty()
+                val suffixes = etSuffixes.text?.toString().orEmpty().split(",", " ").map { it.trim().trimStart('.').lowercase(Locale.ROOT) }.filter { it.length >= 2 }.toSet().ifEmpty { setOf("local", "lan", "home") }
+                if (ip.isBlank()) Toast.makeText(ctx, "Enter a valid local DNS IP address", Toast.LENGTH_SHORT).show()
+                else { app.configStore.update { it.copy(splitHorizonEnabled = true, splitHorizonDnsIp = ip, splitHorizonDomains = suffixes) }; Toast.makeText(ctx, "Split-Horizon enabled -> $ip", Toast.LENGTH_SHORT).show() }
+            }
+            .setNeutralButton("Disable") { _, _ -> app.configStore.update { it.copy(splitHorizonEnabled = false) } }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showWatchlistManagerDialog() {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val options = mutableListOf(
+            StyledOptionItem("__toggle_notify__", if (cfg.watchlistNotifyEnabled) "Disable Watchlist Alerts" else "Enable Watchlist Alerts", description = "Silent notification whenever a pinned domain or app connects", topBadge = if (cfg.watchlistNotifyEnabled) "ALERTS ON" else "MUTED", topBadgeHighlight = cfg.watchlistNotifyEnabled)
+        )
+        cfg.watchlistDomains.sorted().forEach { d -> options.add(StyledOptionItem("dom:$d", d, description = "Pinned domain · Tap to remove", topBadge = "DOMAIN")) }
+        cfg.watchlistApps.sorted().forEach { p -> options.add(StyledOptionItem("app:$p", p, description = "Pinned app · Tap to remove", topBadge = "APP")) }
+        StyledDialogHelper.showSingleChoice(
+            context = ctx, theme = AppThemeCatalog.byId(cfg.themeId), title = "Watchlist Manager", subtitle = "PINNED DOMAINS & APPS",
+            headerPill = "${cfg.watchlistDomains.size + cfg.watchlistApps.size} PINNED", iconRes = R.drawable.ic_warning, options = options, selectedId = "", instantSelect = true, cancelButtonText = "Close",
+            onApply = { chosen ->
+                when {
+                    chosen.id == "__toggle_notify__" -> app.configStore.update { it.copy(watchlistNotifyEnabled = !it.watchlistNotifyEnabled) }
+                    chosen.id.startsWith("dom:") -> app.configStore.toggleWatchlistDomain(chosen.id.removePrefix("dom:"))
+                    chosen.id.startsWith("app:") -> app.configStore.toggleWatchlistApp(chosen.id.removePrefix("app:"))
+                }
+            }
+        )
+    }
+
+    private fun runDnsLeakTest() {
+        val cfg = app.configStore.current
+        binding.tvDnsLeakSummary.text = "Running DNS leak & trace check…"
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val activeUpstream = UpstreamPresets.resolve(cfg)
+                val traceLines = runCatching {
+                    val conn = (URL("https://1.1.1.1/cdn-cgi/trace").openConnection() as HttpURLConnection).apply { connectTimeout = 4000; readTimeout = 4000 }
+                    conn.inputStream.bufferedReader().use { it.readText() }.lines().mapNotNull { line -> val p = line.split("=", limit = 2); if (p.size == 2) p[0] to p[1] else null }.toMap()
+                }.getOrDefault(emptyMap())
+                val resolver = DnsUpstreamResolver()
+                val canaryMs = try {
+                    val q = DnsCodec.buildSimpleQuery("cloudflare.com", 1, 0x3A19)
+                    val t0 = System.nanoTime()
+                    if (resolver.resolve(q, activeUpstream) != null) ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L) else -1L
+                } finally { resolver.close() }
+                val ip = traceLines["ip"] ?: "Unknown"; val loc = traceLines["loc"] ?: "?"; val colo = traceLines["colo"] ?: "?"
+                val privateDns = com.nullshield.dns.vpn.RuntimeState.current.privateDnsActive
+                val status = when {
+                    privateDns -> "WARNING: Android Private DNS is ON (bypasses NullShield!)"
+                    canaryMs > 0L -> "PASS: Tunnel active via ${activeUpstream.shortName} (${canaryMs}ms)"
+                    else -> "CHECK: Primary resolver timed out"
+                }
+                Pair(status, buildString {
+                    appendLine(status); appendLine()
+                    appendLine("• Active Resolver: ${activeUpstream.name}")
+                    appendLine("• Protocol: ${activeUpstream.protocol.name} (${activeUpstream.endpoint})")
+                    appendLine("• Anti-DoH Bypass: ${if (cfg.antiDohBypassEnabled) "ENABLED" else "OFF"}")
+                    appendLine("• Android Private DNS: ${if (privateDns) "ACTIVE (turn off in Android Settings)" else "Off (OK)"}")
+                    appendLine("• External IP: $ip ($loc · edge $colo)")
+                })
+            }
+            if (!isAdded || _binding == null) return@launch
+            binding.tvDnsLeakSummary.text = result.first
+            MaterialAlertDialogBuilder(requireContext()).setTitle("DNS Leak Test Result").setMessage(result.second).setPositiveButton("Close", null).show()
+        }
+    }
+
+    private fun showLogCapacityAndRamDialog() {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val rt = Runtime.getRuntime()
+        val usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)
+        val maxMb = rt.maxMemory() / (1024L * 1024L)
+        val dbKb = (app.domainEngine.compiledRuleCount * 8L) / 1024L
+        val options = listOf(
+            StyledOptionItem("500", "500 entries (Compact)", description = "Minimal RAM usage · ideal for 4-6 GB devices", topBadge = "DEFAULT", topBadgeHighlight = cfg.logCapacity == 500),
+            StyledOptionItem("2000", "2,000 entries (Extended)", description = "Keeps several hours of DNS activity in memory", topBadge = "2K", topBadgeHighlight = cfg.logCapacity == 2000),
+            StyledOptionItem("5000", "5,000 entries (Power User)", description = "Deep history for long diagnostics (~1.5 MB extra)", topBadge = "5K", topBadgeHighlight = cfg.logCapacity == 5000)
+        )
+        StyledDialogHelper.showSingleChoice(
+            context = ctx, theme = AppThemeCatalog.byId(cfg.themeId), title = "Log Buffer & RAM Monitor",
+            subtitle = "HEAP ${usedMb}/${maxMb}MB · RULES ~${dbKb}KB · CACHE ${app.dnsCache.size()}",
+            headerPill = "${cfg.logCapacity} MAX", iconRes = R.drawable.ic_nav_logs, options = options, selectedId = cfg.logCapacity.toString(), applyButtonText = "SET CAPACITY",
+            onApply = { chosen ->
+                val cap = chosen.id.toIntOrNull() ?: 500
+                app.configStore.update { it.copy(logCapacity = cap) }
+                app.activityLog.setCapacity(cap)
+                Toast.makeText(ctx, "Log capacity set to $cap entries", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    private fun showConfigProfilesDialog() {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val options = cfg.savedProfiles.map { sp ->
+            StyledOptionItem(sp.id, sp.name, subtitle = "${sp.filterProfile.name} · DNS: ${sp.upstreamId}", description = "${sp.blockedTlds.size} TLDs · ${sp.privacyPackIds.size} privacy packs · DGA ${sp.dgaSensitivity.name}", topBadge = if (sp.id == cfg.activeNamedProfileId) "ACTIVE" else "SAVED", topBadgeHighlight = sp.id == cfg.activeNamedProfileId)
+        }.toMutableList()
+        options.add(StyledOptionItem("__save_new__", "Save Current Setup as Profile", description = "Snapshot current DNS, Filter Profile, TLDs & Security toggles (e.g. Home, Work, Travel)", isActionRow = true, actionHint = "(+ Save)", actionIconRes = R.drawable.ic_check))
+        if (cfg.savedProfiles.isNotEmpty()) {
+            options.add(StyledOptionItem("__delete_one__", "Delete a Saved Profile", description = "Remove an old snapshot", isActionRow = true, actionHint = "(Manage)", actionIconRes = R.drawable.ic_delete))
+        }
+        StyledDialogHelper.showSingleChoice(
+            context = ctx, theme = AppThemeCatalog.byId(cfg.themeId), title = "Config Profiles", subtitle = "COMPLETE SETUP SNAPSHOTS",
+            headerPill = "${cfg.savedProfiles.size} SAVED", iconRes = R.drawable.ic_shield_filled, options = options, selectedId = cfg.activeNamedProfileId, applyButtonText = "LOAD PROFILE",
+            onActionRowClick = { item ->
+                if (item.id == "__save_new__") {
+                    val input = EditText(ctx).apply { hint = "Profile name (e.g. Home, Work, Travel)"; setSingleLine(true); setPadding(42, 28, 42, 28) }
+                    MaterialAlertDialogBuilder(ctx).setTitle("Save Config Profile").setView(input)
+                        .setPositiveButton("Save") { _, _ ->
+                            val name = input.text?.toString().orEmpty()
+                            if (app.configStore.saveNamedProfile(name) != null) Toast.makeText(ctx, "Saved profile '$name'", Toast.LENGTH_SHORT).show()
+                        }.setNegativeButton("Cancel", null).show()
+                } else if (item.id == "__delete_one__") {
+                    val names = cfg.savedProfiles.map { it.name }.toTypedArray()
+                    MaterialAlertDialogBuilder(ctx).setTitle("Delete Config Profile").setItems(names) { _, which ->
+                        val target = cfg.savedProfiles[which]
+                        app.configStore.deleteNamedProfile(target.id)
+                        Toast.makeText(ctx, "Deleted '${target.name}'", Toast.LENGTH_SHORT).show()
+                    }.show()
+                }
+            },
+            onApply = { chosen ->
+                val applied = app.configStore.applyNamedProfile(chosen.id)
+                if (applied != null) {
+                    Toast.makeText(ctx, "Loaded profile '${applied.name}' — syncing…", Toast.LENGTH_SHORT).show()
+                    app.appScope.launch { app.listSyncManager.syncAll(forceRecompile = false) }
                 }
             }
         )

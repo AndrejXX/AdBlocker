@@ -15,14 +15,32 @@
         android:paddingHorizontal="16dp"
         android:paddingTop="14dp">
 
-        <TextView
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:tag="title"
-            android:text="Settings"
-            android:textColor="@color/ba_text_primary"
-            android:textSize="20sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:tag="title"
+                android:text="Settings"
+                android:textColor="@color/ba_text_primary"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/btnRefreshSettings"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:background="@drawable/bg_pill_neutral"
+                android:contentDescription="Refresh settings"
+                android:padding="7dp"
+                android:src="@drawable/ic_refresh"
+                android:tag="pill" />
+        </LinearLayout>
 
         <!-- APPEARANCE & 30-THEME SWITCHER -->
         <TextView
@@ -1341,6 +1359,75 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="8dp" android:background="@color/ba_outline_subtle" android:tag="divider" />
+
+            <LinearLayout android:id="@+id/rowAutoProtectTimer" android:layout_width="match_parent" android:layout_height="wrap_content" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="6dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="primary" android:text="@string/auto_protect_timer_label" android:textColor="@color/ba_text_primary" android:textSize="13sp" />
+                    <TextView android:id="@+id/tvAutoProtectSummary" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:tag="secondary" android:text="Off · Stay off when manually stopped" android:textColor="@color/ba_text_secondary" android:textSize="11sp" />
+                </LinearLayout>
+                <ImageView android:id="@+id/helpAutoProtect" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:background="?attr/selectableItemBackgroundBorderless" android:clickable="true" android:contentDescription="Auto protect help" android:focusable="true" android:padding="5dp" android:src="@drawable/ic_help_circle" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:tag="secondary" android:text="TIMER" android:textColor="@color/ba_text_secondary" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="8dp" android:background="@color/ba_outline_subtle" android:tag="divider" />
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="2dp">
+                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="primary" android:text="@string/punycode_block_label" android:textColor="@color/ba_text_primary" android:textSize="13sp" />
+                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchBlockPunycode" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="2dp">
+                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="primary" android:text="@string/nrd_block_label" android:textColor="@color/ba_text_primary" android:textSize="13sp" />
+                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchBlockNrd" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="2dp">
+                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="primary" android:text="@string/dns_rebinding_label" android:textColor="@color/ba_text_primary" android:textSize="13sp" />
+                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchDnsRebinding" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="2dp">
+                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="primary" android:text="@string/block_aaaa_label" android:textColor="@color/ba_text_primary" android:textSize="13sp" />
+                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchBlockAaaa" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="2dp">
+                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="primary" android:text="@string/notify_new_apps_label" android:textColor="@color/ba_text_primary" android:textSize="13sp" />
+                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchNotifyNewApps" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="8dp" android:background="@color/ba_outline_subtle" android:tag="divider" />
+
+            <LinearLayout android:id="@+id/rowDgaHeuristic" android:layout_width="match_parent" android:layout_height="wrap_content" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="6dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="primary" android:text="@string/dga_heuristic_label" android:textColor="@color/ba_text_primary" android:textSize="13sp" />
+                    <TextView android:id="@+id/tvDgaSummary" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:tag="secondary" android:text="OFF · Local Shannon-entropy malware detector" android:textColor="@color/ba_text_secondary" android:textSize="11sp" />
+                </LinearLayout>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="secondary" android:text="LEVEL" android:textColor="@color/ba_text_secondary" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="8dp" android:background="@color/ba_outline_subtle" android:tag="divider" />
+
+            <LinearLayout android:id="@+id/rowSplitHorizon" android:layout_width="match_parent" android:layout_height="wrap_content" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="6dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="primary" android:text="@string/split_horizon_label" android:textColor="@color/ba_text_primary" android:textSize="13sp" />
+                    <TextView android:id="@+id/tvSplitHorizonSummary" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:tag="secondary" android:text="Off · Forward local suffixes to router/NAS DNS" android:textColor="@color/ba_text_secondary" android:textSize="11sp" />
+                </LinearLayout>
+                <ImageView android:id="@+id/helpSplitHorizon" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:background="?attr/selectableItemBackgroundBorderless" android:clickable="true" android:contentDescription="Split horizon help" android:focusable="true" android:padding="5dp" android:src="@drawable/ic_help_circle" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:tag="secondary" android:text="SETUP" android:textColor="@color/ba_text_secondary" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="8dp" android:background="@color/ba_outline_subtle" android:tag="divider" />
+
+            <LinearLayout android:id="@+id/rowWatchlistManager" android:layout_width="match_parent" android:layout_height="wrap_content" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="6dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="primary" android:text="@string/watchlist_label" android:textColor="@color/ba_text_primary" android:textSize="13sp" />
+                    <TextView android:id="@+id/tvWatchlistSummary" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:tag="secondary" android:text="0 domains · 0 apps pinned" android:textColor="@color/ba_text_secondary" android:textSize="11sp" />
+                </LinearLayout>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="secondary" android:text="MANAGE" android:textColor="@color/ba_text_secondary" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
@@ -1672,6 +1759,38 @@
                     android:textColor="@color/ba_green"
                     android:textSize="10sp"
                     android:textStyle="bold" />
+            </LinearLayout>
+
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="8dp" android:background="@color/ba_outline_subtle" android:tag="divider" />
+
+            <LinearLayout android:id="@+id/rowDnsLeakTest" android:layout_width="match_parent" android:layout_height="wrap_content" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="6dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="primary" android:text="@string/dns_leak_test_label" android:textColor="@color/ba_text_primary" android:textSize="13sp" />
+                    <TextView android:id="@+id/tvDnsLeakSummary" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:tag="secondary" android:text="Verify active encrypted resolver &amp; external trace" android:textColor="@color/ba_text_secondary" android:textSize="11sp" />
+                </LinearLayout>
+                <ImageView android:id="@+id/helpDnsLeak" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:background="?attr/selectableItemBackgroundBorderless" android:clickable="true" android:contentDescription="DNS leak help" android:focusable="true" android:padding="5dp" android:src="@drawable/ic_help_circle" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:tag="accent" android:text="CHECK" android:textColor="@color/ba_green" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="8dp" android:background="@color/ba_outline_subtle" android:tag="divider" />
+
+            <LinearLayout android:id="@+id/rowLogCapacityRam" android:layout_width="match_parent" android:layout_height="wrap_content" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="6dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="primary" android:text="@string/log_capacity_ram_label" android:textColor="@color/ba_text_primary" android:textSize="13sp" />
+                    <TextView android:id="@+id/tvLogRamSummary" style="@style/BaMonoCounter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:tag="secondary" android:text="Buffer: 500 · Heap: -- MB" android:textColor="@color/ba_text_secondary" android:textSize="11sp" />
+                </LinearLayout>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="secondary" android:text="TUNE" android:textColor="@color/ba_text_secondary" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="8dp" android:background="@color/ba_outline_subtle" android:tag="divider" />
+
+            <LinearLayout android:id="@+id/rowConfigProfiles" android:layout_width="match_parent" android:layout_height="wrap_content" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="6dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="primary" android:text="@string/config_profiles_label" android:textColor="@color/ba_text_primary" android:textSize="13sp" />
+                    <TextView android:id="@+id/tvConfigProfilesSummary" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:tag="secondary" android:text="0 saved snapshots" android:textColor="@color/ba_text_secondary" android:textSize="11sp" />
+                </LinearLayout>
+                <ImageView android:id="@+id/helpConfigProfiles" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:background="?attr/selectableItemBackgroundBorderless" android:clickable="true" android:contentDescription="Config profiles help" android:focusable="true" android:padding="5dp" android:src="@drawable/ic_help_circle" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:tag="accent" android:text="SWITCH" android:textColor="@color/ba_green" android:textSize="11sp" android:textStyle="bold" />
             </LinearLayout>
 
             <View
@@ -2150,6 +2269,11 @@
                 app:strokeColor="@color/ba_outline" />
         </LinearLayout>
 
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="horizontal">
+            <com.google.android.material.button.MaterialButton android:id="@+id/btnQrShare" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="40dp" android:layout_marginEnd="6dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:insetBottom="0dp" android:insetTop="0dp" android:paddingVertical="0dp" android:text="QR Share Rules" android:textColor="@color/ba_green" android:textSize="12sp" app:cornerRadius="12dp" app:strokeColor="@color/ba_outline" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/btnQrImport" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="40dp" android:layout_marginStart="6dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:insetBottom="0dp" android:insetTop="0dp" android:paddingVertical="0dp" android:text="QR / Code Import" android:textColor="@color/ba_blue" android:textSize="12sp" app:cornerRadius="12dp" app:strokeColor="@color/ba_outline" />
+        </LinearLayout>
+
         <!-- Version Footer -->
         <TextView
             android:id="@+id/tvVersionFooter"
@@ -2159,7 +2283,7 @@
             android:layout_marginTop="18dp"
             android:gravity="center"
             android:tag="tertiary"
-            android:text="NullShield v3.4.0 (25)"
+            android:text="NullShield v3.5.0 (26)"
             android:textColor="@color/ba_text_tertiary"
             android:textSize="11sp" />
 

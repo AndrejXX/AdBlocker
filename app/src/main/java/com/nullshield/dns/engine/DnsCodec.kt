@@ -136,6 +136,58 @@ object DnsCodec {
         return out.toByteArray()
     }
 
+    fun containsPrivateOrLoopbackIp(response: ByteArray): Boolean {
+        if (response.size < 12) return false
+        val qdCount = ((response[4].toInt() and 0xFF) shl 8) or (response[5].toInt() and 0xFF)
+        val anCount = ((response[6].toInt() and 0xFF) shl 8) or (response[7].toInt() and 0xFF)
+        if (anCount <= 0) return false
+
+        var offset = 12
+        for (i in 0 until qdCount) {
+            offset = skipName(response, offset)
+            if (offset < 0 || offset + 4 > response.size) return false
+            offset += 4
+        }
+
+        for (i in 0 until anCount) {
+            offset = skipName(response, offset)
+            if (offset < 0 || offset + 10 > response.size) break
+            val rrType = ((response[offset].toInt() and 0xFF) shl 8) or (response[offset + 1].toInt() and 0xFF)
+            val rdLen = ((response[offset + 8].toInt() and 0xFF) shl 8) or (response[offset + 9].toInt() and 0xFF)
+            val rdataStart = offset + 10
+            if (rdataStart + rdLen > response.size) break
+
+            if (rrType == 1 && rdLen == 4) {
+                val b0 = response[rdataStart].toInt() and 0xFF
+                val b1 = response[rdataStart + 1].toInt() and 0xFF
+                val isZero = b0 == 0 && b1 == 0 && (response[rdataStart + 2].toInt() and 0xFF) == 0 && (response[rdataStart + 3].toInt() and 0xFF) == 0
+                if (!isZero) {
+                    if (b0 == 127 || b0 == 10 || (b0 == 192 && b1 == 168) ||
+                        (b0 == 172 && b1 in 16..31) || (b0 == 169 && b1 == 254)
+                    ) return true
+                }
+            } else if (rrType == 28 && rdLen == 16) {
+                var allZero = true
+                for (k in 0 until 16) {
+                    if (response[rdataStart + k].toInt() != 0) { allZero = false; break }
+                }
+                if (!allZero) {
+                    val b0 = response[rdataStart].toInt() and 0xFF
+                    val b1 = response[rdataStart + 1].toInt() and 0xFF
+                    var isLoopback = true
+                    for (k in 0 until 15) {
+                        if (response[rdataStart + k].toInt() != 0) { isLoopback = false; break }
+                    }
+                    if (isLoopback && (response[rdataStart + 15].toInt() and 0xFF) == 1) return true
+                    if ((b0 and 0xFE) == 0xFC) return true
+                    if (b0 == 0xFE && (b1 and 0xC0) == 0x80) return true
+                }
+            }
+            offset = rdataStart + rdLen
+        }
+        return false
+    }
+
     fun extractCnameTargets(response: ByteArray): List<String> {
         if (response.size < 12) return emptyList()
         val qdCount = ((response[4].toInt() and 0xFF) shl 8) or (response[5].toInt() and 0xFF)

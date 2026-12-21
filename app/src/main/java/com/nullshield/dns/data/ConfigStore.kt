@@ -31,9 +31,9 @@ class ConfigStore(private val context: Context) {
         }
     }
 
-    fun addWhitelist(rawInput: String, includeSubdomains: Boolean, note: String = ""): Boolean {
+    fun addWhitelist(rawInput: String, includeSubdomains: Boolean, note: String = "", expiresAtMs: Long = 0L): Boolean {
         val parsed = parseUserRule(rawInput, includeSubdomains) ?: return false
-        val rule = parsed.copy(note = note.trim())
+        val rule = parsed.copy(note = note.trim(), expiresAtMs = expiresAtMs)
         update { cfg ->
             val newWhitelist = cfg.userWhitelist.filterNot { it.domain == rule.domain } + rule
             val newBlacklist = cfg.userBlacklist.filterNot { it.domain == rule.domain }
@@ -51,9 +51,9 @@ class ConfigStore(private val context: Context) {
         }
     }
 
-    fun addBlacklist(rawInput: String, includeSubdomains: Boolean, note: String = ""): Boolean {
+    fun addBlacklist(rawInput: String, includeSubdomains: Boolean, note: String = "", expiresAtMs: Long = 0L): Boolean {
         val parsed = parseUserRule(rawInput, includeSubdomains) ?: return false
-        val rule = parsed.copy(note = note.trim())
+        val rule = parsed.copy(note = note.trim(), expiresAtMs = expiresAtMs)
         update { cfg ->
             val newBlacklist = cfg.userBlacklist.filterNot { it.domain == rule.domain } + rule
             val newWhitelist = cfg.userWhitelist.filterNot { it.domain == rule.domain }
@@ -92,6 +92,214 @@ class ConfigStore(private val context: Context) {
     fun setBlockedTlds(rawTlds: Set<String>) {
         val cleaned = rawTlds.mapNotNull { normalizeTld(it) }.toSet()
         update { it.copy(blockedTlds = cleaned) }
+    }
+
+    fun pruneExpiredRules(): Int {
+        val now = System.currentTimeMillis()
+        var removed = 0
+        update { cfg ->
+            val wKeep = cfg.userWhitelist.filterNot { it.isExpired(now) }
+            val bKeep = cfg.userBlacklist.filterNot { it.isExpired(now) }
+            removed = (cfg.userWhitelist.size - wKeep.size) + (cfg.userBlacklist.size - bKeep.size)
+            if (removed == 0) cfg else cfg.copy(userWhitelist = wKeep, userBlacklist = bKeep)
+        }
+        return removed
+    }
+
+    fun bulkDeleteRules(domains: Set<String>, isWhitelist: Boolean) {
+        if (domains.isEmpty()) return
+        val lower = domains.map { it.lowercase(Locale.ROOT) }.toSet()
+        update { cfg ->
+            if (isWhitelist) {
+                cfg.copy(userWhitelist = cfg.userWhitelist.filterNot { it.domain.lowercase(Locale.ROOT) in lower })
+            } else {
+                cfg.copy(userBlacklist = cfg.userBlacklist.filterNot { it.domain.lowercase(Locale.ROOT) in lower })
+            }
+        }
+    }
+
+    fun bulkSetAppPolicy(packages: Set<String>, policy: AppDnsPolicy) {
+        if (packages.isEmpty()) return
+        update { cfg ->
+            var ex = cfg.excludedPackages - packages
+            var li = cfg.lightPackages - packages
+            var bl = cfg.blockedPackages - packages
+            when (policy) {
+                AppDnsPolicy.BYPASS -> ex = ex + packages
+                AppDnsPolicy.LIGHT -> li = li + packages
+                AppDnsPolicy.BLOCK_ALL -> bl = bl + packages
+                AppDnsPolicy.FILTER -> Unit
+            }
+            cfg.copy(excludedPackages = ex, lightPackages = li, blockedPackages = bl)
+        }
+    }
+
+    fun setAppCustomDns(packageName: String, upstreamId: String?) {
+        val pkg = packageName.trim()
+        if (pkg.isEmpty()) return
+        update { cfg ->
+            val next = cfg.appCustomDnsMap.toMutableMap()
+            if (upstreamId.isNullOrBlank()) next.remove(pkg) else next[pkg] = upstreamId
+            cfg.copy(appCustomDnsMap = next)
+        }
+    }
+
+    fun setPrivacyPackEnabled(packId: String, enabled: Boolean) {
+        update { cfg ->
+            val next = if (enabled) cfg.privacyPackIds + packId else cfg.privacyPackIds - packId
+            cfg.copy(privacyPackIds = next)
+        }
+    }
+
+    fun setNrdBlockingEnabled(enabled: Boolean) {
+        update { cfg ->
+            val updatedSources = cfg.sources.map { s ->
+                if (s.id == DefaultSources.ID_HAGEZI_NRD) s.copy(enabled = enabled) else s
+            }
+            cfg.copy(blockNrdEnabled = enabled, sources = updatedSources)
+        }
+    }
+
+    fun toggleWatchlistDomain(rawDomain: String): Boolean {
+        val dom = normalizeDomain(rawDomain) ?: return false
+        var added = false
+        update { cfg ->
+            if (dom in cfg.watchlistDomains) {
+                added = false
+                cfg.copy(watchlistDomains = cfg.watchlistDomains - dom)
+            } else {
+                added = true
+                cfg.copy(watchlistDomains = cfg.watchlistDomains + dom)
+            }
+        }
+        return added
+    }
+
+    fun toggleWatchlistApp(packageName: String): Boolean {
+        val pkg = packageName.trim()
+        if (pkg.isEmpty()) return false
+        var added = false
+        update { cfg ->
+            if (pkg in cfg.watchlistApps) {
+                added = false
+                cfg.copy(watchlistApps = cfg.watchlistApps - pkg)
+            } else {
+                added = true
+                cfg.copy(watchlistApps = cfg.watchlistApps + pkg)
+            }
+        }
+        return added
+    }
+
+    fun saveNamedProfile(name: String): SavedConfigProfile? {
+        val cleanName = name.trim().take(32)
+        if (cleanName.isEmpty()) return null
+        val cfg = current
+        val existing = cfg.savedProfiles.firstOrNull { it.name.equals(cleanName, ignoreCase = true) }
+        val snap = SavedConfigProfile(
+            id = existing?.id ?: ("prof_" + UUID.randomUUID().toString().take(8)),
+            name = cleanName,
+            filterProfile = cfg.profile,
+            upstreamId = cfg.upstreamId,
+            fallbackUpstreamId = cfg.fallbackUpstreamId,
+            blockedTlds = cfg.blockedTlds,
+            privacyPackIds = cfg.privacyPackIds,
+            blockPunycodeEnabled = cfg.blockPunycodeEnabled,
+            dnsRebindingProtection = cfg.dnsRebindingProtection,
+            dgaSensitivity = cfg.dgaSensitivity,
+            blockAaaaEnabled = cfg.blockAaaaEnabled,
+            safeSearchEnabled = cfg.safeSearchEnabled,
+            youtubeRestrictedEnabled = cfg.youtubeRestrictedEnabled
+        )
+        update { cur ->
+            val updated = cur.savedProfiles.filterNot { it.id == snap.id } + snap
+            cur.copy(savedProfiles = updated, activeNamedProfileId = snap.id)
+        }
+        return snap
+    }
+
+    fun applyNamedProfile(profileIdOrName: String): SavedConfigProfile? {
+        val snap = current.savedProfiles.firstOrNull {
+            it.id == profileIdOrName || it.name.equals(profileIdOrName, ignoreCase = true)
+        } ?: return null
+        applyProfile(snap.filterProfile)
+        update { cur ->
+            cur.copy(
+                upstreamId = snap.upstreamId,
+                fallbackUpstreamId = snap.fallbackUpstreamId,
+                blockedTlds = snap.blockedTlds,
+                privacyPackIds = snap.privacyPackIds,
+                blockPunycodeEnabled = snap.blockPunycodeEnabled,
+                dnsRebindingProtection = snap.dnsRebindingProtection,
+                dgaSensitivity = snap.dgaSensitivity,
+                blockAaaaEnabled = snap.blockAaaaEnabled,
+                safeSearchEnabled = snap.safeSearchEnabled,
+                youtubeRestrictedEnabled = snap.youtubeRestrictedEnabled,
+                activeNamedProfileId = snap.id
+            )
+        }
+        return snap
+    }
+
+    fun deleteNamedProfile(profileId: String) {
+        update { cur ->
+            cur.copy(
+                savedProfiles = cur.savedProfiles.filterNot { it.id == profileId },
+                activeNamedProfileId = if (cur.activeNamedProfileId == profileId) "" else cur.activeNamedProfileId
+            )
+        }
+    }
+
+    fun exportCompactShareJson(): String {
+        val cfg = current
+        val obj = JSONObject()
+        obj.put("v", 1)
+        obj.put("u", cfg.upstreamId)
+        obj.put("p", cfg.profile.name)
+        val tArr = JSONArray(); cfg.blockedTlds.sorted().forEach { tArr.put(it) }
+        obj.put("t", tArr)
+        val wArr = JSONArray(); cfg.userWhitelist.take(40).forEach { wArr.put(if (it.matchType == RuleMatchType.SUBDOMAIN) "*.${it.domain}" else it.domain) }
+        obj.put("w", wArr)
+        val bArr = JSONArray(); cfg.userBlacklist.take(40).forEach { bArr.put(if (it.matchType == RuleMatchType.SUBDOMAIN) "*.${it.domain}" else it.domain) }
+        obj.put("b", bArr)
+        val pkArr = JSONArray(); cfg.privacyPackIds.sorted().forEach { pkArr.put(it) }
+        obj.put("k", pkArr)
+        return obj.toString()
+    }
+
+    fun importCompactShareJson(raw: String): Result<String> = runCatching {
+        val obj = JSONObject(raw.trim())
+        if (obj.has("sources") && obj.has("userWhitelist")) {
+            importJson(raw).getOrThrow()
+            return@runCatching "Full backup imported"
+        }
+        var wlAdded = 0
+        var blAdded = 0
+        obj.optJSONArray("w")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i)
+                val sub = s.startsWith("*.")
+                if (addWhitelist(s.removePrefix("*."), sub)) wlAdded++
+            }
+        }
+        obj.optJSONArray("b")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i)
+                val sub = s.startsWith("*.")
+                if (addBlacklist(s.removePrefix("*."), sub)) blAdded++
+            }
+        }
+        val tlds = readStringSet(obj.optJSONArray("t")).mapNotNull { normalizeTld(it) }.toSet()
+        val packs = readStringSet(obj.optJSONArray("k"))
+        val upId = obj.optString("u", "")
+        update { cur ->
+            cur.copy(
+                upstreamId = if (upId.isNotBlank()) upId else cur.upstreamId,
+                blockedTlds = cur.blockedTlds + tlds,
+                privacyPackIds = cur.privacyPackIds + packs
+            )
+        }
+        "Imported $wlAdded allow, $blAdded block, ${tlds.size} TLDs"
     }
 
     fun removeBlacklist(domain: String) {
@@ -392,6 +600,48 @@ class ConfigStore(private val context: Context) {
         obj.put("autoBackupEnabled", cfg.autoBackupEnabled)
         obj.put("autoBackupUri", cfg.autoBackupUri)
         obj.put("lastAutoBackupMs", cfg.lastAutoBackupMs)
+        obj.put("unprotectedAutoProtectMin", cfg.unprotectedAutoProtectMin)
+        obj.put("blockPunycodeEnabled", cfg.blockPunycodeEnabled)
+        obj.put("blockNrdEnabled", cfg.blockNrdEnabled)
+        obj.put("dnsRebindingProtection", cfg.dnsRebindingProtection)
+        obj.put("dgaSensitivity", cfg.dgaSensitivity.name)
+        obj.put("blockAaaaEnabled", cfg.blockAaaaEnabled)
+        val appDnsObj = JSONObject()
+        cfg.appCustomDnsMap.forEach { (k, v) -> appDnsObj.put(k, v) }
+        obj.put("appCustomDnsMap", appDnsObj)
+        obj.put("splitHorizonEnabled", cfg.splitHorizonEnabled)
+        val shArr = JSONArray(); cfg.splitHorizonDomains.sorted().forEach { shArr.put(it) }
+        obj.put("splitHorizonDomains", shArr)
+        obj.put("splitHorizonDnsIp", cfg.splitHorizonDnsIp)
+        val ppArr = JSONArray(); cfg.privacyPackIds.sorted().forEach { ppArr.put(it) }
+        obj.put("privacyPackIds", ppArr)
+        obj.put("notifyNewAppsEnabled", cfg.notifyNewAppsEnabled)
+        val wlDomArr = JSONArray(); cfg.watchlistDomains.sorted().forEach { wlDomArr.put(it) }
+        obj.put("watchlistDomains", wlDomArr)
+        val wlAppArr = JSONArray(); cfg.watchlistApps.sorted().forEach { wlAppArr.put(it) }
+        obj.put("watchlistApps", wlAppArr)
+        obj.put("watchlistNotifyEnabled", cfg.watchlistNotifyEnabled)
+        obj.put("logCapacity", cfg.logCapacity)
+        obj.put("activeNamedProfileId", cfg.activeNamedProfileId)
+        val spArr = JSONArray()
+        cfg.savedProfiles.forEach { sp ->
+            val po = JSONObject()
+            po.put("id", sp.id)
+            po.put("name", sp.name)
+            po.put("filterProfile", sp.filterProfile.name)
+            po.put("upstreamId", sp.upstreamId)
+            po.put("fallbackUpstreamId", sp.fallbackUpstreamId)
+            val tA = JSONArray(); sp.blockedTlds.forEach { tA.put(it) }; po.put("blockedTlds", tA)
+            val kA = JSONArray(); sp.privacyPackIds.forEach { kA.put(it) }; po.put("privacyPackIds", kA)
+            po.put("blockPunycodeEnabled", sp.blockPunycodeEnabled)
+            po.put("dnsRebindingProtection", sp.dnsRebindingProtection)
+            po.put("dgaSensitivity", sp.dgaSensitivity.name)
+            po.put("blockAaaaEnabled", sp.blockAaaaEnabled)
+            po.put("safeSearchEnabled", sp.safeSearchEnabled)
+            po.put("youtubeRestrictedEnabled", sp.youtubeRestrictedEnabled)
+            spArr.put(po)
+        }
+        obj.put("savedProfiles", spArr)
         obj.put("alwaysOnEnabled", cfg.alwaysOnEnabled)
         obj.put("userDesiredActive", cfg.userDesiredActive)
         obj.put("showNotificationStatus", cfg.showNotificationStatus)
@@ -509,6 +759,7 @@ class ConfigStore(private val context: Context) {
             ro.put("matchType", r.matchType.name)
             ro.put("addedAtMs", r.addedAtMs)
             if (r.note.isNotBlank()) ro.put("note", r.note)
+            if (r.expiresAtMs > 0L) ro.put("expiresAtMs", r.expiresAtMs)
             arr.put(ro)
         }
         return arr
@@ -648,6 +899,24 @@ class ConfigStore(private val context: Context) {
             autoBackupEnabled = obj.optBoolean("autoBackupEnabled", false),
             autoBackupUri = obj.optString("autoBackupUri", ""),
             lastAutoBackupMs = obj.optLong("lastAutoBackupMs", 0L),
+            unprotectedAutoProtectMin = obj.optInt("unprotectedAutoProtectMin", 0).coerceIn(0, 240),
+            blockPunycodeEnabled = obj.optBoolean("blockPunycodeEnabled", true),
+            blockNrdEnabled = obj.optBoolean("blockNrdEnabled", false),
+            dnsRebindingProtection = obj.optBoolean("dnsRebindingProtection", true),
+            dgaSensitivity = runCatching { DgaSensitivity.valueOf(obj.optString("dgaSensitivity", DgaSensitivity.OFF.name)) }.getOrDefault(DgaSensitivity.OFF),
+            blockAaaaEnabled = obj.optBoolean("blockAaaaEnabled", false),
+            appCustomDnsMap = readStringMap(obj.optJSONObject("appCustomDnsMap")),
+            splitHorizonEnabled = obj.optBoolean("splitHorizonEnabled", false),
+            splitHorizonDomains = readStringSet(obj.optJSONArray("splitHorizonDomains")).ifEmpty { setOf("local", "lan", "home") },
+            splitHorizonDnsIp = obj.optString("splitHorizonDnsIp", ""),
+            privacyPackIds = readStringSet(obj.optJSONArray("privacyPackIds")),
+            notifyNewAppsEnabled = obj.optBoolean("notifyNewAppsEnabled", true),
+            watchlistDomains = readStringSet(obj.optJSONArray("watchlistDomains")),
+            watchlistApps = readStringSet(obj.optJSONArray("watchlistApps")),
+            watchlistNotifyEnabled = obj.optBoolean("watchlistNotifyEnabled", true),
+            logCapacity = obj.optInt("logCapacity", 500).let { if (it in setOf(500, 2000, 5000)) it else 500 },
+            savedProfiles = parseSavedProfiles(obj.optJSONArray("savedProfiles")),
+            activeNamedProfileId = obj.optString("activeNamedProfileId", ""),
             alwaysOnEnabled = obj.optBoolean("alwaysOnEnabled", true),
             userDesiredActive = obj.optBoolean("userDesiredActive", false),
             showNotificationStatus = obj.optBoolean("showNotificationStatus", true),
@@ -706,6 +975,47 @@ class ConfigStore(private val context: Context) {
         return set
     }
 
+    private fun readStringMap(obj: JSONObject?): Map<String, String> {
+        if (obj == null) return emptyMap()
+        val map = LinkedHashMap<String, String>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = obj.optString(k, "")
+            if (k.isNotBlank() && v.isNotBlank()) map[k] = v
+        }
+        return map
+    }
+
+    private fun parseSavedProfiles(arr: JSONArray?): List<SavedConfigProfile> {
+        if (arr == null) return emptyList()
+        val list = mutableListOf<SavedConfigProfile>()
+        for (i in 0 until arr.length()) {
+            val po = arr.optJSONObject(i) ?: continue
+            val id = po.optString("id", "").trim()
+            val name = po.optString("name", "").trim()
+            if (id.isEmpty() || name.isEmpty()) continue
+            list.add(
+                SavedConfigProfile(
+                    id = id,
+                    name = name,
+                    filterProfile = runCatching { FilterProfile.valueOf(po.optString("filterProfile", "BALANCED")) }.getOrDefault(FilterProfile.BALANCED),
+                    upstreamId = po.optString("upstreamId", "cloudflare_doh"),
+                    fallbackUpstreamId = po.optString("fallbackUpstreamId", "cloudflare_udp"),
+                    blockedTlds = readStringSet(po.optJSONArray("blockedTlds")).mapNotNull { normalizeTld(it) }.toSet(),
+                    privacyPackIds = readStringSet(po.optJSONArray("privacyPackIds")),
+                    blockPunycodeEnabled = po.optBoolean("blockPunycodeEnabled", true),
+                    dnsRebindingProtection = po.optBoolean("dnsRebindingProtection", true),
+                    dgaSensitivity = runCatching { DgaSensitivity.valueOf(po.optString("dgaSensitivity", "OFF")) }.getOrDefault(DgaSensitivity.OFF),
+                    blockAaaaEnabled = po.optBoolean("blockAaaaEnabled", false),
+                    safeSearchEnabled = po.optBoolean("safeSearchEnabled", false),
+                    youtubeRestrictedEnabled = po.optBoolean("youtubeRestrictedEnabled", false)
+                )
+            )
+        }
+        return list
+    }
+
     private fun parseRules(arr: JSONArray?): List<DomainRule> {
         if (arr == null) return emptyList()
         val list = mutableListOf<DomainRule>()
@@ -723,20 +1033,21 @@ class ConfigStore(private val context: Context) {
             }
             val added = ro.optLong("addedAtMs", System.currentTimeMillis())
             val note = ro.optString("note", "").trim().take(120)
+            val exp = ro.optLong("expiresAtMs", 0L)
             when (mType) {
                 RuleMatchType.REGEX -> {
                     if (runCatching { Regex(rawDom, RegexOption.IGNORE_CASE) }.isSuccess) {
-                        list.add(DomainRule(rawDom, false, RuleMatchType.REGEX, added, note))
+                        list.add(DomainRule(rawDom, false, RuleMatchType.REGEX, added, note, exp))
                     }
                 }
                 RuleMatchType.WILDCARD -> {
                     if (rawDom.contains('*') && rawDom.length in 2..253) {
-                        list.add(DomainRule(rawDom.lowercase(Locale.ROOT), false, RuleMatchType.WILDCARD, added, note))
+                        list.add(DomainRule(rawDom.lowercase(Locale.ROOT), false, RuleMatchType.WILDCARD, added, note, exp))
                     }
                 }
                 RuleMatchType.EXACT, RuleMatchType.SUBDOMAIN -> {
                     val dom = normalizeDomain(rawDom) ?: continue
-                    list.add(DomainRule(dom, mType == RuleMatchType.SUBDOMAIN, mType, added, note))
+                    list.add(DomainRule(dom, mType == RuleMatchType.SUBDOMAIN, mType, added, note, exp))
                 }
             }
         }

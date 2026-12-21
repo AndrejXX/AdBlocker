@@ -32,6 +32,7 @@ import com.nullshield.dns.data.DnsAction
 import com.nullshield.dns.data.DnsLogEntry
 import com.nullshield.dns.data.DnsReason
 import com.nullshield.dns.data.FilterProfile
+import android.widget.EditText
 import com.nullshield.dns.data.QuickBlockCatalog
 import com.nullshield.dns.data.RetryStormAlert
 import com.nullshield.dns.data.RuleMatchType
@@ -150,9 +151,38 @@ class HomeFragment : Fragment() {
             showActiveRulesPopupDialog()
         }
 
+        binding.btnRefreshHome.setOnClickListener {
+            RuntimeState.refreshSystemNetworkFlags(requireContext())
+            app.activityLog.forceRefreshFlows()
+            renderHeroAndWarnings(RuntimeState.current, app.configStore.current)
+            Toast.makeText(requireContext(), "Dashboard refreshed", Toast.LENGTH_SHORT).show()
+        }
         binding.btnPause5.setOnClickListener { NullShieldVpnService.pause(requireContext(), 5) }
         binding.btnPause15.setOnClickListener { NullShieldVpnService.pause(requireContext(), 15) }
         binding.btnPause60.setOnClickListener { NullShieldVpnService.pause(requireContext(), 60) }
+        binding.btnPauseCustom.setOnClickListener { showCustomPauseDialog() }
+        binding.btnExtendPause5.setOnClickListener {
+            NullShieldVpnService.extendPause(requireContext(), 5)
+            Toast.makeText(requireContext(), "Pause extended by +5 minutes", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnSafeMode10.setOnClickListener {
+            if (RuntimeState.current.vpnStatus == VpnStatus.ACTIVE) {
+                NullShieldVpnService.startSafeMode(requireContext(), 10)
+                Toast.makeText(requireContext(), "Safe Mode ON (Light for 10m)", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(requireContext(), "Enable protection first to use Safe Mode", Toast.LENGTH_SHORT).show()
+            }
+        }
+        binding.btnExitSafeMode.setOnClickListener {
+            NullShieldVpnService.exitSafeMode(requireContext())
+            showSafeModePassedDomainsDialog()
+        }
+        binding.btnStayOff.setOnClickListener {
+            app.cancelUnprotectedAutoProtect()
+            Toast.makeText(requireContext(), "Auto-protect timer cancelled", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnWhatBroke.setOnClickListener { showWhatBrokeWizardDialog() }
+        binding.cardWeeklyDigest.setOnClickListener { showWeeklyDigestAndScreenOffDialog() }
         binding.btnResumeNow.setOnClickListener { NullShieldVpnService.resume(requireContext()) }
 
         binding.btnOpenNetworkSettings.setOnClickListener {
@@ -532,6 +562,7 @@ class HomeFragment : Fragment() {
                         renderRetryStorm(st.retryStormAlert)
                         updateDnsSubMeta(cfg, st.lastLatencyMs)
                         renderInsights(st, theme)
+                        renderWeeklyDigest(st, theme)
                     }
                 }
                 launch {
@@ -558,17 +589,7 @@ class HomeFragment : Fragment() {
                     while (isActive) {
                         val rt = RuntimeState.current
                         val cfg = app.configStore.current
-                        if (rt.vpnStatus == VpnStatus.PAUSED && rt.pauseUntilMs > 0L) {
-                            val remainSec = ((rt.pauseUntilMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
-                            val pauseStr = String.format(
-                                Locale.US,
-                                "Pass-through active · Auto-resumes in %02d:%02d",
-                                remainSec / 60L,
-                                remainSec % 60L
-                            )
-                            binding.tvStatusSubtitle.text = pauseStr
-                            binding.tvBentoStatusSubtitle.text = pauseStr
-                        }
+                        updateCountdownUi(rt, AppThemeCatalog.byId(cfg.themeId))
                         updateUptimeLabel(rt, cfg)
                         delay(1000L)
                     }
@@ -719,13 +740,25 @@ class HomeFragment : Fragment() {
 
         when (rt.vpnStatus) {
             VpnStatus.ACTIVE -> {
+                val safeActive = rt.isSafeModeActive()
                 if (showTrusted) {
                     ringColor = theme.info
                     isActiveShield = false
                     statusText = formatStatusLabel("Trusted Wi-Fi", theme)
                     subtitleText = "Auto-paused on ${rt.currentWifiSsid}"
                     binding.rowPauseControls.visibility = View.GONE
+                    binding.rowCountdownActions.visibility = View.GONE
+                } else if (safeActive) {
+                    ringColor = theme.info
+                    isActiveShield = true
+                    statusText = formatStatusLabel("Safe Mode (Light)", theme)
+                    subtitleText = formatCountdownLabel("Full protection resumes in", rt.safeModeUntilMs)
+                    binding.rowPauseControls.visibility = View.GONE
+                    binding.rowCountdownActions.visibility = View.VISIBLE
+                    binding.btnExtendPause5.visibility = View.GONE
                     binding.btnResumeNow.visibility = View.GONE
+                    binding.btnExitSafeMode.visibility = View.VISIBLE
+                    binding.btnStayOff.visibility = View.GONE
                 } else {
                     ringColor = theme.accent
                     isActiveShield = true
@@ -736,24 +769,37 @@ class HomeFragment : Fragment() {
                         getString(R.string.subtitle_vpn_active)
                     }
                     binding.rowPauseControls.visibility = View.VISIBLE
-                    binding.btnResumeNow.visibility = View.GONE
+                    binding.rowCountdownActions.visibility = View.GONE
                 }
             }
             VpnStatus.PAUSED -> {
                 ringColor = theme.warning
                 isActiveShield = false
                 statusText = formatStatusLabel(getString(R.string.status_paused), theme)
-                subtitleText = "Pass-through active"
+                subtitleText = formatCountdownLabel("Pass-through · Auto-resumes in", rt.pauseUntilMs)
                 binding.rowPauseControls.visibility = View.GONE
+                binding.rowCountdownActions.visibility = View.VISIBLE
+                binding.btnExtendPause5.visibility = View.VISIBLE
                 binding.btnResumeNow.visibility = View.VISIBLE
+                binding.btnExitSafeMode.visibility = View.GONE
+                binding.btnStayOff.visibility = View.GONE
             }
             VpnStatus.INACTIVE -> {
                 ringColor = theme.danger
                 isActiveShield = false
                 statusText = formatStatusLabel(getString(R.string.status_unprotected), theme)
-                subtitleText = getString(R.string.subtitle_inactive)
+                val hasAutoProtect = rt.unprotectedAutoProtectUntilMs > System.currentTimeMillis()
+                subtitleText = if (hasAutoProtect) {
+                    formatCountdownLabel("Unprotected · Auto-protect in", rt.unprotectedAutoProtectUntilMs)
+                } else {
+                    getString(R.string.subtitle_inactive)
+                }
                 binding.rowPauseControls.visibility = View.GONE
+                binding.rowCountdownActions.visibility = if (hasAutoProtect) View.VISIBLE else View.GONE
+                binding.btnExtendPause5.visibility = View.GONE
                 binding.btnResumeNow.visibility = View.GONE
+                binding.btnExitSafeMode.visibility = View.GONE
+                binding.btnStayOff.visibility = if (hasAutoProtect) View.VISIBLE else View.GONE
             }
         }
 
@@ -767,6 +813,7 @@ class HomeFragment : Fragment() {
 
         binding.powerShieldView.configure(theme, ringColor, isActiveShield, cfg.powerButtonStyleId, cfg.powerButtonSpeed, cfg.powerButtonIcon)
         binding.powerShieldBento.configure(theme, ringColor, isActiveShield, cfg.powerButtonStyleId, cfg.powerButtonSpeed, cfg.powerButtonIcon)
+        updateCountdownUi(rt, theme)
         updateUptimeLabel(rt, cfg)
     }
 
@@ -816,7 +863,7 @@ class HomeFragment : Fragment() {
                 if (!showInsightApps) {
                     DomainTesterDialog.show(ctx, app, item.key)
                 } else {
-                    (activity as? MainActivity)?.navigateToLogs(blockedOnly = true)
+                    showAppInspectorDialog(item.key, item.label)
                 }
             }
             binding.containerTopInsights.addView(row.root)
@@ -906,6 +953,239 @@ class HomeFragment : Fragment() {
             }
             binding.containerRecentBlocked.addView(row.root)
         }
+    }
+
+    private fun formatCountdownLabel(prefix: String, untilMs: Long): String {
+        val remSec = ((untilMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+        return String.format(Locale.US, "%s %02d:%02d", prefix, remSec / 60L, remSec % 60L)
+    }
+
+    private fun updateCountdownUi(rt: RuntimeSnapshot, theme: AppThemeSpec) {
+        val now = System.currentTimeMillis()
+        when {
+            rt.vpnStatus == VpnStatus.PAUSED && rt.pauseUntilMs > now -> {
+                val remMs = (rt.pauseUntilMs - now).coerceAtLeast(0L)
+                val totalMs = (rt.pauseUntilMs - rt.pauseStartedAtMs).coerceAtLeast(1000L)
+                val frac = (remMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                val sec = remMs / 1000L
+                val bigStr = String.format(Locale.US, "%02d:%02d", sec / 60L, sec % 60L)
+                binding.tvCountdownBig.visibility = View.VISIBLE
+                binding.tvCountdownBig.text = "PAUSED · $bigStr"
+                binding.tvCountdownBig.setTextColor(theme.warning)
+                binding.tvCountdownBig.background = ThemeStyler.pillDrawable(requireContext(), theme, ColorUtils.blendARGB(theme.surface, theme.warning, 0.16f), theme.warning)
+                val sub = "Pass-through · Auto-resumes in $bigStr"
+                binding.tvStatusSubtitle.text = sub
+                binding.tvBentoStatusSubtitle.text = sub
+                binding.powerShieldView.setCountdownProgress(frac, theme.warning)
+                binding.powerShieldBento.setCountdownProgress(frac, theme.warning)
+            }
+            rt.isSafeModeActive(now) -> {
+                val remMs = (rt.safeModeUntilMs - now).coerceAtLeast(0L)
+                val totalMs = (rt.safeModeUntilMs - rt.safeModeStartedAtMs).coerceAtLeast(1000L)
+                val frac = (remMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                val sec = remMs / 1000L
+                val bigStr = String.format(Locale.US, "%02d:%02d", sec / 60L, sec % 60L)
+                binding.tvCountdownBig.visibility = View.VISIBLE
+                binding.tvCountdownBig.text = "SAFE MODE · $bigStr"
+                binding.tvCountdownBig.setTextColor(theme.info)
+                binding.tvCountdownBig.background = ThemeStyler.pillDrawable(requireContext(), theme, ColorUtils.blendARGB(theme.surface, theme.info, 0.16f), theme.info)
+                val sub = "Light filtering · Full resumes in $bigStr"
+                binding.tvStatusSubtitle.text = sub
+                binding.tvBentoStatusSubtitle.text = sub
+                binding.powerShieldView.setCountdownProgress(frac, theme.info)
+                binding.powerShieldBento.setCountdownProgress(frac, theme.info)
+            }
+            rt.vpnStatus == VpnStatus.INACTIVE && rt.unprotectedAutoProtectUntilMs > now -> {
+                val remMs = (rt.unprotectedAutoProtectUntilMs - now).coerceAtLeast(0L)
+                val totalMs = (rt.unprotectedAutoProtectUntilMs - rt.unprotectedTimerStartedAtMs).coerceAtLeast(1000L)
+                val frac = (remMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                val sec = remMs / 1000L
+                val bigStr = String.format(Locale.US, "%02d:%02d", sec / 60L, sec % 60L)
+                binding.tvCountdownBig.visibility = View.VISIBLE
+                binding.tvCountdownBig.text = "UNPROTECTED · $bigStr"
+                binding.tvCountdownBig.setTextColor(theme.danger)
+                binding.tvCountdownBig.background = ThemeStyler.pillDrawable(requireContext(), theme, ColorUtils.blendARGB(theme.surface, theme.danger, 0.16f), theme.danger)
+                val sub = "Unprotected · Auto-protect in $bigStr"
+                binding.tvStatusSubtitle.text = sub
+                binding.tvBentoStatusSubtitle.text = sub
+                binding.powerShieldView.setCountdownProgress(frac, theme.danger)
+                binding.powerShieldBento.setCountdownProgress(frac, theme.danger)
+            }
+            else -> {
+                binding.tvCountdownBig.visibility = View.GONE
+                binding.powerShieldView.setCountdownProgress(null)
+                binding.powerShieldBento.setCountdownProgress(null)
+            }
+        }
+    }
+
+    private fun showCustomPauseDialog() {
+        val ctx = requireContext()
+        val options = listOf(
+            StyledOptionItem("2", "2 minutes", description = "Quick login or OTP check", topBadge = "QUICK"),
+            StyledOptionItem("10", "10 minutes", description = "Short payment or checkout window", topBadge = "10M"),
+            StyledOptionItem("30", "30 minutes", description = "Half-hour pass-through", topBadge = "30M"),
+            StyledOptionItem("120", "2 hours", description = "Extended pass-through", topBadge = "2H"),
+            StyledOptionItem("custom", "Custom minutes…", description = "Type any duration between 1 and 240 min", isActionRow = true, actionIconRes = R.drawable.ic_nav_settings)
+        )
+        StyledDialogHelper.showSingleChoice(
+            context = ctx, theme = activeTheme(), title = "Pause Protection", subtitle = "SELECT PASS-THROUGH DURATION",
+            iconRes = R.drawable.ic_shield_filled, options = options, selectedId = "10", instantSelect = true, cancelButtonText = "Cancel",
+            onActionRowClick = {
+                val input = EditText(ctx).apply { hint = "Minutes (1 - 240)"; inputType = android.text.InputType.TYPE_CLASS_NUMBER; setPadding(42, 28, 42, 28) }
+                MaterialAlertDialogBuilder(ctx).setTitle("Custom Pause Duration").setView(input)
+                    .setPositiveButton("Pause") { _, _ -> input.text?.toString()?.toIntOrNull()?.coerceIn(1, 240)?.let { NullShieldVpnService.pause(ctx, it) } }
+                    .setNegativeButton("Cancel", null).show()
+            },
+            onApply = { chosen -> chosen.id.toIntOrNull()?.let { NullShieldVpnService.pause(ctx, it) } }
+        )
+    }
+
+    private fun showWhatBrokeWizardDialog() {
+        val ctx = requireContext()
+        val recent = app.activityLog.getRecentBlockedSince(60_000L)
+        if (recent.isEmpty()) {
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle("What Broke? (Last 60s)")
+                .setMessage("No domains were blocked in the last 60 seconds.\n\nIf a site or app is failing right now, try Safe Mode 10m to temporarily switch to Light filtering.")
+                .setPositiveButton("Safe Mode 10m") { _, _ -> if (RuntimeState.current.vpnStatus == VpnStatus.ACTIVE) NullShieldVpnService.startSafeMode(ctx, 10) }
+                .setNegativeButton("Close", null).show()
+            return
+        }
+        val grouped = LinkedHashMap<String, Pair<DnsLogEntry, Int>>()
+        for (e in recent) {
+            val prev = grouped[e.domain]
+            if (prev == null) grouped[e.domain] = e to 1 else grouped[e.domain] = prev.first to (prev.second + 1)
+        }
+        val options = grouped.entries.take(15).map { (dom, pair) ->
+            val e = pair.first
+            StyledOptionItem(dom, dom, subtitle = "${e.appLabel.ifBlank { "System" }} · ${e.reason.name}", description = "Tap to temporarily allow for 15 minutes", topBadge = "×${pair.second}", topBadgeHighlight = true)
+        }
+        StyledDialogHelper.showSingleChoice(
+            context = ctx, theme = activeTheme(), title = "What Broke? (Last 60s)", subtitle = "TAP A DOMAIN TO UNBLOCK FOR 15M",
+            headerPill = "${options.size} BLOCKED", iconRes = R.drawable.ic_warning, options = options, selectedId = "", instantSelect = true, cancelButtonText = "Close",
+            onApply = { chosen ->
+                app.domainEngine.addTemporaryAllow(chosen.id, 15)
+                app.dnsCache.clear()
+                app.activityLog.reclassifyDomain(chosen.id, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
+                Toast.makeText(ctx, "Temporarily allowed (15m): ${chosen.id}", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    private fun showSafeModePassedDomainsDialog() {
+        val passed = app.activityLog.stats.value.safeModePassedDomains
+        if (passed.isEmpty()) {
+            Toast.makeText(requireContext(), "Full protection restored", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val options = passed.take(20).map { dom -> StyledOptionItem(dom, dom, description = "Passed during Safe Mode — tap to whitelist permanently", topBadge = "PASSED") }
+        StyledDialogHelper.showSingleChoice(
+            context = requireContext(), theme = activeTheme(), title = "Safe Mode Report", subtitle = "DOMAINS THAT PASSED IN LIGHT MODE",
+            headerPill = "${passed.size} FOUND", iconRes = R.drawable.ic_shield_filled, options = options, selectedId = "", instantSelect = true, cancelButtonText = "Done",
+            onApply = { chosen ->
+                app.configStore.addWhitelist(chosen.id, includeSubdomains = false, note = "Added from Safe Mode")
+                Toast.makeText(requireContext(), "Whitelisted: ${chosen.id}", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    private fun renderWeeklyDigest(st: StatsSnapshot, theme: AppThemeSpec) {
+        val rate7d = if (st.totalQueriesWeek > 0L) (st.blockedWeek * 100.0) / st.totalQueriesWeek else 0.0
+        val deltaText = if (st.prevWeekBlocked > 0L) {
+            val pct = (((st.blockedWeek - st.prevWeekBlocked) * 100.0) / st.prevWeekBlocked).toInt()
+            if (pct >= 0) "+${pct}% vs last wk" else "${pct}% vs last wk"
+        } else {
+            String.format(Locale.US, "%.1f%% 7D", rate7d)
+        }
+        binding.tvDigestDeltaBadge.text = deltaText
+        binding.tvDigestDeltaBadge.setTextColor(theme.accent)
+        binding.tvDigestLine1.text = "Screen-off blocked: ${numFmt.format(st.screenOffBlockedToday)} · New domains today: ${st.newDomainsToday}"
+        val noisy = st.topScreenOffApps.firstOrNull() ?: st.topTrackerApps.firstOrNull()
+        val noisyStr = if (noisy != null) "Noisiest: ${noisy.label} (${numFmt.format(noisy.count)})" else "Tap for Screen-Off & Weekly report"
+        binding.tvDigestLine2.text = "7d saved ~${formatBytes(st.estimatedDataSavedWeekBytes)} · $noisyStr"
+    }
+
+    private fun showWeeklyDigestAndScreenOffDialog() {
+        val ctx = requireContext()
+        val st = app.activityLog.stats.value
+        val rate7d = if (st.totalQueriesWeek > 0L) String.format(Locale.US, "%.1f%%", (st.blockedWeek * 100.0) / st.totalQueriesWeek) else "0%"
+        val options = mutableListOf(
+            StyledOptionItem("__summary__", "7-Day Privacy Summary", subtitle = "${numFmt.format(st.blockedWeek)} blocked ($rate7d) · ~${formatBytes(st.estimatedDataSavedWeekBytes)} saved", description = "Previous week: ${numFmt.format(st.prevWeekBlocked)} blocked · New domains today: ${st.newDomainsToday}", topBadge = "WEEKLY", topBadgeHighlight = true),
+            StyledOptionItem("__screenoff__", "Screen-Off Activity Today", subtitle = "${numFmt.format(st.screenOffBlockedToday)} trackers blocked while screen was off", description = "Apps below called home in the background while your phone was locked", topBadge = "SLEEP")
+        )
+        st.topScreenOffApps.forEach { item ->
+            options.add(StyledOptionItem("app:${item.key}", item.label, subtitle = item.key, description = "Tap to open App Inspector & change policy", topBadge = "${numFmt.format(item.count)} off-screen", isActionRow = true, actionIconRes = R.drawable.ic_shield_filled))
+        }
+        StyledDialogHelper.showSingleChoice(
+            context = ctx, theme = activeTheme(), title = "Privacy Digest & Screen-Off", subtitle = "WEEKLY & BACKGROUND TRACKING",
+            iconRes = R.drawable.ic_shield_filled, options = options, selectedId = "__summary__", instantSelect = true, cancelButtonText = "Close",
+            onActionRowClick = { chosen -> if (chosen.id.startsWith("app:")) showAppInspectorDialog(chosen.id.removePrefix("app:"), chosen.title) },
+            onApply = { _ -> }
+        )
+    }
+
+    private fun showAppInspectorDialog(pkg: String, fallbackLabel: String) {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val stats = app.activityLog.getAppInspectorStats(pkg, fallbackLabel)
+        val total = stats.blockedCount + stats.allowedCount
+        val pct = if (total > 0L) String.format(Locale.US, "%.1f%%", (stats.blockedCount * 100.0) / total) else "0%"
+        val curPolicy = app.configStore.getAppPolicy(pkg)
+        val isPinned = pkg in cfg.watchlistApps
+        val customDns = cfg.appCustomDnsMap[pkg]?.let { id -> UpstreamPresets.allAvailable(cfg).firstOrNull { it.id == id }?.shortName } ?: "System Default"
+        val topDomainsSummary = if (stats.topBlockedDomains.isEmpty()) "No recent blocked domains in buffer" else stats.topBlockedDomains.joinToString("\n") { "• ${it.first} (×${it.second})" }
+
+        val options = listOf(
+            StyledOptionItem("stats", "Blocked: ${numFmt.format(stats.blockedCount)} ($pct) · Off-screen: ${stats.screenOffBlockedCount}", subtitle = "Top trackers:", description = topDomainsSummary, topBadge = curPolicy.name, topBadgeHighlight = true),
+            StyledOptionItem(AppDnsPolicy.FILTER.name, "Policy: Full Filtering", description = "All active lists, CNAME & Anti-DoH", topBadge = if (curPolicy == AppDnsPolicy.FILTER) "ACTIVE" else ""),
+            StyledOptionItem(AppDnsPolicy.LIGHT.name, "Policy: Light Filtering", description = "Ads only (HaGeZi Multi Light)", topBadge = if (curPolicy == AppDnsPolicy.LIGHT) "ACTIVE" else ""),
+            StyledOptionItem(AppDnsPolicy.BYPASS.name, "Policy: Bypass VPN", description = "Exclude app from tunnel", topBadge = if (curPolicy == AppDnsPolicy.BYPASS) "ACTIVE" else ""),
+            StyledOptionItem(AppDnsPolicy.BLOCK_ALL.name, "Policy: Kill-Switch", description = "Block all DNS for this app", topBadge = if (curPolicy == AppDnsPolicy.BLOCK_ALL) "ACTIVE" else ""),
+            StyledOptionItem("pin", if (isPinned) "Unpin from Watchlist" else "Pin to Watchlist", description = "Alert whenever this app connects", isActionRow = true, actionHint = if (isPinned) "PINNED" else "OFF", actionIconRes = R.drawable.ic_warning),
+            StyledOptionItem("dns", "Per-App Custom DNS", subtitle = "Current: $customDns", isActionRow = true, actionHint = "EDIT", actionIconRes = R.drawable.ic_dns)
+        )
+        StyledDialogHelper.showSingleChoice(
+            context = ctx, theme = theme, title = stats.appLabel, subtitle = pkg, headerPill = "APP INSPECTOR",
+            iconRes = R.drawable.ic_shield_filled, options = options, selectedId = curPolicy.name, instantSelect = true, cancelButtonText = "Close",
+            onActionRowClick = { chosen ->
+                when (chosen.id) {
+                    "pin" -> {
+                        val added = app.configStore.toggleWatchlistApp(pkg)
+                        Toast.makeText(ctx, if (added) "Pinned ${stats.appLabel} to Watchlist" else "Removed from Watchlist", Toast.LENGTH_SHORT).show()
+                    }
+                    "dns" -> showPerAppDnsPicker(pkg, stats.appLabel)
+                }
+            },
+            onApply = { chosen ->
+                val next = runCatching { AppDnsPolicy.valueOf(chosen.id) }.getOrNull() ?: return@showSingleChoice
+                val bypassChanged = (curPolicy == AppDnsPolicy.BYPASS) != (next == AppDnsPolicy.BYPASS)
+                app.configStore.setAppPolicy(pkg, next)
+                if (bypassChanged) NullShieldVpnService.reload(ctx)
+                if (next == AppDnsPolicy.LIGHT && !app.domainEngine.hasLightDatabaseOnDisk()) {
+                    app.appScope.launch { app.listSyncManager.syncLightDatabase(forceDownload = true) }
+                }
+                Toast.makeText(ctx, "${stats.appLabel} -> ${next.name}", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    private fun showPerAppDnsPicker(pkg: String, label: String) {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val available = UpstreamPresets.allAvailable(cfg)
+        val curId = cfg.appCustomDnsMap[pkg] ?: ""
+        val options = mutableListOf(StyledOptionItem("", "System Default DNS", description = "Follow NullShield primary upstream", topBadge = "DEFAULT"))
+        available.forEach { p -> options.add(StyledOptionItem(p.id, p.shortName, subtitle = p.endpoint, topBadge = p.protocol.name)) }
+        StyledDialogHelper.showSingleChoice(
+            context = ctx, theme = activeTheme(), title = "Custom DNS · $label", subtitle = "PER-APP UPSTREAM OVERRIDE",
+            iconRes = R.drawable.ic_dns, options = options, selectedId = curId, applyButtonText = "APPLY",
+            onApply = { chosen ->
+                app.configStore.setAppCustomDns(pkg, chosen.id.ifBlank { null })
+                Toast.makeText(ctx, "$label DNS: ${chosen.title}", Toast.LENGTH_SHORT).show()
+            }
+        )
     }
 
     private fun formatUptime(elapsedMs: Long): String {

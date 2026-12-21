@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 class ActivityLogBuffer(
     private val context: Context,
-    private val capacity: Int = 500
+    initialCapacity: Int = 500
 ) {
     private data class DailyTotals(
         var blocked: Long = 0L,
@@ -27,7 +27,8 @@ class ActivityLogBuffer(
 
     private val lock = Any()
     private val statsFile = File(context.filesDir, "nullshield_stats.json")
-    private val ring = arrayOfNulls<DnsLogEntry>(capacity)
+    private var capacity: Int = initialCapacity.coerceIn(200, 5000)
+    private var ring = arrayOfNulls<DnsLogEntry>(capacity)
     private var head = 0
     private var size = 0
     private val idGen = AtomicLong(1L)
@@ -57,6 +58,10 @@ class ActivityLogBuffer(
     private val appBlockCounts = HashMap<String, Long>()
     private val appLabels = HashMap<String, String>()
     private val seenDomains = LinkedHashSet<String>(1024)
+    private var screenOffBlockedToday = 0L
+    private var newDomainsToday = 0
+    private val appScreenOffBlockCounts = HashMap<String, Long>()
+    private val safeModePassed = LinkedHashSet<String>(64)
 
     private val appRecentBlockedTimestamps = HashMap<String, ArrayDeque<Long>>()
     private val dismissedStormApps = HashMap<String, Long>()
@@ -87,7 +92,9 @@ class ActivityLogBuffer(
         latencyMs: Long,
         fromCache: Boolean,
         appPackage: String = "",
-        appLabel: String = ""
+        appLabel: String = "",
+        isScreenOff: Boolean = false,
+        isWatchlisted: Boolean = false
     ) {
         val nowMs = System.currentTimeMillis()
         var snapshotList: List<DnsLogEntry>? = null
@@ -102,6 +109,7 @@ class ActivityLogBuffer(
                     repeat(500) { if (iter.hasNext()) { iter.next(); iter.remove() } }
                 }
                 seenDomains.add(normDomain)
+                newDomainsToday++
                 true
             } else {
                 false
@@ -117,7 +125,9 @@ class ActivityLogBuffer(
                 latencyMs = latencyMs,
                 appPackage = appPackage,
                 appLabel = appLabel,
-                isFirstSeen = isFirstSeen
+                isFirstSeen = isFirstSeen,
+                isScreenOff = isScreenOff,
+                isWatchlisted = isWatchlisted
             )
             if (nowMs >= nextDayStartMs) {
                 val today = LocalDate.now().toString()
@@ -149,8 +159,10 @@ class ActivityLogBuffer(
                     trimMapLocked(domainBlockCounts, 150)
                 }
 
+                if (isScreenOff) { screenOffBlockedToday++ }
                 if (appPackage.isNotBlank()) {
                     appBlockCounts[appPackage] = (appBlockCounts[appPackage] ?: 0L) + 1L
+                    if (isScreenOff) { appScreenOffBlockCounts[appPackage] = (appScreenOffBlockCounts[appPackage] ?: 0L) + 1L }
                     if (appLabel.isNotBlank()) appLabels[appPackage] = appLabel
                     trackRetryStormLocked(appPackage, appLabel.ifBlank { appPackage }, nowMs)
                 }
@@ -209,6 +221,84 @@ class ActivityLogBuffer(
         }
     }
 
+    fun getCapacity(): Int = synchronized(lock) { capacity }
+
+    fun setCapacity(newCapacity: Int) {
+        val target = newCapacity.coerceIn(200, 5000)
+        val list: List<DnsLogEntry>
+        synchronized(lock) {
+            if (target == capacity) return
+            val ordered = buildOrderedListLocked()
+            val keep = ordered.take(target).reversed()
+            capacity = target
+            ring = arrayOfNulls(capacity)
+            head = 0
+            size = 0
+            for (item in keep) {
+                ring[head] = item
+                head = (head + 1) % capacity
+                size++
+            }
+            list = buildOrderedListLocked()
+        }
+        _entries.value = list
+    }
+
+    fun recordSafeModePassed(domain: String) {
+        val d = domain.trimEnd('.').lowercase(Locale.ROOT)
+        if (d.isEmpty()) return
+        synchronized(lock) {
+            if (safeModePassed.size > 80) {
+                val it = safeModePassed.iterator()
+                if (it.hasNext()) { it.next(); it.remove() }
+            }
+            safeModePassed.add(d)
+        }
+    }
+
+    fun clearSafeModePassed() {
+        synchronized(lock) { safeModePassed.clear() }
+        forceRefreshFlows()
+    }
+
+    fun getRecentBlockedSince(windowMs: Long = 60_000L): List<DnsLogEntry> {
+        val cutoff = System.currentTimeMillis() - windowMs
+        return synchronized(lock) {
+            buildOrderedListLocked().filter { it.action == DnsAction.BLOCKED && it.timestampMs >= cutoff }
+        }
+    }
+
+    fun getAppInspectorStats(packageName: String, fallbackLabel: String): AppInspectorStats {
+        return synchronized(lock) {
+            val ordered = buildOrderedListLocked()
+            var allowed = 0L
+            var blockedInLog = 0L
+            val domCounts = HashMap<String, Int>()
+            var resolvedLabel = appLabels[packageName] ?: fallbackLabel
+            for (e in ordered) {
+                if (e.appPackage != packageName) continue
+                if (e.appLabel.isNotBlank()) resolvedLabel = e.appLabel
+                if (e.action == DnsAction.BLOCKED) {
+                    blockedInLog++
+                    domCounts[e.domain] = (domCounts[e.domain] ?: 0) + 1
+                } else {
+                    allowed++
+                }
+            }
+            val totalBlocked = maxOf(appBlockCounts[packageName] ?: 0L, blockedInLog)
+            val screenOffBlk = appScreenOffBlockCounts[packageName] ?: 0L
+            val topDoms = domCounts.entries.sortedByDescending { it.value }.take(5).map { it.key to it.value }
+            AppInspectorStats(
+                packageName = packageName,
+                appLabel = resolvedLabel.ifBlank { packageName },
+                blockedCount = totalBlocked,
+                allowedCount = allowed,
+                screenOffBlockedCount = screenOffBlk,
+                topBlockedDomains = topDoms
+            )
+        }
+    }
+
     fun dismissRetryStormAlert(appPackage: String) {
         synchronized(lock) {
             dismissedStormApps[appPackage] = System.currentTimeMillis() + 30 * 60_000L
@@ -264,6 +354,10 @@ class ActivityLogBuffer(
             appLabels.clear()
             appRecentBlockedTimestamps.clear()
             seenDomains.clear()
+            screenOffBlockedToday = 0L
+            newDomainsToday = 0
+            appScreenOffBlockCounts.clear()
+            safeModePassed.clear()
             activeStormAlert = null
             serializeStatsLocked().toString()
         }
@@ -356,6 +450,8 @@ class ActivityLogBuffer(
         totalQueriesToday = 0L
         cacheHitsToday = 0L
         cacheLookupsToday = 0L
+        screenOffBlockedToday = 0L
+        newDomainsToday = 0
         hourlyBlocked.fill(0L)
         hourlyAllowed.fill(0L)
         pruneOldDaysLocked()
@@ -393,9 +489,12 @@ class ActivityLogBuffer(
         pruneOldDaysLocked()
         val todayDate = LocalDate.now()
         val weekCutoff = todayDate.minusDays(6).toString()
+        val prevWeekStart = todayDate.minusDays(13).toString()
 
         var weekBlocked = 0L
         var weekTotal = 0L
+        var prevWeekBlocked = 0L
+        var prevWeekTotal = 0L
         var monthBlocked = 0L
         var monthTotal = 0L
         for ((dayKey, v) in dailyHistory) {
@@ -404,6 +503,9 @@ class ActivityLogBuffer(
             if (dayKey >= weekCutoff) {
                 weekBlocked += v.blocked
                 weekTotal += v.total
+            } else if (dayKey >= prevWeekStart) {
+                prevWeekBlocked += v.blocked
+                prevWeekTotal += v.total
             }
         }
 
@@ -438,6 +540,11 @@ class ActivityLogBuffer(
             .take(8)
             .map { TopCounterItem(it.key, appLabels[it.key] ?: it.key, it.value) }
 
+        val topScreenOff = appScreenOffBlockCounts.entries
+            .sortedByDescending { it.value }
+            .take(8)
+            .map { TopCounterItem(it.key, appLabels[it.key] ?: it.key, it.value) }
+
         return StatsSnapshot(
             blockedToday = blockedToday,
             totalQueriesToday = totalQueriesToday,
@@ -445,6 +552,10 @@ class ActivityLogBuffer(
             totalQueriesWeek = weekTotal,
             blockedMonth = monthBlocked,
             totalQueriesMonth = monthTotal,
+            prevWeekBlocked = prevWeekBlocked,
+            prevWeekTotal = prevWeekTotal,
+            screenOffBlockedToday = screenOffBlockedToday,
+            newDomainsToday = newDomainsToday,
             cacheHitsToday = cacheHitsToday,
             cacheLookupsToday = cacheLookupsToday,
             lastLatencyMs = lastLatencyMs,
@@ -454,6 +565,8 @@ class ActivityLogBuffer(
             dailyTrend30d = trend30d,
             topBlockedDomains = topDomains,
             topTrackerApps = topApps,
+            topScreenOffApps = topScreenOff,
+            safeModePassedDomains = safeModePassed.toList(),
             retryStormAlert = activeStormAlert
         )
     }
@@ -466,6 +579,8 @@ class ActivityLogBuffer(
         obj.put("totalQueriesToday", totalQueriesToday)
         obj.put("cacheHitsToday", cacheHitsToday)
         obj.put("cacheLookupsToday", cacheLookupsToday)
+        obj.put("screenOffBlockedToday", screenOffBlockedToday)
+        obj.put("newDomainsToday", newDomainsToday)
 
         val hb = JSONArray()
         val ha = JSONArray()
@@ -537,6 +652,8 @@ class ActivityLogBuffer(
                     totalQueriesToday = obj.optLong("totalQueriesToday", 0L)
                     cacheHitsToday = obj.optLong("cacheHitsToday", 0L)
                     cacheLookupsToday = obj.optLong("cacheLookupsToday", 0L)
+                    screenOffBlockedToday = obj.optLong("screenOffBlockedToday", 0L)
+                    newDomainsToday = obj.optInt("newDomainsToday", 0)
                     val hb = obj.optJSONArray("hourlyBlocked")
                     val ha = obj.optJSONArray("hourlyAllowed")
                     for (i in 0 until 24) {

@@ -80,7 +80,8 @@ object ListParser {
         exactOut: PrimitiveLongList,
         wildcardOut: PrimitiveLongList,
         exceptionOut: PrimitiveLongList,
-        seenBlocks: MutableLongHashSet
+        seenBlocks: MutableLongHashSet,
+        onBlockedHash: ((Long) -> Unit)? = null
     ): SourceOverlapStats {
         if (!file.exists()) return SourceOverlapStats(0, 0, 0)
         var total = 0
@@ -95,6 +96,7 @@ object ListParser {
                     when (parsed.kind) {
                         RuleKind.EXACT_BLOCK -> {
                             total++
+                            onBlockedHash?.invoke(hash)
                             if (seenBlocks.add(hash)) {
                                 exactOut.add(hash)
                                 unique++
@@ -104,6 +106,7 @@ object ListParser {
                         }
                         RuleKind.WILDCARD_BLOCK -> {
                             total++
+                            onBlockedHash?.invoke(hash)
                             if (seenBlocks.add(hash)) {
                                 wildcardOut.add(hash)
                                 unique++
@@ -122,18 +125,18 @@ object ListParser {
         return SourceOverlapStats(total, unique, dups)
     }
 
-    private enum class RuleKind {
+    enum class RuleKind {
         EXACT_BLOCK,
         WILDCARD_BLOCK,
         WILDCARD_EXCEPTION
     }
 
-    private data class ParsedRule(
+    data class ParsedRule(
         val domain: String,
         val kind: RuleKind
     )
 
-    private fun parseLine(rawLine: String): ParsedRule? {
+    fun parseLine(rawLine: String): ParsedRule? {
         var line = rawLine.trim()
         if (line.isEmpty()) return null
 

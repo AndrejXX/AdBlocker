@@ -56,6 +56,16 @@
             android:textStyle="bold" />
 
         <ImageButton
+            android:id="@+id/btnRefreshLogs"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_pill_neutral"
+            android:contentDescription="Refresh logs"
+            android:padding="7dp"
+            android:src="@drawable/ic_refresh" />
+
+        <ImageButton
             android:id="@+id/btnClearLog"
             android:layout_width="34dp"
             android:layout_height="34dp"
@@ -144,6 +154,22 @@
                 app:chipBackgroundColor="@color/ba_surface"
                 app:chipStrokeColor="@color/ba_outline" />
         </com.google.android.material.chip.ChipGroup>
+
+        <TextView
+            android:id="@+id/btnLogQuickFilter"
+            style="@style/BaMonoCounter"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="5dp"
+            android:background="@drawable/bg_pill_neutral"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="7dp"
+            android:text="ALL+"
+            android:textColor="@color/ba_text_secondary"
+            android:textSize="10sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnFilterApp"

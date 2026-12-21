@@ -36,6 +36,8 @@ class PowerShieldView @JvmOverloads constructor(
     private var buttonSpeed: PowerButtonSpeed = PowerButtonSpeed.NORMAL
     private var buttonIcon: PowerButtonIcon = PowerButtonIcon.POWER
     private var animPhase: Float = 0f
+    private var countdownFraction: Float = -1f
+    private var countdownColor: Int = 0
 
     private var animator: ValueAnimator? = null
 
@@ -88,6 +90,16 @@ class PowerShieldView @JvmOverloads constructor(
                 invalidate()
             }
             start()
+        }
+    }
+
+    fun setCountdownProgress(fraction: Float?, color: Int? = null) {
+        val nextFrac = fraction?.coerceIn(0f, 1f) ?: -1f
+        val nextColor = color ?: ringColor
+        if (nextFrac != countdownFraction || nextColor != countdownColor) {
+            countdownFraction = nextFrac
+            countdownColor = nextColor
+            invalidate()
         }
     }
 
@@ -146,6 +158,19 @@ class PowerShieldView @JvmOverloads constructor(
             PowerButtonStyle.CHRONO_GEAR -> drawChronoGear(canvas, cx, cy, maxR, dp * scale)
             PowerButtonStyle.TERMINAL_DASH -> drawTerminalDash(canvas, cx, cy, maxR, dp * scale)
             PowerButtonStyle.STARBURST_NOVA -> drawStarburstNova(canvas, cx, cy, maxR, dp * scale)
+        }
+
+        if (countdownFraction in 0f..1f) {
+            val arcR = maxR * 0.93f
+            arcRect.set(cx - arcR, cy - arcR, cx + arcR, cy + arcR)
+            strokePaint.pathEffect = null
+            strokePaint.shader = null
+            strokePaint.strokeCap = Paint.Cap.ROUND
+            strokePaint.strokeWidth = 4.2f * dp * scale
+            strokePaint.color = ColorUtils.setAlphaComponent(countdownColor, 50)
+            canvas.drawCircle(cx, cy, arcR, strokePaint)
+            strokePaint.color = countdownColor
+            canvas.drawArc(arcRect, -90f, 360f * countdownFraction, false, strokePaint)
         }
 
         drawPowerGlyph(canvas, cx, cy, maxR * 0.24f, dp * scale)

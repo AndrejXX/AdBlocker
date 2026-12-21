@@ -1,23 +1,35 @@
 package com.nullshield.dns
 
 import android.app.Application
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.net.VpnService
+import android.os.Handler
+import android.os.Looper
+import androidx.core.app.NotificationCompat
 import com.nullshield.dns.data.ActivityLogBuffer
+import com.nullshield.dns.data.AppConfig
 import com.nullshield.dns.data.ConfigStore
+import com.nullshield.dns.data.VpnStatus
 import com.nullshield.dns.engine.DnsCache
 import com.nullshield.dns.engine.DomainEngine
 import com.nullshield.dns.sync.ListSyncManager
 import com.nullshield.dns.sync.SyncScheduler
+import com.nullshield.dns.ui.MainActivity
+import com.nullshield.dns.vpn.NullShieldVpnService
+import com.nullshield.dns.vpn.RuntimeState
 import com.nullshield.dns.vpn.VpnWatchdogScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.PrintWriter
@@ -43,15 +55,27 @@ class NullShieldApp : Application() {
         private set
 
     private val uidAppCache = ConcurrentHashMap<Int, Pair<String, String>>()
+    private val watchlistAlertThrottle = ConcurrentHashMap<String, Long>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val autoProtectRunnable = Runnable {
+        if (RuntimeState.current.vpnStatus == VpnStatus.INACTIVE) {
+            RuntimeState.setUnprotectedAutoProtectTimer(0L, 0L)
+            if (VpnService.prepare(this) == null) {
+                NullShieldVpnService.start(this, isRecovery = false)
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannels()
 
         configStore = ConfigStore(this)
+        configStore.pruneExpiredRules()
         domainEngine = DomainEngine(this)
         dnsCache = DnsCache(maxEntries = 2048)
-        activityLog = ActivityLogBuffer(this, capacity = 500)
+        activityLog = ActivityLogBuffer(this, initialCapacity = configStore.current.logCapacity)
         listSyncManager = ListSyncManager(this, configStore, domainEngine, dnsCache)
 
         installCrashLogger()
@@ -63,6 +87,7 @@ class NullShieldApp : Application() {
                 if (loadedCount != configStore.current.compiledRuleCount) {
                     configStore.update { it.copy(compiledRuleCount = loadedCount) }
                 }
+                listSyncManager.rebuildSourceBloomsFromCache()
             } else {
                 listSyncManager.syncAll(forceRecompile = true)
             }
@@ -77,60 +102,20 @@ class NullShieldApp : Application() {
         }
 
         appScope.launch {
-            var prevWhitelist = configStore.current.userWhitelist
-            var prevBlacklist = configStore.current.userBlacklist
-            var prevQuickBlock = configStore.current.quickBlockIds
-            var prevRewrites = configStore.current.dnsRewrites
-            var prevBlockMode = configStore.current.blockMode
-            var prevUpstream = configStore.current.upstreamId
-            var prevFallback = configStore.current.fallbackUpstreamId
-            var prevCname = configStore.current.cnameCloakingEnabled
-            var prevAntiDoh = configStore.current.antiDohBypassEnabled
-            var prevCustomDns = configStore.current.customDnsProfiles
-            var prevSafeSearch = configStore.current.safeSearchEnabled
-            var prevYtRestrict = configStore.current.youtubeRestrictedEnabled
-            var prevHttpsSvcb = configStore.current.blockHttpsSvcb
-            var prevSchedEnabled = configStore.current.scheduleEnabled
-            var prevSchedServices = configStore.current.scheduleServiceIds
-            var prevBlockedTlds = configStore.current.blockedTlds
+            var prevEngineSig = computeEngineSignature(configStore.current)
+            var prevLogCap = configStore.current.logCapacity
             var lastBackupFingerprint = computeBackupFingerprint(configStore.current)
 
             configStore.config.collectLatest { cfg ->
                 domainEngine.updateUserRules(cfg)
-                if (cfg.userWhitelist != prevWhitelist ||
-                    cfg.userBlacklist != prevBlacklist ||
-                    cfg.quickBlockIds != prevQuickBlock ||
-                    cfg.dnsRewrites != prevRewrites ||
-                    cfg.blockMode != prevBlockMode ||
-                    cfg.upstreamId != prevUpstream ||
-                    cfg.fallbackUpstreamId != prevFallback ||
-                    cfg.cnameCloakingEnabled != prevCname ||
-                    cfg.antiDohBypassEnabled != prevAntiDoh ||
-                    cfg.customDnsProfiles != prevCustomDns ||
-                    cfg.safeSearchEnabled != prevSafeSearch ||
-                    cfg.youtubeRestrictedEnabled != prevYtRestrict ||
-                    cfg.blockHttpsSvcb != prevHttpsSvcb ||
-                    cfg.scheduleEnabled != prevSchedEnabled ||
-                    cfg.scheduleServiceIds != prevSchedServices ||
-                    cfg.blockedTlds != prevBlockedTlds
-                ) {
+                if (cfg.logCapacity != prevLogCap) {
+                    prevLogCap = cfg.logCapacity
+                    activityLog.setCapacity(cfg.logCapacity)
+                }
+                val engSig = computeEngineSignature(cfg)
+                if (engSig != prevEngineSig) {
+                    prevEngineSig = engSig
                     dnsCache.clear()
-                    prevWhitelist = cfg.userWhitelist
-                    prevBlacklist = cfg.userBlacklist
-                    prevQuickBlock = cfg.quickBlockIds
-                    prevRewrites = cfg.dnsRewrites
-                    prevBlockMode = cfg.blockMode
-                    prevUpstream = cfg.upstreamId
-                    prevFallback = cfg.fallbackUpstreamId
-                    prevCname = cfg.cnameCloakingEnabled
-                    prevAntiDoh = cfg.antiDohBypassEnabled
-                    prevCustomDns = cfg.customDnsProfiles
-                    prevSafeSearch = cfg.safeSearchEnabled
-                    prevYtRestrict = cfg.youtubeRestrictedEnabled
-                    prevHttpsSvcb = cfg.blockHttpsSvcb
-                    prevSchedEnabled = cfg.scheduleEnabled
-                    prevSchedServices = cfg.scheduleServiceIds
-                    prevBlockedTlds = cfg.blockedTlds
                 }
 
                 val fp = computeBackupFingerprint(cfg)
@@ -144,6 +129,54 @@ class NullShieldApp : Application() {
 
         SyncScheduler.scheduleDaily(this, configStore.current.syncWifiOnly)
         VpnWatchdogScheduler.ensureScheduled(this)
+    }
+
+    fun scheduleUnprotectedAutoProtect(minutes: Int) {
+        mainHandler.removeCallbacks(autoProtectRunnable)
+        if (minutes <= 0) {
+            RuntimeState.setUnprotectedAutoProtectTimer(0L, 0L)
+            return
+        }
+        val now = System.currentTimeMillis()
+        val until = now + minutes.coerceIn(1, 240) * 60_000L
+        RuntimeState.setUnprotectedAutoProtectTimer(now, until)
+        mainHandler.postDelayed(autoProtectRunnable, until - now)
+    }
+
+    fun cancelUnprotectedAutoProtect() {
+        mainHandler.removeCallbacks(autoProtectRunnable)
+        RuntimeState.setUnprotectedAutoProtectTimer(0L, 0L)
+    }
+
+    fun notifyWatchlistHit(title: String, detail: String, throttleKey: String) {
+        val cfg = configStore.current
+        if (!cfg.watchlistNotifyEnabled) return
+        val now = System.currentTimeMillis()
+        val prev = watchlistAlertThrottle[throttleKey] ?: 0L
+        if (now - prev < 5 * 60_000L) return
+        watchlistAlertThrottle[throttleKey] = now
+        if (watchlistAlertThrottle.size > 128) watchlistAlertThrottle.clear()
+
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val openPi = PendingIntent.getActivity(
+                this,
+                301,
+                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val notif = NotificationCompat.Builder(this, CHANNEL_ALERTS)
+                .setSmallIcon(R.drawable.ic_tile_shield)
+                .setContentTitle(title)
+                .setContentText(detail)
+                .setContentIntent(openPi)
+                .setAutoCancel(true)
+                .setSilent(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build()
+            nm.notify(2000 + (throttleKey.hashCode() and 0xFF), notif)
+        } catch (_: Exception) {
+        }
     }
 
     fun resolveUidToApp(uid: Int): Pair<String, String> {
@@ -187,14 +220,32 @@ class NullShieldApp : Application() {
         }
     }
 
-    private fun computeBackupFingerprint(cfg: com.nullshield.dns.data.AppConfig): Int {
+    private fun computeEngineSignature(cfg: AppConfig): Int {
+        return listOf(
+            cfg.userWhitelist, cfg.userBlacklist, cfg.quickBlockIds, cfg.dnsRewrites,
+            cfg.blockMode, cfg.upstreamId, cfg.fallbackUpstreamId, cfg.cnameCloakingEnabled,
+            cfg.antiDohBypassEnabled, cfg.customDnsProfiles, cfg.safeSearchEnabled,
+            cfg.youtubeRestrictedEnabled, cfg.blockHttpsSvcb, cfg.scheduleEnabled,
+            cfg.scheduleServiceIds, cfg.blockedTlds, cfg.blockPunycodeEnabled,
+            cfg.dnsRebindingProtection, cfg.dgaSensitivity, cfg.blockAaaaEnabled,
+            cfg.appCustomDnsMap, cfg.splitHorizonEnabled, cfg.splitHorizonDomains,
+            cfg.splitHorizonDnsIp, cfg.privacyPackIds
+        ).hashCode()
+    }
+
+    private fun computeBackupFingerprint(cfg: AppConfig): Int {
         return listOf(
             cfg.profile, cfg.themeId, cfg.powerButtonStyleId, cfg.powerButtonSpeed, cfg.powerButtonIcon,
             cfg.upstreamId, cfg.fallbackUpstreamId, cfg.customDnsProfiles, cfg.blockMode,
             cfg.blockedTlds, cfg.userWhitelist, cfg.userBlacklist, cfg.dnsRewrites,
             cfg.quickBlockIds, cfg.excludedPackages, cfg.lightPackages, cfg.blockedPackages,
             cfg.trustedWifiEnabled, cfg.trustedWifiSsids, cfg.networkProfileAutoEnabled,
-            cfg.wifiProfile, cfg.mobileProfile, cfg.scheduleEnabled, cfg.scheduleServiceIds
+            cfg.wifiProfile, cfg.mobileProfile, cfg.scheduleEnabled, cfg.scheduleServiceIds,
+            cfg.blockPunycodeEnabled, cfg.blockNrdEnabled, cfg.dnsRebindingProtection,
+            cfg.dgaSensitivity, cfg.blockAaaaEnabled, cfg.appCustomDnsMap,
+            cfg.splitHorizonEnabled, cfg.splitHorizonDomains, cfg.splitHorizonDnsIp,
+            cfg.privacyPackIds, cfg.watchlistDomains, cfg.watchlistApps, cfg.savedProfiles,
+            cfg.unprotectedAutoProtectMin, cfg.logCapacity
         ).hashCode()
     }
 
@@ -216,7 +267,6 @@ class NullShieldApp : Application() {
                 }
                 getLastCrashFile().writeText(report, Charsets.UTF_8)
 
-                // Always-On Crash Recovery: automatically schedule VPN revival in 1.5s unless intentionally stopped
                 val cfg = configStore.current
                 if (cfg.alwaysOnEnabled && cfg.userDesiredActive) {
                     VpnWatchdogScheduler.scheduleImmediateRecovery(this, delayMs = 1500L, reason = "crash")
@@ -231,35 +281,28 @@ class NullShieldApp : Application() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_VPN_STATUS) }
 
-        val visibleChannel = NotificationChannel(
-            CHANNEL_VPN_STATUS_VISIBLE,
-            getString(R.string.notif_channel_status),
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            setShowBadge(false)
-            enableLights(false)
-            enableVibration(false)
-            setSound(null, null)
-        }
-        nm.createNotificationChannel(visibleChannel)
-
-        val minimalChannel = NotificationChannel(
-            CHANNEL_VPN_STATUS_MIN,
-            getString(R.string.notif_channel_silent),
-            NotificationManager.IMPORTANCE_MIN
-        ).apply {
-            setShowBadge(false)
-            enableLights(false)
-            enableVibration(false)
-            setSound(null, null)
-            lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET
-        }
-        nm.createNotificationChannel(minimalChannel)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_VPN_STATUS_VISIBLE, getString(R.string.notif_channel_status), NotificationManager.IMPORTANCE_LOW).apply {
+                setShowBadge(false); enableLights(false); enableVibration(false); setSound(null, null)
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_VPN_STATUS_MIN, getString(R.string.notif_channel_silent), NotificationManager.IMPORTANCE_MIN).apply {
+                setShowBadge(false); enableLights(false); enableVibration(false); setSound(null, null)
+                lockscreenVisibility = Notification.VISIBILITY_SECRET
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_ALERTS, getString(R.string.notif_channel_alerts), NotificationManager.IMPORTANCE_LOW).apply {
+                setShowBadge(false); enableLights(false); enableVibration(false); setSound(null, null)
+            }
+        )
     }
 
     companion object {
         private const val LEGACY_CHANNEL_VPN_STATUS = "nullshield_vpn_status"
         const val CHANNEL_VPN_STATUS_VISIBLE = "nullshield_vpn_status_visible"
         const val CHANNEL_VPN_STATUS_MIN = "nullshield_vpn_status_min"
+        const val CHANNEL_ALERTS = "nullshield_alerts"
     }
 }

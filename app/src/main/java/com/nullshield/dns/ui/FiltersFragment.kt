@@ -17,6 +17,7 @@ import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
 import com.nullshield.dns.data.AppConfig
 import com.nullshield.dns.data.FilterProfile
+import com.nullshield.dns.data.PrivacyPacksCatalog
 import com.nullshield.dns.data.QuickBlockCatalog
 import com.nullshield.dns.data.SourceCategory
 import com.nullshield.dns.databinding.DialogAddSourceBinding
@@ -58,6 +59,14 @@ class FiltersFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+
+        binding.btnRefreshFilters.setOnClickListener {
+            val cur = app.configStore.current
+            val t = AppThemeCatalog.byId(cur.themeId)
+            renderPrivacyPacks(cur, t)
+            renderSourcesList(cur, t)
+            Toast.makeText(requireContext(), "Filter list stats refreshed", Toast.LENGTH_SHORT).show()
+        }
 
         binding.helpFilterProfile.setOnClickListener {
             HelpDialog.show(requireContext(), HelpDialog.FILTER_PROFILE_TITLE, HelpDialog.FILTER_PROFILE_MSG)
@@ -198,7 +207,8 @@ class FiltersFragment : Fragment() {
         binding.switchWifiOnly.isChecked = cfg.syncWifiOnly
 
         renderQuickBlockServices(cfg, theme)
-        renderSourcesList(cfg, theme)
+        renderPrivacyPacks(cfg, theme)
+                        renderSourcesList(cfg, theme)
         suppressUiListeners = false
     }
 
@@ -368,10 +378,12 @@ class FiltersFragment : Fragment() {
             } else {
                 ""
             }
+            val hits = app.domainEngine.getSourceHitCount(source.id)
+            val hitsStr = if (hits > 0L) " · ${numFmt.format(hits)} hits" else ""
             itemBinding.tvSourceMeta.text = if (source.lastError != null) {
                 "Error: ${source.lastError} · $countStr"
             } else {
-                "$countStr$overlapStr"
+                "$countStr$overlapStr$hitsStr"
             }
             itemBinding.tvSourceMeta.setTextColor(theme.textTertiary)
 
@@ -447,6 +459,25 @@ class FiltersFragment : Fragment() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun renderPrivacyPacks(cfg: AppConfig, theme: AppThemeSpec) {
+        val ctx = requireContext()
+        binding.containerPrivacyPacks.removeAllViews()
+        val inflater = LayoutInflater.from(ctx)
+        for (pack in PrivacyPacksCatalog.ALL) {
+            val row = ItemQuickBlockBinding.inflate(inflater, binding.containerPrivacyPacks, false)
+            row.tvQuickBlockName.text = "${pack.name} (${pack.domains.size})"
+            row.tvQuickBlockName.setTextColor(theme.textPrimary)
+            ThemeStyler.styleSwitch(row.switchQuickBlock, theme)
+            row.switchQuickBlock.setOnCheckedChangeListener(null)
+            row.switchQuickBlock.isChecked = pack.id in cfg.privacyPackIds
+            row.switchQuickBlock.setOnCheckedChangeListener { _, isChecked ->
+                app.configStore.setPrivacyPackEnabled(pack.id, isChecked)
+            }
+            row.root.setOnClickListener { Toast.makeText(ctx, pack.description, Toast.LENGTH_SHORT).show() }
+            binding.containerPrivacyPacks.addView(row.root)
+        }
     }
 
     private fun formatMinutes(totalMin: Int): String {

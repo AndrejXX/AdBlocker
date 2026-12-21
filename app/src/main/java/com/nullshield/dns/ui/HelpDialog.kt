@@ -14,6 +14,15 @@ object HelpDialog {
     }
 
     // --- SETTINGS: APPEARANCE ---
+    const val AUTO_PROTECT_TITLE = "Unprotected Auto-Protect Timer"
+    const val AUTO_PROTECT_MSG = "Automatically re-enables NullShield after your chosen countdown whenever you manually stop protection, so you never accidentally stay unprotected."
+    const val DNS_LEAK_TITLE = "DNS Leak Test"
+    const val DNS_LEAK_MSG = "Queries an external Cloudflare trace endpoint over your active tunnel to confirm your network connection and active encrypted resolver."
+    const val SPLIT_HORIZON_TITLE = "Split-Horizon LAN DNS"
+    const val SPLIT_HORIZON_MSG = "Routes local domain suffixes (.local, .lan, .home or custom) directly to your router or local NAS DNS IP without sending them to public resolvers."
+    const val CONFIG_PROFILES_TITLE = "Config Profiles (Home / Work / Travel)"
+    const val CONFIG_PROFILES_MSG = "Saves complete snapshots of your Filter Profile, Upstream DNS, TLD blocks, Privacy Packs, and security toggles so you can switch setups in one tap."
+
     const val DNS_BENCHMARK_TITLE = "DNS Speed Benchmark"
     const val DNS_BENCHMARK_MSG =
         "Measures real-time DNS latency across all built-in and custom DoH, DoT, and UDP servers in parallel on your current network, ranks them fastest-first, and lets you apply the winner with one tap."

@@ -108,8 +108,25 @@
                 <action android:name="com.nullshield.dns.CONTROL_TOGGLE" />
                 <action android:name="com.nullshield.dns.CONTROL_PAUSE" />
                 <action android:name="com.nullshield.dns.CONTROL_RESUME" />
+                <action android:name="com.nullshield.dns.CONTROL_SAFE_MODE" />
+                <action android:name="com.nullshield.dns.CONTROL_PROFILE" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".vpn.PackageAddedReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_ADDED" />
+                <data android:scheme="package" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".vpn.NewAppPolicyActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
 
     </application>
 </manifest>

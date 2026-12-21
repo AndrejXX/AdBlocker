@@ -23,6 +23,17 @@
             android:textSize="20sp"
             android:textStyle="bold" />
 
+        <ImageButton
+            android:id="@+id/btnRefreshRules"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_pill_neutral"
+            android:contentDescription="Refresh rules"
+            android:padding="7dp"
+            android:src="@drawable/ic_refresh"
+            android:tag="pill" />
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnOpenRuleTester"
             style="@style/Widget.Material3.Button.OutlinedButton"
@@ -57,11 +68,21 @@
             app:singleSelection="true">
 
             <com.google.android.material.chip.Chip
-                android:id="@+id/chipTabWhitelist"
+                android:id="@+id/chipTabApps"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checked="true"
+                android:text="@string/tab_apps"
+                android:textColor="@color/ba_blue"
+                app:chipBackgroundColor="@color/ba_surface"
+                app:chipStrokeColor="@color/ba_outline" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipTabWhitelist"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
                 android:text="@string/tab_whitelist"
                 android:textColor="@color/ba_green"
                 app:chipBackgroundColor="@color/ba_surface"
@@ -86,18 +107,64 @@
                 android:textColor="@color/ba_purple"
                 app:chipBackgroundColor="@color/ba_surface"
                 app:chipStrokeColor="@color/ba_outline" />
-
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chipTabApps"
-                style="@style/Widget.Material3.Chip.Filter"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/tab_apps"
-                android:textColor="@color/ba_blue"
-                app:chipBackgroundColor="@color/ba_surface"
-                app:chipStrokeColor="@color/ba_outline" />
         </com.google.android.material.chip.ChipGroup>
     </HorizontalScrollView>
+
+    <LinearLayout
+        android:id="@+id/barBulkActions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_ba_card"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="8dp"
+        android:tag="card"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvBulkCount"
+            style="@style/BaMonoCounter"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="0 selected"
+            android:textColor="@color/ba_green"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnBulkApply"
+            style="@style/BaMonoCounter"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_pill_allow"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="5dp"
+            android:text="ACTION"
+            android:textColor="@color/ba_green"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnBulkCancel"
+            style="@style/BaMonoCounter"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_pill_neutral"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="5dp"
+            android:text="CANCEL"
+            android:textColor="@color/ba_text_secondary"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/panelDomainRules"
@@ -169,21 +236,45 @@
                     android:includeFontPadding="false" />
             </LinearLayout>
 
-            <EditText
-                android:id="@+id/etAddDomainNote"
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="38dp"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:background="@drawable/bg_ba_input"
-                android:hint="@string/add_domain_note_hint"
-                android:imeOptions="actionDone"
-                android:inputType="textCapSentences"
-                android:maxLength="120"
-                android:paddingHorizontal="12dp"
-                android:singleLine="true"
-                android:textColor="@color/ba_text_primary"
-                android:textColorHint="@color/ba_text_tertiary"
-                android:textSize="12sp" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/etAddDomainNote"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_ba_input"
+                    android:hint="@string/add_domain_note_hint"
+                    android:imeOptions="actionDone"
+                    android:inputType="textCapSentences"
+                    android:maxLength="120"
+                    android:paddingHorizontal="12dp"
+                    android:singleLine="true"
+                    android:textColor="@color/ba_text_primary"
+                    android:textColorHint="@color/ba_text_tertiary"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/btnRuleExpiry"
+                    style="@style/BaMonoCounter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_pill_neutral"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="10dp"
+                    android:text="PERM"
+                    android:textColor="@color/ba_blue"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/switchIncludeSubdomains"
@@ -289,6 +380,21 @@
             android:text="Priority #1: Whitelist supports exact domains, *wildcards*, and /regex/."
             android:textColor="@color/ba_text_secondary"
             android:textSize="11sp" />
+
+        <EditText
+            android:id="@+id/etSearchDomainRules"
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_ba_input"
+            android:hint="@string/search_rules_hint"
+            android:imeOptions="actionSearch"
+            android:inputType="textNoSuggestions"
+            android:paddingHorizontal="12dp"
+            android:singleLine="true"
+            android:textColor="@color/ba_text_primary"
+            android:textColorHint="@color/ba_text_tertiary"
+            android:textSize="12sp" />
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvDomainRules"

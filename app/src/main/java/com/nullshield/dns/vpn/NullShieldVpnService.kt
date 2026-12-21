@@ -17,6 +17,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import com.nullshield.dns.data.DnsProtocol
+import android.os.PowerManager
 import android.service.quicksettings.TileService
 import android.system.OsConstants
 import androidx.core.app.NotificationCompat
@@ -45,6 +47,7 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.launch
+import com.nullshield.dns.data.UpstreamPreset
 
 class NullShieldVpnService : VpnService() {
 
@@ -84,6 +87,19 @@ class NullShieldVpnService : VpnService() {
 
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var connectivityManager: ConnectivityManager? = null
+    private var powerManager: PowerManager? = null
+
+    @Volatile
+    private var safeModeUntilMs: Long = 0L
+
+    private val safeModeEndRunnable = Runnable {
+        safeModeUntilMs = 0L
+        RuntimeState.setSafeMode(0L, 0L)
+        if (running.get()) {
+            updateNotification(force = true)
+            refreshTileAndWidget(force = true)
+        }
+    }
 
     private val resumeRunnable = Runnable {
         if (running.get()) {
@@ -97,6 +113,7 @@ class NullShieldVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
         registerNetworkMonitor()
     }
 
@@ -121,12 +138,31 @@ class NullShieldVpnService : VpnService() {
             ACTION_PAUSE -> {
                 val mins = intent.getIntExtra(EXTRA_PAUSE_MINUTES, 15).coerceIn(1, 240)
                 if (running.get()) {
-                    val until = System.currentTimeMillis() + mins * 60_000L
+                    val now = System.currentTimeMillis()
+                    val until = now + mins * 60_000L
                     pauseUntilMs = until
+                    safeModeUntilMs = 0L
+                    mainHandler.removeCallbacks(safeModeEndRunnable)
                     mainHandler.removeCallbacks(resumeRunnable)
                     mainHandler.postDelayed(resumeRunnable, mins * 60_000L)
-                    RuntimeState.setVpnStatus(VpnStatus.PAUSED, until)
+                    RuntimeState.setVpnStatus(VpnStatus.PAUSED, until, now)
                     app.activityLog.persistStatsAsync()
+                    updateNotification(force = true)
+                    refreshTileAndWidget(force = true)
+                }
+                return START_STICKY
+            }
+            ACTION_EXTEND_PAUSE -> {
+                val addMins = intent.getIntExtra(EXTRA_PAUSE_MINUTES, 5).coerceIn(1, 120)
+                if (running.get() && RuntimeState.current.vpnStatus == VpnStatus.PAUSED) {
+                    val now = System.currentTimeMillis()
+                    val base = maxOf(pauseUntilMs, now)
+                    val until = base + addMins * 60_000L
+                    pauseUntilMs = until
+                    val started = RuntimeState.current.pauseStartedAtMs.takeIf { it > 0L } ?: now
+                    mainHandler.removeCallbacks(resumeRunnable)
+                    mainHandler.postDelayed(resumeRunnable, (until - now).coerceAtLeast(1000L))
+                    RuntimeState.setVpnStatus(VpnStatus.PAUSED, until, started)
                     updateNotification(force = true)
                     refreshTileAndWidget(force = true)
                 }
@@ -137,6 +173,37 @@ class NullShieldVpnService : VpnService() {
                     mainHandler.removeCallbacks(resumeRunnable)
                     pauseUntilMs = 0L
                     RuntimeState.setVpnStatus(VpnStatus.ACTIVE, 0L)
+                    updateNotification(force = true)
+                    refreshTileAndWidget(force = true)
+                }
+                return START_STICKY
+            }
+            ACTION_SAFE_MODE -> {
+                val mins = intent.getIntExtra(EXTRA_PAUSE_MINUTES, 10).coerceIn(1, 60)
+                if (running.get()) {
+                    val now = System.currentTimeMillis()
+                    val until = now + mins * 60_000L
+                    safeModeUntilMs = until
+                    pauseUntilMs = 0L
+                    mainHandler.removeCallbacks(resumeRunnable)
+                    mainHandler.removeCallbacks(safeModeEndRunnable)
+                    mainHandler.postDelayed(safeModeEndRunnable, mins * 60_000L)
+                    app.activityLog.clearSafeModePassed()
+                    RuntimeState.setVpnStatus(VpnStatus.ACTIVE, 0L)
+                    RuntimeState.setSafeMode(now, until)
+                    if (!app.domainEngine.hasLightDatabaseOnDisk()) {
+                        app.appScope.launch { app.listSyncManager.syncLightDatabase(forceDownload = true) }
+                    }
+                    updateNotification(force = true)
+                    refreshTileAndWidget(force = true)
+                }
+                return START_STICKY
+            }
+            ACTION_EXIT_SAFE_MODE -> {
+                mainHandler.removeCallbacks(safeModeEndRunnable)
+                safeModeUntilMs = 0L
+                RuntimeState.setSafeMode(0L, 0L)
+                if (running.get()) {
                     updateNotification(force = true)
                     refreshTileAndWidget(force = true)
                 }
@@ -163,6 +230,7 @@ class NullShieldVpnService : VpnService() {
     }
 
     private fun startOrRestartTunnel(isRecovery: Boolean) {
+        app.cancelUnprotectedAutoProtect()
         if (prepare(this) != null) {
             RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L)
             refreshTileAndWidget(force = true)
@@ -315,12 +383,37 @@ class NullShieldVpnService : VpnService() {
         val (appPkg, appLabel) = resolvePacketOwnerApp(packet)
         val config = app.configStore.current
         val runtime = RuntimeState.current
-        val isPaused = pauseUntilMs > System.currentTimeMillis()
+        val nowMs = System.currentTimeMillis()
+        val isPaused = pauseUntilMs > nowMs
+        val isSafeMode = safeModeUntilMs > nowMs
         val isCaptiveBypass = config.autoPauseCaptivePortal && runtime.captivePortalDetected
         val isTrustedWifiBypass = config.trustedWifiEnabled && runtime.trustedWifiBypass
+        val isScreenOff = powerManager?.let { !it.isInteractive } ?: false
+
+        val normDomain = query.domain.trimEnd('.').lowercase(java.util.Locale.ROOT)
+        val isWatchlisted = (config.watchlistDomains.isNotEmpty() && config.watchlistDomains.any { normDomain == it || normDomain.endsWith(".$it") }) ||
+            (appPkg.isNotBlank() && appPkg in config.watchlistApps)
+
+        if (isWatchlisted) {
+            val who = if (appLabel.isNotBlank()) appLabel else normDomain
+            app.notifyWatchlistHit(
+                title = "Watchlist: $who",
+                detail = "${query.domain} (${if (isScreenOff) "Screen Off" else "Active"})",
+                throttleKey = if (appPkg in config.watchlistApps) "app:$appPkg" else "dom:$normDomain"
+            )
+        }
+
+        fun resolvePrimaryForApp(cfg: com.nullshield.dns.data.AppConfig): UpstreamPreset {
+            val customId = if (appPkg.isNotBlank()) cfg.appCustomDnsMap[appPkg] else null
+            if (!customId.isNullOrBlank()) {
+                val found = UpstreamPresets.allAvailable(cfg).firstOrNull { it.id == customId }
+                if (found != null) return found
+            }
+            return UpstreamPresets.resolve(cfg)
+        }
 
         if (isPaused || isCaptiveBypass || isTrustedWifiBypass) {
-            val primary = UpstreamPresets.resolve(config)
+            val primary = resolvePrimaryForApp(config)
             val fallback = UpstreamPresets.resolveFallback(config)
             val res = upstreamResolver?.resolveWithFallback(packet.dnsPayload, primary, fallback)
             val resp = res?.response ?: DnsCodec.buildServFail(packet.dnsPayload)
@@ -331,16 +424,7 @@ class NullShieldVpnService : VpnService() {
                 isTrustedWifiBypass -> DnsReason.TRUSTED_WIFI
                 else -> DnsReason.PAUSED
             }
-            app.activityLog.record(
-                domain = query.domain,
-                queryType = query.qtypeName,
-                action = DnsAction.ALLOWED,
-                reason = reason,
-                latencyMs = elapsedMs,
-                fromCache = false,
-                appPackage = appPkg,
-                appLabel = appLabel
-            )
+            app.activityLog.record(query.domain, query.qtypeName, DnsAction.ALLOWED, reason, elapsedMs, false, appPkg, appLabel, isScreenOff, isWatchlisted)
             return
         }
 
@@ -348,16 +432,7 @@ class NullShieldVpnService : VpnService() {
             val blockedResp = DnsCodec.buildBlockedResponse(query, packet.dnsPayload, config.blockMode)
             writeBackToTun(packet, blockedResp, activePfd)
             val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
-            app.activityLog.record(
-                domain = query.domain,
-                queryType = query.qtypeName,
-                action = DnsAction.BLOCKED,
-                reason = DnsReason.APP_BLOCKED,
-                latencyMs = elapsedMs,
-                fromCache = false,
-                appPackage = appPkg,
-                appLabel = appLabel
-            )
+            app.activityLog.record(query.domain, query.qtypeName, DnsAction.BLOCKED, DnsReason.APP_BLOCKED, elapsedMs, false, appPkg, appLabel, isScreenOff, isWatchlisted)
             updateNotification(force = false)
             refreshTileAndWidget(force = false)
             return
@@ -368,39 +443,39 @@ class NullShieldVpnService : VpnService() {
             val rwResp = DnsCodec.buildRewriteResponse(query, packet.dnsPayload, rewrite.targetIp)
             writeBackToTun(packet, rwResp, activePfd)
             val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
-            app.activityLog.record(
-                domain = query.domain,
-                queryType = query.qtypeName,
-                action = DnsAction.ALLOWED,
-                reason = DnsReason.DNS_REWRITE,
-                latencyMs = elapsedMs,
-                fromCache = false,
-                appPackage = appPkg,
-                appLabel = appLabel
-            )
+            app.activityLog.record(query.domain, query.qtypeName, DnsAction.ALLOWED, DnsReason.DNS_REWRITE, elapsedMs, false, appPkg, appLabel, isScreenOff, isWatchlisted)
             return
         }
 
-        val isLightApp = appPkg.isNotBlank() && appPkg in config.lightPackages
+        if (config.splitHorizonEnabled &&
+            config.splitHorizonDnsIp.isNotBlank() &&
+            config.splitHorizonDomains.any { suffix -> normDomain == suffix || normDomain.endsWith(".$suffix") }
+        ) {
+            val localPreset = UpstreamPreset("split_horizon", "Local LAN DNS", "LAN DNS", DnsProtocol.UDP, config.splitHorizonDnsIp, port = 53)
+            val resp = upstreamResolver?.resolve(packet.dnsPayload, localPreset) ?: DnsCodec.buildServFail(packet.dnsPayload)
+            writeBackToTun(packet, resp, activePfd)
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            app.activityLog.record(query.domain, query.qtypeName, DnsAction.ALLOWED, DnsReason.SPLIT_HORIZON, elapsedMs, false, appPkg, appLabel, isScreenOff, isWatchlisted)
+            return
+        }
+
+        val isLightApp = isSafeMode || (appPkg.isNotBlank() && appPkg in config.lightPackages)
         val decision = if (isLightApp) {
-            app.domainEngine.evaluateLight(query.domain)
+            val lightDec = app.domainEngine.evaluateLight(query.domain)
+            if (isSafeMode && lightDec.action == DnsAction.ALLOWED) {
+                val fullDec = app.domainEngine.evaluate(query.domain)
+                if (fullDec.action == DnsAction.BLOCKED) app.activityLog.recordSafeModePassed(query.domain)
+            }
+            lightDec
         } else {
             app.domainEngine.evaluate(query.domain)
         }
+
         if (decision.action == DnsAction.BLOCKED) {
             val blockedResp = DnsCodec.buildBlockedResponse(query, packet.dnsPayload, config.blockMode)
             writeBackToTun(packet, blockedResp, activePfd)
             val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
-            app.activityLog.record(
-                domain = query.domain,
-                queryType = query.qtypeName,
-                action = DnsAction.BLOCKED,
-                reason = decision.reason,
-                latencyMs = elapsedMs,
-                fromCache = false,
-                appPackage = appPkg,
-                appLabel = appLabel
-            )
+            app.activityLog.record(query.domain, query.qtypeName, DnsAction.BLOCKED, decision.reason, elapsedMs, false, appPkg, appLabel, isScreenOff, isWatchlisted)
             updateNotification(force = false)
             refreshTileAndWidget(force = false)
             return
@@ -408,20 +483,19 @@ class NullShieldVpnService : VpnService() {
 
         val explicitlyAllowed = decision.reason == DnsReason.USER_WHITELIST || decision.reason == DnsReason.TEMP_ALLOW
 
+        if (config.blockAaaaEnabled && !explicitlyAllowed && query.qtype == 28) {
+            val nodataResp = DnsCodec.buildBlockedResponse(query, packet.dnsPayload, BlockMode.ZERO_IP)
+            writeBackToTun(packet, nodataResp, activePfd)
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            app.activityLog.record(query.domain, query.qtypeName, DnsAction.BLOCKED, DnsReason.AAAA_BLOCK, elapsedMs, false, appPkg, appLabel, isScreenOff, isWatchlisted)
+            return
+        }
+
         if (config.blockHttpsSvcb && !isLightApp && !explicitlyAllowed && (query.qtype == 65 || query.qtype == 64)) {
             val nodataResp = DnsCodec.buildBlockedResponse(query, packet.dnsPayload, BlockMode.ZERO_IP)
             writeBackToTun(packet, nodataResp, activePfd)
             val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
-            app.activityLog.record(
-                domain = query.domain,
-                queryType = query.qtypeName,
-                action = DnsAction.BLOCKED,
-                reason = DnsReason.HTTPS_SVCB_BLOCK,
-                latencyMs = elapsedMs,
-                fromCache = false,
-                appPackage = appPkg,
-                appLabel = appLabel
-            )
+            app.activityLog.record(query.domain, query.qtypeName, DnsAction.BLOCKED, DnsReason.HTTPS_SVCB_BLOCK, elapsedMs, false, appPkg, appLabel, isScreenOff, isWatchlisted)
             return
         }
 
@@ -431,21 +505,13 @@ class NullShieldVpnService : VpnService() {
                 val ssResp = DnsCodec.buildRewriteResponse(query, packet.dnsPayload, safeRewrite.second)
                 writeBackToTun(packet, ssResp, activePfd)
                 val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
-                app.activityLog.record(
-                    domain = query.domain,
-                    queryType = query.qtypeName,
-                    action = DnsAction.ALLOWED,
-                    reason = DnsReason.SAFESEARCH,
-                    latencyMs = elapsedMs,
-                    fromCache = false,
-                    appPackage = appPkg,
-                    appLabel = appLabel
-                )
+                app.activityLog.record(query.domain, query.qtypeName, DnsAction.ALLOWED, DnsReason.SAFESEARCH, elapsedMs, false, appPkg, appLabel, isScreenOff, isWatchlisted)
                 return
             }
         }
 
-        val cacheHit = app.dnsCache.getWithSwr(query.domain, query.qtype, query.txId, config.swrCacheEnabled)
+        val hasCustomAppDns = appPkg.isNotBlank() && config.appCustomDnsMap.containsKey(appPkg)
+        val cacheHit = if (!hasCustomAppDns) app.dnsCache.getWithSwr(query.domain, query.qtype, query.txId, config.swrCacheEnabled) else null
         if (cacheHit != null) {
             writeBackToTun(packet, cacheHit.responseBytes, activePfd)
             val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
@@ -454,16 +520,7 @@ class NullShieldVpnService : VpnService() {
                 cacheHit.isStale -> DnsReason.CACHE_STALE
                 else -> DnsReason.CACHE
             }
-            app.activityLog.record(
-                domain = query.domain,
-                queryType = query.qtypeName,
-                action = DnsAction.ALLOWED,
-                reason = logReason,
-                latencyMs = elapsedMs,
-                fromCache = true,
-                appPackage = appPkg,
-                appLabel = appLabel
-            )
+            app.activityLog.record(query.domain, query.qtypeName, DnsAction.ALLOWED, logReason, elapsedMs, true, appPkg, appLabel, isScreenOff, isWatchlisted)
 
             if (cacheHit.shouldRevalidate) {
                 val payloadCopy = packet.dnsPayload.copyOf()
@@ -477,9 +534,7 @@ class NullShieldVpnService : VpnService() {
                             val primary = UpstreamPresets.resolve(cfgNow)
                             val fallback = UpstreamPresets.resolveFallback(cfgNow)
                             val refreshed = upstreamResolver?.resolveWithFallback(payloadCopy, primary, fallback)
-                            if (refreshed != null) {
-                                app.dnsCache.put(domainCopy, qtypeCopy, refreshed.response)
-                            }
+                            if (refreshed != null) app.dnsCache.put(domainCopy, qtypeCopy, refreshed.response)
                         } catch (_: Exception) {
                         } finally {
                             app.dnsCache.markRefreshComplete(domainCopy, qtypeCopy)
@@ -492,64 +547,42 @@ class NullShieldVpnService : VpnService() {
             return
         }
 
-        val primary = UpstreamPresets.resolve(config)
+        val primary = resolvePrimaryForApp(config)
         val fallback = UpstreamPresets.resolveFallback(config)
         val resolution = upstreamResolver?.resolveWithFallback(packet.dnsPayload, primary, fallback)
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
 
         if (resolution != null) {
             val upstreamResp = resolution.response
+            if (config.dnsRebindingProtection && !explicitlyAllowed && DnsCodec.containsPrivateOrLoopbackIp(upstreamResp)) {
+                val blockedResp = DnsCodec.buildBlockedResponse(query, packet.dnsPayload, config.blockMode)
+                writeBackToTun(packet, blockedResp, activePfd)
+                app.activityLog.record(query.domain, query.qtypeName, DnsAction.BLOCKED, DnsReason.REBIND_BLOCK, elapsedMs, false, appPkg, appLabel, isScreenOff, isWatchlisted)
+                updateNotification(force = false)
+                refreshTileAndWidget(force = false)
+                return
+            }
 
             if (config.cnameCloakingEnabled && !isLightApp && !explicitlyAllowed) {
                 val cnames = DnsCodec.extractCnameTargets(upstreamResp)
-                val cloaked = cnames.any { cname ->
-                    app.domainEngine.evaluate(cname).action == DnsAction.BLOCKED
-                }
-                if (cloaked) {
+                if (cnames.any { cname -> app.domainEngine.evaluate(cname).action == DnsAction.BLOCKED }) {
                     val blockedResp = DnsCodec.buildBlockedResponse(query, packet.dnsPayload, config.blockMode)
                     writeBackToTun(packet, blockedResp, activePfd)
-                    app.activityLog.record(
-                        domain = query.domain,
-                        queryType = query.qtypeName,
-                        action = DnsAction.BLOCKED,
-                        reason = DnsReason.CNAME_CLOAK,
-                        latencyMs = elapsedMs,
-                        fromCache = false,
-                        appPackage = appPkg,
-                        appLabel = appLabel
-                    )
+                    app.activityLog.record(query.domain, query.qtypeName, DnsAction.BLOCKED, DnsReason.CNAME_CLOAK, elapsedMs, false, appPkg, appLabel, isScreenOff, isWatchlisted)
                     updateNotification(force = false)
                     refreshTileAndWidget(force = false)
                     return
                 }
             }
 
-            app.dnsCache.put(query.domain, query.qtype, upstreamResp)
+            if (!hasCustomAppDns) app.dnsCache.put(query.domain, query.qtype, upstreamResp)
             writeBackToTun(packet, upstreamResp, activePfd)
             val allowReason = if (resolution.usedFallback) DnsReason.FALLBACK_DNS else decision.reason
-            app.activityLog.record(
-                domain = query.domain,
-                queryType = query.qtypeName,
-                action = DnsAction.ALLOWED,
-                reason = allowReason,
-                latencyMs = elapsedMs,
-                fromCache = false,
-                appPackage = appPkg,
-                appLabel = appLabel
-            )
+            app.activityLog.record(query.domain, query.qtypeName, DnsAction.ALLOWED, allowReason, elapsedMs, false, appPkg, appLabel, isScreenOff, isWatchlisted)
         } else {
             val servFail = DnsCodec.buildServFail(packet.dnsPayload)
             writeBackToTun(packet, servFail, activePfd)
-            app.activityLog.record(
-                domain = query.domain,
-                queryType = query.qtypeName,
-                action = DnsAction.ALLOWED,
-                reason = DnsReason.UPSTREAM_ERROR,
-                latencyMs = elapsedMs,
-                fromCache = false,
-                appPackage = appPkg,
-                appLabel = appLabel
-            )
+            app.activityLog.record(query.domain, query.qtypeName, DnsAction.ALLOWED, DnsReason.UPSTREAM_ERROR, elapsedMs, false, appPkg, appLabel, isScreenOff, isWatchlisted)
         }
     }
 
@@ -591,15 +624,19 @@ class NullShieldVpnService : VpnService() {
 
     private fun stopVpnInternal(userInitiated: Boolean) {
         mainHandler.removeCallbacks(resumeRunnable)
+        mainHandler.removeCallbacks(safeModeEndRunnable)
         pauseUntilMs = 0L
+        safeModeUntilMs = 0L
         closeTunnelResources()
         if (userInitiated) {
-            app.configStore.update {
-                it.copy(userDesiredActive = false, sessionStartedAtMs = 0L)
-            }
+            app.configStore.update { it.copy(userDesiredActive = false, sessionStartedAtMs = 0L) }
         }
         app.activityLog.persistStatsAsync()
         RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L)
+        if (userInitiated) {
+            val autoMin = app.configStore.current.unprotectedAutoProtectMin
+            if (autoMin > 0) app.scheduleUnprotectedAutoProtect(autoMin)
+        }
         refreshTileAndWidget(force = true)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -762,26 +799,27 @@ class NullShieldVpnService : VpnService() {
 
         val blocked = app.activityLog.getBlockedToday()
         val runtime = RuntimeState.current
-        val isPaused = pauseUntilMs > System.currentTimeMillis()
+        val nowMs = System.currentTimeMillis()
+        val isPaused = pauseUntilMs > nowMs
+        val isSafeMode = safeModeUntilMs > nowMs
 
         val title = when {
-            runtime.captivePortalDetected && cfg.autoPauseCaptivePortal ->
-                "NullShield · Captive Portal Bypass"
-            runtime.trustedWifiBypass && cfg.trustedWifiEnabled ->
-                "NullShield · Trusted Wi-Fi (${runtime.currentWifiSsid})"
-            isPaused -> {
-                val minsLeft = ((pauseUntilMs - System.currentTimeMillis()) / 60_000L) + 1
-                "NullShield · Paused (${minsLeft}m left)"
-            }
+            runtime.captivePortalDetected && cfg.autoPauseCaptivePortal -> "NullShield · Captive Portal Bypass"
+            runtime.trustedWifiBypass && cfg.trustedWifiEnabled -> "NullShield · Trusted Wi-Fi (${runtime.currentWifiSsid})"
+            isPaused -> "NullShield · Paused (Auto-resumes)"
+            isSafeMode -> "NullShield · Safe Mode (Light)"
             cfg.alwaysOnEnabled -> "NullShield · Always-On Protected"
             else -> "NullShield · Protected"
         }
 
-        val text = "$blocked blocked today"
+        val text = when {
+            isPaused -> "Pass-through active · Tap Resume anytime"
+            isSafeMode -> "Temporarily downgraded to Light · $blocked blocked today"
+            else -> "$blocked blocked today"
+        }
 
         val openIntent = PendingIntent.getActivity(
-            this,
-            0,
+            this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
@@ -793,36 +831,26 @@ class NullShieldVpnService : VpnService() {
             .setContentIntent(openIntent)
             .setOngoing(true)
             .setSilent(true)
-            .setShowWhen(false)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
 
         if (isPaused) {
-            val resumePi = PendingIntent.getService(
-                this,
-                1,
-                Intent(this, NullShieldVpnService::class.java).setAction(ACTION_RESUME),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
+            builder.setShowWhen(true).setWhen(pauseUntilMs).setUsesChronometer(true).setChronometerCountDown(true)
+            val resumePi = PendingIntent.getService(this, 1, Intent(this, NullShieldVpnService::class.java).setAction(ACTION_RESUME), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val plus5Pi = PendingIntent.getService(this, 4, Intent(this, NullShieldVpnService::class.java).setAction(ACTION_EXTEND_PAUSE).putExtra(EXTRA_PAUSE_MINUTES, 5), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             builder.addAction(0, "Resume", resumePi)
+            builder.addAction(0, "+5m", plus5Pi)
+        } else if (isSafeMode) {
+            builder.setShowWhen(true).setWhen(safeModeUntilMs).setUsesChronometer(true).setChronometerCountDown(true)
+            val exitSafePi = PendingIntent.getService(this, 5, Intent(this, NullShieldVpnService::class.java).setAction(ACTION_EXIT_SAFE_MODE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            builder.addAction(0, "Full Protection", exitSafePi)
         } else {
-            val pausePi = PendingIntent.getService(
-                this,
-                2,
-                Intent(this, NullShieldVpnService::class.java)
-                    .setAction(ACTION_PAUSE)
-                    .putExtra(EXTRA_PAUSE_MINUTES, 15),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
+            builder.setShowWhen(false)
+            val pausePi = PendingIntent.getService(this, 2, Intent(this, NullShieldVpnService::class.java).setAction(ACTION_PAUSE).putExtra(EXTRA_PAUSE_MINUTES, 15), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             builder.addAction(0, "Pause 15m", pausePi)
         }
 
-        val stopPi = PendingIntent.getService(
-            this,
-            3,
-            Intent(this, NullShieldVpnService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
+        val stopPi = PendingIntent.getService(this, 3, Intent(this, NullShieldVpnService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         builder.addAction(0, "Stop", stopPi)
 
         return builder.build()
@@ -855,7 +883,10 @@ class NullShieldVpnService : VpnService() {
         const val ACTION_STOP = "com.nullshield.dns.ACTION_STOP"
         const val ACTION_RELOAD = "com.nullshield.dns.ACTION_RELOAD"
         const val ACTION_PAUSE = "com.nullshield.dns.ACTION_PAUSE"
+        const val ACTION_EXTEND_PAUSE = "com.nullshield.dns.ACTION_EXTEND_PAUSE"
         const val ACTION_RESUME = "com.nullshield.dns.ACTION_RESUME"
+        const val ACTION_SAFE_MODE = "com.nullshield.dns.ACTION_SAFE_MODE"
+        const val ACTION_EXIT_SAFE_MODE = "com.nullshield.dns.ACTION_EXIT_SAFE_MODE"
         const val ACTION_REFRESH_NOTIFICATION = "com.nullshield.dns.ACTION_REFRESH_NOTIFICATION"
         const val EXTRA_PAUSE_MINUTES = "extra_pause_minutes"
         const val EXTRA_IS_RECOVERY = "extra_is_recovery"
@@ -895,6 +926,21 @@ class NullShieldVpnService : VpnService() {
 
         fun resume(context: Context) {
             val intent = Intent(context, NullShieldVpnService::class.java).setAction(ACTION_RESUME)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun extendPause(context: Context, addMinutes: Int) {
+            val intent = Intent(context, NullShieldVpnService::class.java).setAction(ACTION_EXTEND_PAUSE).putExtra(EXTRA_PAUSE_MINUTES, addMinutes)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun startSafeMode(context: Context, minutes: Int = 10) {
+            val intent = Intent(context, NullShieldVpnService::class.java).setAction(ACTION_SAFE_MODE).putExtra(EXTRA_PAUSE_MINUTES, minutes)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun exitSafeMode(context: Context) {
+            val intent = Intent(context, NullShieldVpnService::class.java).setAction(ACTION_EXIT_SAFE_MODE)
             ContextCompat.startForegroundService(context, intent)
         }
     }

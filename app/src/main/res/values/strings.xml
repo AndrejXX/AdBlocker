@@ -143,4 +143,18 @@
     <string name="tld_blocker_label">Block Risky TLDs (.top, .xyz, .zip)</string>
     <string name="network_auto_profile_label">Auto-Profile (Wi-Fi / Mobile)</string>
     <string name="auto_backup_label">Auto JSON Backup</string>
+    <string name="notif_channel_alerts">NullShield Alerts &amp; New Apps</string>
+    <string name="search_rules_hint">Search rules &amp; notes…</string>
+    <string name="auto_protect_timer_label">Unprotected Auto-Protect Timer</string>
+    <string name="punycode_block_label">IDN / Punycode Anti-Phishing (xn--)</string>
+    <string name="nrd_block_label">Block Newly Registered Domains (NRD)</string>
+    <string name="dns_rebinding_label">DNS Rebinding Protection (LAN Shield)</string>
+    <string name="dga_heuristic_label">DGA Anti-Malware Heuristic</string>
+    <string name="block_aaaa_label">Block IPv6 AAAA Queries</string>
+    <string name="split_horizon_label">Split-Horizon LAN DNS (.local / .lan)</string>
+    <string name="notify_new_apps_label">Quick Policy Alert for New Apps</string>
+    <string name="watchlist_label">Watchlist (Pinned Domains &amp; Apps)</string>
+    <string name="dns_leak_test_label">DNS Leak Test</string>
+    <string name="log_capacity_ram_label">Log Buffer &amp; RAM Monitor</string>
+    <string name="config_profiles_label">Config Profiles (Home / Work / Travel)</string>
 </resources>

@@ -26,4 +26,5 @@
 
     <color name="ba_purple">#A855F7</color>
     <color name="ba_purple_container">#2A1842</color>
+    <color name="ba_warning">#F59E0B</color>
 </resources>

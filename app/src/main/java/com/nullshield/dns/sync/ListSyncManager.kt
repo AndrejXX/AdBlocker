@@ -9,7 +9,9 @@ import com.nullshield.dns.data.SourceHealthResult
 import com.nullshield.dns.data.SyncUiState
 import com.nullshield.dns.engine.CompiledDatabase
 import com.nullshield.dns.engine.DnsCache
+import com.nullshield.dns.engine.CompactHashSet64
 import com.nullshield.dns.engine.DomainEngine
+import com.nullshield.dns.engine.SourceBloomFilter
 import com.nullshield.dns.engine.MutableLongHashSet
 import com.nullshield.dns.engine.PrimitiveLongList
 import kotlinx.coroutines.Dispatchers
@@ -88,6 +90,28 @@ class ListSyncManager(
      * Downloads and compiles HaGeZi Multi Light into the dedicated light_blocklist.nsdb
      * used exclusively by apps set to AppDnsPolicy.LIGHT.
      */
+    fun rebuildSourceBloomsFromCache() {
+        val enabled = configStore.current.sources.filter { it.enabled }
+        val blooms = ArrayList<SourceBloomFilter>(enabled.size)
+        for (src in enabled) {
+            val f = sourceFile(src.id)
+            if (!f.exists() || f.length() <= 0L) continue
+            val bf = SourceBloomFilter(src.id)
+            runCatching {
+                f.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                    lines.forEach { line ->
+                        val parsed = ListParser.parseLine(line)
+                        if (parsed != null && (parsed.kind == ListParser.RuleKind.EXACT_BLOCK || parsed.kind == ListParser.RuleKind.WILDCARD_BLOCK)) {
+                            bf.addHash(CompactHashSet64.hashDomain(parsed.domain))
+                        }
+                    }
+                }
+            }
+            blooms.add(bf)
+        }
+        if (blooms.isNotEmpty()) domainEngine.setSourceBloomFilters(blooms)
+    }
+
     suspend fun syncLightDatabase(forceDownload: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         if (!lightSyncMutex.tryLock()) return@withContext false
         try {
@@ -213,14 +237,17 @@ class ListSyncManager(
             val exceptionBuf = PrimitiveLongList(2048)
             val seenBlocks = MutableLongHashSet(262144)
             val overlapMap = HashMap<String, SourceOverlapStats>()
+            val sourceBlooms = ArrayList<SourceBloomFilter>(enabledSources.size)
 
             for (source in enabledSources) {
                 val cachedFile = sourceFile(source.id)
                 if (cachedFile.exists() && cachedFile.length() > 0L) {
+                    val bloom = SourceBloomFilter(source.id)
                     val stats = ListParser.parseIntoBuffersWithOverlap(
                         cachedFile, exactBuf, wildcardBuf, exceptionBuf, seenBlocks
-                    )
+                    ) { hash -> bloom.addHash(hash) }
                     overlapMap[source.id] = stats
+                    sourceBlooms.add(bloom)
                 }
             }
 
@@ -239,6 +266,7 @@ class ListSyncManager(
             }
 
             val swapped = domainEngine.saveAndSwapAtomically(compiledDb)
+            if (swapped) domainEngine.setSourceBloomFilters(sourceBlooms)
             if (!swapped) {
                 _syncState.value = SyncUiState(
                     isSyncing = false,
