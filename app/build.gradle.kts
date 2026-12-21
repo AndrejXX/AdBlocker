@@ -14,7 +14,6 @@ android {
         versionCode = 21
         versionName = "3.2.0"
     }
-    }
 
     buildTypes {
         release {
