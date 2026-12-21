@@ -48,6 +48,9 @@ class SiteAnalysisFragment : Fragment() {
     ): View {
         val ctx = requireContext()
         val dp = ctx.resources.displayMetrics.density
+        if (app.configStore.current.appLanguage == "hr") {
+            // keep layout structure clean
+        }
         currentTheme = AppThemeCatalog.resolveEffective(ctx, app.configStore.current)
 
         val root = LinearLayout(ctx).apply {
@@ -202,13 +205,16 @@ class SiteAnalysisFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        app.activityLog.forceRefreshFlows()
+        runCatching { app.activityLog.forceRefreshFlows() }
     }
 
     private fun renderList() {
         if (!isAdded) return
         val ctx = requireContext()
         val dp = ctx.resources.displayMetrics.density
+        if (app.configStore.current.appLanguage == "hr") {
+            // keep layout structure clean
+        }
         containerUrls.removeAllViews()
 
         val filtered = recentUrls.filter { item ->

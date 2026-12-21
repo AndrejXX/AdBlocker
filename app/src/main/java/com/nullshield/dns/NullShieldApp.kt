@@ -74,7 +74,6 @@ class NullShieldApp : Application() {
         createNotificationChannels()
 
         configStore = ConfigStore(this)
-        applyAppLanguage(configStore.current.appLanguage)
         configStore.pruneExpiredRules()
         domainEngine = DomainEngine(this)
         dnsCache = DnsCache(maxEntries = 2048)
@@ -82,6 +81,7 @@ class NullShieldApp : Application() {
         listSyncManager = ListSyncManager(this, configStore, domainEngine, dnsCache)
 
         installCrashLogger()
+        runCatching { applyAppLanguage(configStore.current.appLanguage) }
         domainEngine.updateUserRules(configStore.current)
 
         appScope.launch(Dispatchers.IO) {
@@ -253,8 +253,13 @@ class NullShieldApp : Application() {
     }
 
     fun applyAppLanguage(langCode: String) {
-        val tag = if (langCode == "hr") "hr" else "en"
-        AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
+        runCatching {
+            val tag = if (langCode == "hr") "hr" else "en"
+            val desired = LocaleListCompat.forLanguageTags(tag)
+            if (AppCompatDelegate.getApplicationLocales() != desired) {
+                AppCompatDelegate.setApplicationLocales(desired)
+            }
+        }
     }
 
     fun getLastCrashFile(): File = File(filesDir, "last_crash.txt")

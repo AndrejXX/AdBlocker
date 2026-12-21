@@ -82,6 +82,7 @@ class MainActivity : AppCompatActivity() {
             binding.tabHome,
             binding.tabFilters,
             binding.tabRules,
+            binding.tabSite,
             binding.tabLogs,
             binding.tabSettings
         )
@@ -89,6 +90,7 @@ class MainActivity : AppCompatActivity() {
             binding.ivTabHome,
             binding.ivTabFilters,
             binding.ivTabRules,
+            binding.ivTabSite,
             binding.ivTabLogs,
             binding.ivTabSettings
         )
@@ -96,6 +98,7 @@ class MainActivity : AppCompatActivity() {
             binding.tvTabHome,
             binding.tvTabFilters,
             binding.tvTabRules,
+            binding.tvTabSite,
             binding.tvTabLogs,
             binding.tvTabSettings
         )
@@ -105,8 +108,13 @@ class MainActivity : AppCompatActivity() {
                 .add(R.id.fragmentContainer, HomeFragment(), tagForIndex(TAB_HOME))
                 .commit()
         } else {
-            activeTabIndex = savedInstanceState.getInt(STATE_ACTIVE_TAB, TAB_HOME)
+            activeTabIndex = savedInstanceState.getInt(STATE_ACTIVE_TAB, TAB_HOME).coerceIn(0, 5)
             isUnlockedThisSession = savedInstanceState.getBoolean(STATE_UNLOCKED, false)
+            if (supportFragmentManager.findFragmentByTag(tagForIndex(TAB_HOME)) == null) {
+                supportFragmentManager.beginTransaction()
+                    .add(R.id.fragmentContainer, HomeFragment(), tagForIndex(TAB_HOME))
+                    .commit()
+            }
         }
 
         tabContainers.forEachIndexed { index, view ->
