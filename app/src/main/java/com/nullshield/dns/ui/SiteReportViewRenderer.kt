@@ -54,9 +54,9 @@ object SiteReportViewRenderer {
         }
 
         val gauge = RiskGaugeView(context).apply {
-            setRisk(report.overallScore, theme)
+            setSafety(report.safetyScore, theme)
         }
-        val tierColor = colorForRisk(report.overallScore, theme)
+        val tierColor = colorForSafety(report.safetyScore, theme)
         val heroRight = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding((12 * dp).toInt(), 0, 0, 0)
@@ -105,7 +105,7 @@ object SiteReportViewRenderer {
         }
         subMetersRow.addView(makeSubMeter(context, "Phishing", report.phishingScore, theme, dp), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = (6 * dp).toInt() })
         subMetersRow.addView(makeSubMeter(context, "Malware", report.malwareScore, theme, dp), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = (6 * dp).toInt() })
-        subMetersRow.addView(makeSubMeter(context, "Trust Risk", report.trustInfraScore, theme, dp), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        subMetersRow.addView(makeSubMeter(context, "Infra Risk", report.trustInfraScore, theme, dp), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         heroCard.addView(subMetersRow)
 
         // Diff banner if re-scanned
@@ -343,7 +343,7 @@ object SiteReportViewRenderer {
         row2.addView(makeActBtn("EXPORT", theme.info) {
             val share = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "NullShield Forensics · ${report.domain} (${report.overallScore}/100)")
+                putExtra(Intent.EXTRA_SUBJECT, "NullShield Forensics · ${report.domain} (Safety ${report.safetyScore}/100)")
                 putExtra(Intent.EXTRA_TEXT, report.toMarkdownReport())
             }
             runCatching { context.startActivity(Intent.createChooser(share, "Share Forensics Report")) }
@@ -935,6 +935,13 @@ object SiteReportViewRenderer {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
         }
+    }
+
+    private fun colorForSafety(safety: Int, theme: AppThemeSpec): Int = when {
+        safety >= 85 -> theme.accent
+        safety >= 65 -> ColorUtils.blendARGB(theme.accent, theme.warning, 0.45f)
+        safety >= 40 -> theme.warning
+        else -> theme.danger
     }
 
     private fun colorForRisk(score: Int, theme: AppThemeSpec): Int = when {

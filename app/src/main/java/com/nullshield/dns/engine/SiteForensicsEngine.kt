@@ -168,6 +168,9 @@ data class SiteForensicsReport(
     val htmlExfilTargets: List<String>,
     val diffNotes: List<String> = emptyList()
 ) {
+    val safetyScore: Int
+        get() = (100 - overallScore).coerceIn(0, 100)
+
     fun alertCountForTab(tabIndex: Int): Int {
         return redFlags.count { it.tabIndex == tabIndex && it.severity != RiskSeverity.INFO }
     }
@@ -176,7 +179,7 @@ data class SiteForensicsReport(
         appendLine("# NullShield Site Forensics Report")
         appendLine("- Target: `$domain` (root: `$rootDomain`)")
         appendLine("- Mode: ${if (activeProbeUsed) "ACTIVE PROBE" else "STEALTH (0 packets to target)"}")
-        appendLine("- Overall Risk: **$overallScore/100 (${riskTier.label})**")
+        appendLine("- Safety Score: **$safetyScore/100 (${riskTier.label})** · Risk: $overallScore%")
         appendLine("- Sub-Scores: Phishing $phishingScore% | Malware $malwareScore% | Trust & Infra $trustInfraScore%")
         appendLine()
         if (redFlags.isNotEmpty()) {
@@ -559,6 +562,12 @@ object SiteForensicsEngine {
         "icu", "buzz", "work", "cfd", "sbs", "rest", "loan", "shop", "vip", "cyou", "xin", "monster"
     )
 
+    private val CDN_HOST_HINTS = listOf(
+        "cdn", "assets", "static", "media", "img", "images", "video", "edge",
+        "akamai", "cloudfront", "fastly", "cloudflare", "b-cdn", "bunny",
+        "jsdelivr", "unpkg", "gstatic", "fbcdn", "twimg", "ytimg", "datacamp"
+    )
+
     private val SUSPICIOUS_PATH_KEYWORDS = listOf(
         "verify", "verifikacija", "paket", "dostava", "carina", "naknada", "placanje", "racun",
         "potvrda", "unlock", "suspend", "wallet", "kyc", "signin", "login", "secure", "update-card",
@@ -586,10 +595,10 @@ object SiteForensicsEngine {
 
     fun computeDiff(previous: SiteForensicsReport, current: SiteForensicsReport): List<String> {
         val diffs = mutableListOf<String>()
-        if (previous.overallScore != current.overallScore) {
-            val delta = current.overallScore - previous.overallScore
+        if (previous.safetyScore != current.safetyScore) {
+            val delta = current.safetyScore - previous.safetyScore
             val sign = if (delta > 0) "+" else ""
-            diffs.add("Risk score changed: ${previous.overallScore} -> ${current.overallScore} ($sign$delta)")
+            diffs.add("Safety score changed: ${previous.safetyScore} -> ${current.safetyScore} ($sign$delta)")
         }
         if (previous.aRecords.toSet() != current.aRecords.toSet()) {
             diffs.add("IPv4 changed: ${previous.aRecords.joinToString(",")} -> ${current.aRecords.joinToString(",")}")
@@ -630,9 +639,27 @@ object SiteForensicsEngine {
         val lookalike = detectLookalike(domain, rootDomain)
 
         // Parallel passive OSINT & DNS queries (always 0 packets to target server!)
-        val cfDef = async { checkDohThreat(domain, "Cloudflare Security (1.1.1.2)", "https://security.cloudflare-dns.com/dns-query") }
-        val q9Def = async { checkDohThreat(domain, "Quad9 Threat Intel (9.9.9.9)", "https://dns.quad9.net/dns-query") }
-        val urlhausDef = async { checkUrlhaus(domain, rootDomain) }
+        val cfDef = async {
+            probeDnsThreatRaw(
+                domain = domain,
+                engineName = "Cloudflare Security (1.1.1.2)",
+                dotIp = "1.1.1.2",
+                dotSni = "security.cloudflare-dns.com",
+                dohUrl = "https://security.cloudflare-dns.com/dns-query",
+                udpIp = "1.1.1.2"
+            )
+        }
+        val q9Def = async {
+            probeDnsThreatRaw(
+                domain = domain,
+                engineName = "Quad9 Threat Intel (9.9.9.9)",
+                dotIp = "9.9.9.9",
+                dotSni = "dns.quad9.net",
+                dohUrl = "https://dns.quad9.net:5053/dns-query",
+                udpIp = "9.9.9.9"
+            )
+        }
+        val urlhausDef = async { checkUrlhausWithFallback(app, domain, rootDomain) }
         val dnsADef = async { fetchDnsJson(domain, "A") }
         val dnsAaaaDef = async { fetchDnsJson(domain, "AAAA") }
         val dnsMxDef = async { fetchDnsJson(rootDomain, "MX") }
@@ -644,12 +671,6 @@ object SiteForensicsEngine {
         val rdapDef = async { fetchJson("https://rdap.org/domain/$rootDomain", acceptDnsJson = false) }
         val crtShDef = async { fetchCrtShInfo(rootDomain) }
 
-        // Optional Active Probe (ONLY when user enabled Active mode!)
-        val activeWebDef = if (activeProbe) async { runActiveWebProbe(app, rawInput, domain, rootDomain) } else null
-
-        val cfCheck = cfDef.await()
-        val q9Check = q9Def.await()
-        val (urlhausCheck, urlhausTags) = urlhausDef.await()
         val dnsA = dnsADef.await()
         val dnsAaaa = dnsAaaaDef.await()
         val dnsMx = dnsMxDef.await()
@@ -658,6 +679,31 @@ object SiteForensicsEngine {
         val dnsCaa = dnsCaaDef.await()
         val dnsDmarc = dnsDmarcDef.await()
         val dnsMtaSts = dnsMtaStsDef.await()
+
+        val aRecords = extractAnswers(dnsA, setOf(1))
+        val aaaaRecords = extractAnswers(dnsAaaa, setOf(28))
+        val cnameChain = (extractAnswers(dnsA, setOf(5)) + extractAnswers(dnsAaaa, setOf(5))).distinct()
+        val mxRecords = extractAnswers(dnsMx, setOf(15)).take(5)
+        val nsRecords = extractAnswers(dnsNs, setOf(2)).take(5)
+        val txtRecords = extractAnswers(dnsTxt, setOf(16)).take(6)
+        val caaRecords = extractAnswers(dnsCaa, setOf(257)).take(4)
+        val dmarcRecords = extractAnswers(dnsDmarc, setOf(16))
+        val mtaStsRecords = extractAnswers(dnsMtaSts, setOf(16))
+
+        val domainExists = aRecords.isNotEmpty() || aaaaRecords.isNotEmpty() || cnameChain.isNotEmpty() || nsRecords.isNotEmpty()
+        val isCdnHintByName = CDN_HOST_HINTS.any { h -> domain.contains(h) || rootDomain.contains(h) }
+
+        // Optional Active Probe (ONLY when user enabled Active mode!)
+        val activeWebDef = if (activeProbe) async { runActiveWebProbe(app, rawInput, domain, rootDomain, isCdnHintByName) } else null
+
+        val cfCheck = finalizeDnsThreatCheck(cfDef.await(), domainExists)
+        val q9Check = finalizeDnsThreatCheck(q9Def.await(), domainExists)
+        val (rawUrlhausCheck, urlhausTags) = urlhausDef.await()
+        val urlhausCheck = if (rawUrlhausCheck.status == "NX_CANDIDATE") {
+            if (domainExists) rawUrlhausCheck.copy(status = "THREAT", isFlagged = true)
+            else rawUrlhausCheck.copy(status = "CLEAN", isFlagged = false)
+        } else rawUrlhausCheck
+
         val rdap = rdapDef.await()
         val crtInfo = crtShDef.await()
         val webProbe = activeWebDef?.await()
@@ -671,25 +717,18 @@ object SiteForensicsEngine {
         )
         val threatMatrix = listOf(localCheck, cfCheck, q9Check, urlhausCheck)
 
-        val aRecords = extractAnswers(dnsA, setOf(1))
-        val aaaaRecords = extractAnswers(dnsAaaa, setOf(28))
-        val cnameChain = (extractAnswers(dnsA, setOf(5)) + extractAnswers(dnsAaaa, setOf(5))).distinct()
-        val mxRecords = extractAnswers(dnsMx, setOf(15)).take(5)
-        val nsRecords = extractAnswers(dnsNs, setOf(2)).take(5)
-        val txtRecords = extractAnswers(dnsTxt, setOf(16)).take(6)
-        val caaRecords = extractAnswers(dnsCaa, setOf(257)).take(4)
-        val dmarcRecords = extractAnswers(dnsDmarc, setOf(16))
-        val mtaStsRecords = extractAnswers(dnsMtaSts, setOf(16))
-
         val dnssecValid = dnsA?.optBoolean("AD", false) == true
         val minTtlSec = extractMinTtl(dnsA)
         val cnameCloaked = cnameChain.any { app.domainEngine.evaluate(it).action == DnsAction.BLOCKED }
 
+        val hasMail = mxRecords.isNotEmpty()
         val spfRec = txtRecords.firstOrNull { it.contains("v=spf1", ignoreCase = true) }
-        val spfPassed = spfRec != null && !spfRec.contains("+all", ignoreCase = true)
+        val spfHasPlusAll = spfRec?.contains("+all", ignoreCase = true) == true
+        val spfPassed = if (!hasMail) !spfHasPlusAll else (spfRec != null && !spfHasPlusAll)
         val spfSummary = when {
+            spfHasPlusAll -> "FAIL (+all allows any sender)"
+            spfRec == null && !hasMail -> "N/A (No MX)"
             spfRec == null -> "MISSING"
-            spfRec.contains("+all", ignoreCase = true) -> "FAIL (+all allows any sender)"
             spfRec.contains("-all", ignoreCase = true) -> "STRICT (-all)"
             spfRec.contains("~all", ignoreCase = true) -> "SOFTFAIL (~all)"
             else -> "PRESENT"
@@ -697,25 +736,30 @@ object SiteForensicsEngine {
 
         val dmarcRec = dmarcRecords.firstOrNull { it.contains("v=dmarc1", ignoreCase = true) }
         val dmarcPolicy = when {
+            dmarcRec == null && !hasMail -> "N/A (No MX)"
             dmarcRec == null -> "NONE"
             dmarcRec.contains("p=reject", ignoreCase = true) -> "REJECT"
             dmarcRec.contains("p=quarantine", ignoreCase = true) -> "QUARANTINE"
             dmarcRec.contains("p=none", ignoreCase = true) -> "MONITOR (p=none)"
             else -> "PRESENT"
         }
-        val dmarcPassed = dmarcPolicy == "REJECT" || dmarcPolicy == "QUARANTINE"
+        val dmarcPassed = if (!hasMail) true else (dmarcPolicy == "REJECT" || dmarcPolicy == "QUARANTINE")
         val hasMtaSts = mtaStsRecords.any { it.contains("v=STSv1", ignoreCase = true) }
 
         val dnsChecks = listOf(
             SecurityCheckItem("DNSSEC", if (dnssecValid) "SIGNED (AD)" else "UNSIGNED", passed = dnssecValid, warnOnly = true),
-            SecurityCheckItem("SPF", spfSummary, passed = spfPassed, warnOnly = spfRec == null),
+            SecurityCheckItem("SPF", spfSummary, passed = spfPassed, warnOnly = !spfHasPlusAll),
             SecurityCheckItem("DMARC", dmarcPolicy, passed = dmarcPassed, warnOnly = !dmarcPassed),
-            SecurityCheckItem("CAA", if (caaRecords.isNotEmpty()) "${caaRecords.size} CA rule(s)" else "MISSING", passed = caaRecords.isNotEmpty(), warnOnly = true),
-            SecurityCheckItem("MX Mail", if (mxRecords.isNotEmpty()) "${mxRecords.size} active" else "NONE", passed = mxRecords.isNotEmpty(), warnOnly = true),
-            SecurityCheckItem("MTA-STS", if (hasMtaSts) "ACTIVE" else "NONE", passed = hasMtaSts, warnOnly = true)
+            SecurityCheckItem("CAA", if (caaRecords.isNotEmpty()) "${caaRecords.size} CA rule(s)" else "OPTIONAL", passed = caaRecords.isNotEmpty(), warnOnly = true),
+            SecurityCheckItem("MX Mail", if (hasMail) "${mxRecords.size} active" else "NONE (Non-mail)", passed = true, warnOnly = false),
+            SecurityCheckItem("MTA-STS", if (hasMtaSts) "ACTIVE" else if (!hasMail) "N/A" else "NONE", passed = hasMtaSts || !hasMail, warnOnly = true)
         )
-        val dnsPts = (if (dnssecValid) 20 else 0) + (if (spfPassed) 25 else 0) + (if (dmarcPassed) 25 else 0) +
-            (if (caaRecords.isNotEmpty()) 15 else 0) + (if (hasMtaSts) 15 else 0)
+        val dnsPts = if (!hasMail) {
+            60 + (if (dnssecValid) 15 else 0) + (if (caaRecords.isNotEmpty()) 15 else 0) + (if (!cnameCloaked) 10 else 0) - (if (spfHasPlusAll) 25 else 0)
+        } else {
+            (if (dnssecValid) 20 else 0) + (if (spfPassed) 25 else 0) + (if (dmarcPassed) 25 else 0) +
+                (if (caaRecords.isNotEmpty()) 15 else 0) + (if (hasMtaSts) 15 else 0)
+        }
         val dnsGrade = scoreToGrade(dnsPts)
 
         // IP Clustering (up to 3 IPs in parallel)
@@ -862,13 +906,21 @@ object SiteForensicsEngine {
             malScore += 25
             redFlags.add(RedFlag(RiskSeverity.CRITICAL, "RDAP Domain Hold / Suspended", "Status: ${rdapStatuses.joinToString(", ")}", tabIndex = 3))
         }
-        if (minTtlSec in 1..60) {
+        val isCdnOrAssetHost = isCdnHintByName ||
+            ipClusters.any { it.infraType == "CDN" } ||
+            ((effectiveAgeDays != null && effectiveAgeDays >= 365L) && ipClusters.any { it.infraType == "CLOUD / HOSTING" })
+
+        val isSuspiciousForFastFlux = !isCdnOrAssetHost && (
+            effectiveAgeDays == null || effectiveAgeDays < 180L ||
+                lookalike != null || localCheck.isFlagged || cfCheck.isFlagged || q9Check.isFlagged || urlhausCheck.isFlagged
+            )
+        if (minTtlSec in 1..60 && isSuspiciousForFastFlux) {
             trustPenalty += 15
-            redFlags.add(RedFlag(RiskSeverity.WARN, "Fast-Flux Low TTL (${minTtlSec}s)", "Ultra-short DNS TTL often used to evade takedowns", tabIndex = 2))
+            redFlags.add(RedFlag(RiskSeverity.WARN, "Fast-Flux Low TTL (${minTtlSec}s)", "Ultra-short DNS TTL on young/untrusted host often used to evade takedowns", tabIndex = 2))
         }
-        if (!dnssecValid) trustPenalty += 10
-        if (!spfPassed) trustPenalty += 15
-        if (!dmarcPassed) trustPenalty += 15
+        if (!dnssecValid) trustPenalty += 5
+        if (hasMail && !spfPassed) trustPenalty += 15
+        if (hasMail && !dmarcPassed) trustPenalty += 15
         if (ipClusters.any { it.isProxyOrVpn }) {
             trustPenalty += 20
             redFlags.add(RedFlag(RiskSeverity.WARN, "Proxy / VPN / Anonymized Host", "Server IP flagged as proxy/VPN/Tor exit", tabIndex = 3))
@@ -1120,45 +1172,100 @@ object SiteForensicsEngine {
         return d[m][n]
     }
 
-    private fun checkDohThreat(domain: String, engineName: String, dohUrl: String): ThreatEngineCheck {
+    private data class RawDnsThreatProbe(
+        val engineName: String,
+        val reached: Boolean,
+        val rcode: Int,
+        val isZeroIp: Boolean,
+        val latencyMs: Long,
+        val transport: String
+    )
+
+    private fun probeDnsThreatRaw(
+        domain: String,
+        engineName: String,
+        dotIp: String,
+        dotSni: String,
+        dohUrl: String,
+        udpIp: String
+    ): RawDnsThreatProbe {
         val resolver = DnsUpstreamResolver()
         val t0 = System.nanoTime()
         return try {
             val q = DnsCodec.buildSimpleQuery(domain, 1, txId = 0x6C12)
-            val resp = resolver.resolve(q, UpstreamPreset("chk", engineName, engineName, DnsProtocol.DOH, dohUrl))
+            var transport = "DoT"
+            // 1. Direct IP DoT (encrypted, immune to Anti-DoH hostname blocking)
+            var resp = resolver.resolve(q, UpstreamPreset("dot", engineName, engineName, DnsProtocol.DOT, dotIp, tlsHost = dotSni, port = 853))
+            // 2. Fallback to DoH
+            if (resp == null || resp.size < 12) {
+                transport = "DoH"
+                resp = resolver.resolve(q, UpstreamPreset("doh", engineName, engineName, DnsProtocol.DOH, dohUrl))
+            }
+            // 3. Fallback to direct IP UDP
+            if (resp == null || resp.size < 12) {
+                transport = "UDP"
+                resp = resolver.resolve(q, UpstreamPreset("udp", engineName, engineName, DnsProtocol.UDP, udpIp, port = 53))
+            }
             val ms = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
             if (resp == null || resp.size < 12) {
-                ThreatEngineCheck(engineName, "UNREACHABLE", false, ms)
+                RawDnsThreatProbe(engineName, reached = false, rcode = -1, isZeroIp = false, latencyMs = ms, transport = "")
             } else {
                 val rcode = resp[3].toInt() and 0x0F
-                val isZeroIp = resp.size >= 4 &&
+                val anCount = ((resp[6].toInt() and 0xFF) shl 8) or (resp[7].toInt() and 0xFF)
+                val isZeroIp = anCount > 0 && resp.size >= 4 &&
                     resp[resp.size - 4].toInt() == 0 && resp[resp.size - 3].toInt() == 0 &&
                     resp[resp.size - 2].toInt() == 0 && resp[resp.size - 1].toInt() == 0
-                val blocked = rcode == 3 || isZeroIp
-                ThreatEngineCheck(engineName, if (blocked) "THREAT" else "CLEAN", blocked, ms)
+                RawDnsThreatProbe(engineName, reached = true, rcode = rcode, isZeroIp = isZeroIp, latencyMs = ms, transport = transport)
             }
         } catch (_: Exception) {
-            ThreatEngineCheck(engineName, "UNREACHABLE", false, ((System.nanoTime() - t0) / 1_000_000L))
+            RawDnsThreatProbe(engineName, reached = false, rcode = -1, isZeroIp = false, latencyMs = ((System.nanoTime() - t0) / 1_000_000L), transport = "")
         } finally {
             resolver.close()
         }
     }
 
-    private fun checkUrlhaus(domain: String, rootDomain: String): Pair<ThreatEngineCheck, List<String>> {
+    private fun finalizeDnsThreatCheck(probe: RawDnsThreatProbe, domainExists: Boolean): ThreatEngineCheck {
+        if (!probe.reached) {
+            return ThreatEngineCheck(probe.engineName, "UNREACHABLE", false, probe.latencyMs)
+        }
+        val blocked = probe.isZeroIp || (probe.rcode == 3 && domainExists)
+        return ThreatEngineCheck(
+            engineName = probe.engineName,
+            status = if (blocked) "THREAT" else "CLEAN",
+            isFlagged = blocked,
+            latencyMs = probe.latencyMs,
+            detail = probe.transport
+        )
+    }
+
+    private fun checkUrlhausWithFallback(
+        app: NullShieldApp,
+        domain: String,
+        rootDomain: String
+    ): Pair<ThreatEngineCheck, List<String>> {
         val t0 = System.nanoTime()
-        return try {
+        // 1. Instant local URLhaus / Malware feed cache check if downloaded on device
+        val localHit = checkLocalMalwareFeedFiles(app, domain, rootDomain)
+        if (localHit != null) {
+            val ms = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+            return ThreatEngineCheck("URLhaus (Local Feed)", "REPORTED", true, ms, localHit) to listOf("malware", localHit)
+        }
+
+        // 2. Try URLhaus API briefly (succeeds only if unauthenticated access is permitted)
+        try {
             val body = "host=" + URLEncoder.encode(domain, "UTF-8")
             val conn = (URL("https://urlhaus-api.abuse.ch/v1/host/").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 3500
-                readTimeout = 3500
+                connectTimeout = 1500
+                readTimeout = 1500
                 requestMethod = "POST"
                 doOutput = true
                 setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
                 setRequestProperty("User-Agent", "NullShield/3.7")
             }
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
             val ms = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
-            if (conn.responseCode in 200..299) {
+            if (code in 200..299) {
                 val json = JSONObject(conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
                 val qStatus = json.optString("query_status")
                 if (qStatus == "ok") {
@@ -1174,17 +1281,54 @@ object SiteForensicsEngine {
                         }
                     }
                     val count = json.optInt("url_count", urls?.length() ?: 1)
-                    ThreatEngineCheck("URLhaus (abuse.ch)", "REPORTED", true, ms, "$count malicious URL(s)") to tags.take(6)
-                } else {
-                    ThreatEngineCheck("URLhaus (abuse.ch)", "CLEAN", false, ms) to emptyList()
+                    return ThreatEngineCheck("URLhaus (abuse.ch)", "REPORTED", true, ms, "$count malicious URL(s)") to tags.take(6)
+                } else if (qStatus == "no_results") {
+                    return ThreatEngineCheck("URLhaus (abuse.ch)", "CLEAN", false, ms, "API") to emptyList()
                 }
-            } else {
-                ThreatEngineCheck("URLhaus (abuse.ch)", "UNREACHABLE", false, ms) to emptyList()
             }
+            conn.disconnect()
         } catch (_: Exception) {
-            val ms = ((System.nanoTime() - t0) / 1_000_000L)
-            ThreatEngineCheck("URLhaus (abuse.ch)", "UNREACHABLE", false, ms) to emptyList()
         }
+
+        // 3. Resilient live fallback: CleanBrowsing Security Filter (aggregates URLhaus, PhishTank & OpenPhish — 0 API key)
+        val cbProbe = probeDnsThreatRaw(
+            domain = domain,
+            engineName = "CleanBrowsing · URLhaus",
+            dotIp = "185.228.168.9",
+            dotSni = "security-filter-dns.cleanbrowsing.org",
+            dohUrl = "https://doh.cleanbrowsing.org/doh/security-filter/",
+            udpIp = "185.228.168.9"
+        )
+        if (!cbProbe.reached) {
+            return ThreatEngineCheck("CleanBrowsing · URLhaus", "UNREACHABLE", false, cbProbe.latencyMs) to emptyList()
+        }
+        if (cbProbe.isZeroIp) {
+            return ThreatEngineCheck("CleanBrowsing · URLhaus", "THREAT", true, cbProbe.latencyMs, cbProbe.transport) to listOf("malware/phishing")
+        }
+        if (cbProbe.rcode == 3) {
+            return ThreatEngineCheck("CleanBrowsing · URLhaus", "NX_CANDIDATE", false, cbProbe.latencyMs, cbProbe.transport) to emptyList()
+        }
+        return ThreatEngineCheck("CleanBrowsing · URLhaus", "CLEAN", false, cbProbe.latencyMs, cbProbe.transport) to emptyList()
+    }
+
+    private fun checkLocalMalwareFeedFiles(app: NullShieldApp, domain: String, rootDomain: String): String? {
+        val listsDir = java.io.File(app.filesDir, "lists")
+        if (!listsDir.exists()) return null
+        val feedIds = listOf("urlhaus_malware" to "URLhaus", "phishing_army" to "Phishing Army", "hagezi_tif_full" to "HaGeZi TIF")
+        for ((id, label) in feedIds) {
+            val f = java.io.File(listsDir, "$id.list")
+            if (!f.exists() || f.length() <= 0L) continue
+            val matched = runCatching {
+                f.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                    lines.any { line ->
+                        val l = line.trim().lowercase(Locale.ROOT)
+                        l == domain || l == rootDomain || l == "||$domain^" || l == "||$rootDomain^" || l.endsWith(" $domain") || l.endsWith(" $rootDomain")
+                    }
+                }
+            }.getOrDefault(false)
+            if (matched) return label
+        }
+        return null
     }
 
     private data class CrtShResult(val firstCertDate: String, val firstCertAgeDays: Long?, val certCount: Int, val subdomains: List<String>)
@@ -1273,7 +1417,7 @@ object SiteForensicsEngine {
         val htmlExfilTargets: List<String>
     )
 
-    private fun runActiveWebProbe(app: NullShieldApp, rawInput: String, domain: String, rootDomain: String): ActiveWebProbeResult {
+    private fun runActiveWebProbe(app: NullShieldApp, rawInput: String, domain: String, rootDomain: String, isCdnHint: Boolean): ActiveWebProbeResult {
         val redirects = mutableListOf<RedirectNode>()
         var currentUrl = if (rawInput.startsWith("http://", true) || rawInput.startsWith("https://", true)) rawInput else "https://$domain"
         var finalConn: HttpURLConnection? = null
@@ -1362,13 +1506,17 @@ object SiteForensicsEngine {
         )
 
         var hdrScore = 0
-        if (tlsIssuer.isNotEmpty()) hdrScore += 30
-        if (hsts != null) hdrScore += 20
-        if (csp != null) hdrScore += 20
-        if (xfo != null) hdrScore += 10
-        if (xcto != null) hdrScore += 10
-        if (refPol != null) hdrScore += 10
-        val webGrade = if (active == null) "ERR" else scoreToGrade(hdrScore)
+        val certValid = tlsIssuer.isNotEmpty() && (tlsExpDays == null || tlsExpDays >= 0L)
+        if (certValid) {
+            hdrScore += if (tlsProto == "TLS 1.3") 50 else 40
+            if (isCdnHint) hdrScore += 20 // Static/CDN endpoints rarely send full HTML browser security headers
+        }
+        if (hsts != null) hdrScore += 18
+        if (csp != null) hdrScore += 14
+        if (xfo != null) hdrScore += 6
+        if (xcto != null) hdrScore += 6
+        if (refPol != null) hdrScore += 6
+        val webGrade = if (active == null && !certValid) "ERR" else scoreToGrade(hdrScore.coerceIn(0, 100))
 
         // Safe passive HTML text scan (max 64 KB, zero JS execution)
         var htmlTitle = ""

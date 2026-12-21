@@ -528,14 +528,14 @@ class SiteAnalysisFragment : Fragment() {
             val now = System.currentTimeMillis()
             list.forEach { rep ->
                 val barCol = when {
-                    rep.overallScore >= 70 -> currentTheme.danger
-                    rep.overallScore >= 35 -> currentTheme.warning
+                    rep.safetyScore < 40 -> currentTheme.danger
+                    rep.safetyScore < 75 -> currentTheme.warning
                     else -> currentTheme.accent
                 }
                 val rel = DateUtils.getRelativeTimeSpanString(rep.scannedAtMs, now, DateUtils.MINUTE_IN_MILLIS)
                 val meta = "$rel · ${if (rep.activeProbeUsed) "ACTIVE" else "STEALTH"} · Phish ${rep.phishingScore}% · Mal ${rep.malwareScore}%"
                 containerFeed.addView(makeFeedCard(
-                    ctx, dp, rep.domain, meta, "${rep.overallScore}/100", barCol,
+                    ctx, dp, rep.domain, meta, "SAFE ${rep.safetyScore}/100", barCol,
                     onClick = { activeReport = rep; renderInlineReport(rep) }
                 ))
             }

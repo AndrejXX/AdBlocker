@@ -2,10 +2,8 @@ package com.nullshield.dns.ui.widget
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.View
@@ -19,7 +17,7 @@ class RiskGaugeView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
-    private var score: Int = 0
+    private var safetyScore: Int = 100
     private var theme: AppThemeSpec = AppThemeCatalog.byId(AppThemeCatalog.DEFAULT_THEME_ID)
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -36,20 +34,24 @@ class RiskGaugeView @JvmOverloads constructor(
     }
     private val denomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.MONOSPACE
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     }
     private val arcRect = RectF()
 
-    fun setRisk(riskScore: Int, spec: AppThemeSpec) {
-        score = riskScore.coerceIn(0, 100)
+    fun setSafety(score: Int, spec: AppThemeSpec) {
+        safetyScore = score.coerceIn(0, 100)
         theme = spec
         invalidate()
+    }
+
+    fun setRisk(riskScore: Int, spec: AppThemeSpec) {
+        setSafety(100 - riskScore, spec)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val dp = resources.displayMetrics.density
         val defaultW = (118 * dp).toInt()
-        val defaultH = (84 * dp).toInt()
+        val defaultH = (86 * dp).toInt()
         val w = resolveSize(defaultW, widthMeasureSpec)
         val h = resolveSize(defaultH, heightMeasureSpec)
         setMeasuredDimension(w, h)
@@ -62,46 +64,37 @@ class RiskGaugeView @JvmOverloads constructor(
         if (w <= 0f || h <= 0f) return
 
         val dp = resources.displayMetrics.density
-        val strokeW = 10f * dp
+        val strokeW = 9.5f * dp
         val pad = strokeW * 0.7f
-        val diameter = minOf(w - pad * 2f, (h - pad) * 1.65f)
+        val diameter = minOf(w - pad * 2f, (h - pad) * 1.62f)
         val cx = w / 2f
-        val cy = h * 0.76f
+        val cy = h * 0.74f
         val r = diameter / 2f
         arcRect.set(cx - r, cy - r, cx + r, cy + r)
 
-        // Background track (220 deg horseshoe)
+        // Background horseshoe track (220 deg)
         trackPaint.strokeWidth = strokeW
         trackPaint.color = ColorUtils.setAlphaComponent(theme.outline, 130)
         canvas.drawArc(arcRect, 160f, 220f, false, trackPaint)
 
         val activeColor = when {
-            score >= 70 -> theme.danger
-            score >= 40 -> theme.warning
-            score >= 20 -> ColorUtils.blendARGB(theme.accent, theme.warning, 0.55f)
-            else -> theme.accent
+            safetyScore >= 85 -> theme.accent
+            safetyScore >= 65 -> ColorUtils.blendARGB(theme.accent, theme.warning, 0.45f)
+            safetyScore >= 40 -> theme.warning
+            else -> theme.danger
         }
 
-        val sweep = (220f * (score.coerceAtLeast(3) / 100f)).coerceAtMost(220f)
+        val sweep = (220f * (safetyScore.coerceAtLeast(3) / 100f)).coerceAtMost(220f)
         arcPaint.strokeWidth = strokeW
-        arcPaint.shader = SweepGradient(
-            cx, cy,
-            intArrayOf(theme.accent, theme.warning, theme.danger, activeColor),
-            floatArrayOf(0f, 0.45f, 0.8f, 1f)
-        )
-        // Use solid activeColor for crisp readability at low scores, gradient at higher scores
-        if (score < 35) {
-            arcPaint.shader = null
-            arcPaint.color = activeColor
-        }
+        arcPaint.color = activeColor
         canvas.drawArc(arcRect, 160f, sweep, false, arcPaint)
 
-        scorePaint.textSize = (24f * dp)
+        scorePaint.textSize = 23f * dp
         scorePaint.color = activeColor
-        canvas.drawText(score.toString(), cx, cy - 2f * dp, scorePaint)
+        canvas.drawText(safetyScore.toString(), cx, cy - 3f * dp, scorePaint)
 
-        denomPaint.textSize = (10f * dp)
+        denomPaint.textSize = 8.5f * dp
         denomPaint.color = theme.textTertiary
-        canvas.drawText("/100", cx, cy + 12f * dp, denomPaint)
+        canvas.drawText("SAFETY /100", cx, cy + 12f * dp, denomPaint)
     }
 }
