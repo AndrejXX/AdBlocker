@@ -274,6 +274,7 @@
                     android:textColor="@color/ba_blue"
                     android:textSize="10sp"
                     android:textStyle="bold" />
+                <ImageView android:id="@+id/helpRuleExpiry" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:background="?attr/selectableItemBackgroundBorderless" android:clickable="true" android:contentDescription="Rule expiry help" android:focusable="true" android:padding="5dp" android:src="@drawable/ic_help_circle" />
             </LinearLayout>
 
             <com.google.android.material.materialswitch.MaterialSwitch

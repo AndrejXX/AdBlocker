@@ -428,8 +428,17 @@ class NullShieldVpnService : VpnService() {
             return
         }
 
-        if (appPkg.isNotBlank() && appPkg in config.blockedPackages) {
-            val blockedResp = DnsCodec.buildBlockedResponse(query, packet.dnsPayload, config.blockMode)
+        val isScheduledAppBlock = config.scheduleEnabled &&
+            appPkg.isNotBlank() &&
+            appPkg in config.scheduleAppPackages &&
+            app.domainEngine.isScheduleActiveNow()
+
+        if ((appPkg.isNotBlank() && appPkg in config.blockedPackages) || isScheduledAppBlock) {
+            val isStormApp = config.retryStormAutoThrottleEnabled &&
+                appPkg.isNotBlank() &&
+                app.activityLog.stats.value.retryStormAlert?.appPackage == appPkg
+            val effectiveMode = if (isStormApp) BlockMode.NXDOMAIN else config.blockMode
+            val blockedResp = DnsCodec.buildBlockedResponse(query, packet.dnsPayload, effectiveMode)
             writeBackToTun(packet, blockedResp, activePfd)
             val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
             app.activityLog.record(query.domain, query.qtypeName, DnsAction.BLOCKED, DnsReason.APP_BLOCKED, elapsedMs, false, appPkg, appLabel, isScreenOff, isWatchlisted)

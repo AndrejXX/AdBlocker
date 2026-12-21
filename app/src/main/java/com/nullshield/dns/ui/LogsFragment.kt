@@ -205,6 +205,9 @@ class LogsFragment : Fragment() {
 
         binding.btnFilterApp.setOnClickListener { showAppFilterDialog() }
 
+        binding.helpLogsHeader.setOnClickListener { HelpDialog.show(requireContext(), HelpDialog.LOGS_HEADER_TITLE, HelpDialog.LOGS_HEADER_MSG) }
+        binding.helpLogQuickFilter.setOnClickListener { HelpDialog.show(requireContext(), HelpDialog.LOGS_QUICK_FILTER_TITLE, HelpDialog.LOGS_QUICK_FILTER_MSG) }
+
         binding.btnRefreshLogs.setOnClickListener {
             app.activityLog.forceRefreshFlows()
             applyFilter()

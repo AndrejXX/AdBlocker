@@ -6,14 +6,133 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 object HelpDialog {
 
     fun show(context: Context, title: String, message: String) {
-        MaterialAlertDialogBuilder(context)
-            .setTitle(title)
-            .setMessage(message)
-            .setPositiveButton("Got it", null)
-            .show()
+        val app = context.applicationContext as? com.nullshield.dns.NullShieldApp
+        val cfg = app?.configStore?.current
+        val theme = com.nullshield.dns.ui.theme.AppThemeCatalog.byId(cfg?.themeId ?: com.nullshield.dns.ui.theme.AppThemeCatalog.DEFAULT_THEME_ID)
+        val dp = context.resources.displayMetrics.density
+
+        val root = android.widget.LinearLayout(context).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            val pad = (18 * dp).toInt()
+            setPadding(pad, pad, pad, pad)
+            val bg = if (theme.isLight) theme.surface else androidx.core.graphics.ColorUtils.blendARGB(theme.bg, theme.surface, 0.75f)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 20f * dp
+                setColor(bg)
+                setStroke((1.5f * dp).toInt().coerceAtLeast(1), androidx.core.graphics.ColorUtils.setAlphaComponent(theme.accent, 155))
+            }
+        }
+
+        val headerRow = android.widget.LinearLayout(context).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val badge = android.widget.TextView(context).apply {
+            text = "?"
+            textSize = 15f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(theme.accent)
+            gravity = android.view.Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(androidx.core.graphics.ColorUtils.blendARGB(theme.surface, theme.accent, 0.16f))
+                setStroke((1 * dp).toInt().coerceAtLeast(1), theme.accent)
+            }
+        }
+        val tvTitle = android.widget.TextView(context).apply {
+            text = title
+            textSize = 16f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(theme.textPrimary)
+            setPadding((10 * dp).toInt(), 0, 0, 0)
+        }
+        headerRow.addView(badge, android.widget.LinearLayout.LayoutParams((32 * dp).toInt(), (32 * dp).toInt()))
+        headerRow.addView(tvTitle, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(headerRow)
+
+        val tvBody = android.widget.TextView(context).apply {
+            text = message
+            textSize = 13f
+            setTextColor(theme.textSecondary)
+            setLineSpacing(3f * dp, 1.08f)
+            setPadding(0, (12 * dp).toInt(), 0, (14 * dp).toInt())
+        }
+        val scroll = android.widget.ScrollView(context).apply { addView(tvBody) }
+        root.addView(scroll, android.widget.LinearLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
+        val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(context).setView(root).create()
+
+        val btnOk = android.widget.TextView(context).apply {
+            text = if (cfg?.appLanguage == "hr") "RAZUMIJEM" else "GOT IT"
+            textSize = 12f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            val onAccent = if (androidx.core.graphics.ColorUtils.calculateLuminance(theme.accent) > 0.45) android.graphics.Color.parseColor("#041510") else android.graphics.Color.WHITE
+            setTextColor(onAccent)
+            gravity = android.view.Gravity.CENTER
+            setPadding((20 * dp).toInt(), (10 * dp).toInt(), (20 * dp).toInt(), (10 * dp).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 12f * dp
+                setColor(theme.accent)
+            }
+            setOnClickListener { dialog.dismiss() }
+        }
+        root.addView(btnOk, android.widget.LinearLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { gravity = android.view.Gravity.END })
+
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            setLayout((context.resources.displayMetrics.widthPixels * 0.90f).toInt(), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
     }
 
     // --- SETTINGS: APPEARANCE ---
+    const val PUNYCODE_TITLE = "IDN / Punycode Anti-Phishing (xn--)"
+    const val PUNYCODE_MSG = "Blocks internationalized homograph domains (starting with xn--) used in phishing attacks that visually mimic banks and trusted brands.\n\nRecommendation: ON. Whitelist overrides if needed."
+    const val NRD_TITLE = "Newly Registered Domains (NRD)"
+    const val NRD_MSG = "Enables the built-in Newly Registered / Dynamic DNS threat list. Freshly registered domains are the #1 source of phishing and malware campaigns.\n\nRecommendation: Optional (syncs automatically)."
+    const val REBINDING_TITLE = "DNS Rebinding Protection (LAN Shield)"
+    const val REBINDING_MSG = "Rejects external DNS replies that point to private local IP addresses (127.0.0.1, 10.x, 192.168.x), protecting your router, NAS, and cameras from browser-based LAN attacks.\n\nRecommendation: ON."
+    const val BLOCK_AAAA_TITLE = "Block IPv6 AAAA Queries"
+    const val BLOCK_AAAA_MSG = "Returns empty responses for IPv6 AAAA lookups, forcing apps to use IPv4. Useful on mobile networks with broken or slow IPv6 routing.\n\nRecommendation: OFF unless experiencing slow loading on 4G/5G."
+    const val NEW_APP_ALERT_TITLE = "Quick Policy Alert for New Apps"
+    const val NEW_APP_ALERT_MSG = "Shows a silent notification whenever a new app is installed so you can immediately choose Light, Bypass, or Kill-Switch without opening NullShield."
+    const val DGA_TITLE = "DGA Anti-Malware Heuristic"
+    const val DGA_MSG = "Locally analyzes domain names using Shannon entropy to detect randomly generated malware/C2 domains (e.g. xj92kqp1m8v.com) without needing external lists.\n\nRecommendation: Low or Off."
+    const val WATCHLIST_TITLE = "Watchlist (Pinned Domains & Apps)"
+    const val WATCHLIST_MSG = "Pin any domain or app from Logs or App Inspector to highlight its traffic with ★PIN and receive silent alerts whenever it connects in the background."
+    const val LOG_RAM_TITLE = "Log Buffer & RAM Monitor"
+    const val LOG_RAM_MSG = "Choose how many recent DNS queries stay in RAM (500 / 2,000 / 5,000) and inspect real-time heap, rule index, and cache memory usage."
+    const val QR_TRANSFER_TITLE = "QR Share & Encrypted Backup"
+    const val QR_TRANSFER_MSG = "Generate a QR code to transfer your Whitelist, Blacklist, TLDs, and DNS settings to another phone, or export an AES-256 password-encrypted JSON backup."
+    const val PRIVACY_PACKS_TITLE = "One-Tap Privacy Packs"
+    const val PRIVACY_PACKS_MSG = "Pre-curated domain shields for OEM Telemetry (Xiaomi/Samsung/Huawei), Smart TV & IoT, Crypto Miners, and Gambling — toggle with one tap."
+    const val RULE_EXPIRY_TITLE = "Expiring Rules & Bulk Edit"
+    const val RULE_EXPIRY_MSG = "Tap PERM/24H/7D/30D to create rules that automatically expire. Long-press any rule or app in the list to multi-select and bulk delete or bulk change policies."
+    const val HOME_ASSIST_TITLE = "Safe Mode & What Broke?"
+    const val HOME_ASSIST_MSG = "Safe Mode 10m temporarily drops filtering to Light and records which domains passed so you can whitelist them. What Broke? (60s) lists domains blocked in the last minute for 1-tap unblocking."
+    const val WEEKLY_DIGEST_TITLE = "Privacy Digest & Screen-Off Report"
+    const val WEEKLY_DIGEST_MSG = "Compares this week's blocked trackers against last week and tracks which apps secretly connect while your screen is turned off."
+    const val LOGS_HEADER_TITLE = "DNS Logs (LIVE / GROUPED / ROOT)"
+    const val LOGS_HEADER_MSG = "Tap LIVE to cycle between real-time stream, exact domain grouping, and ROOT (eTLD+1) grouping. Tap ALLOW/BLOCK for instant reclassification with UNDO, or tap any row for Deep Site Analyzer & RDAP/ASN."
+    const val LOGS_QUICK_FILTER_TITLE = "Quick Log Filters (ALL+)"
+    const val LOGS_QUICK_FILTER_MSG = "Cycles fast filters: NEW (first-seen domains), >150ms (slow queries), CNAME (cloaked trackers), TLD (blocked extensions), OFF-SCR (screen-off traffic), and PIN (watchlist)."
+    const val LANGUAGE_TITLE = "App Language (EN / HR)"
+    const val LANGUAGE_MSG = "Switches NullShield interface language between English and Croatian immediately."
+    const val DAY_NIGHT_THEME_TITLE = "Auto Day / Night Theme Pair"
+    const val DAY_NIGHT_THEME_MSG = "Automatically switches between your chosen Light theme during the day and Dark theme at night, following Android's system dark mode."
+    const val HEALTH_SCORE_TITLE = "Security Health Score"
+    const val HEALTH_SCORE_MSG = "Audits Private DNS, battery exemption, Always-On VPN, list freshness, and anti-phishing shields, giving a 0-100% score with 1-tap fixes."
+    const val RETRY_THROTTLE_TITLE = "Retry Storm Auto-Throttle"
+    const val RETRY_THROTTLE_MSG = "When an app aggressively retries blocked domains dozens of times per minute, NullShield responds with NXDOMAIN+SOA to quiet the storm and save battery."
+
     const val AUTO_PROTECT_TITLE = "Unprotected Auto-Protect Timer"
     const val AUTO_PROTECT_MSG = "Automatically re-enables NullShield after your chosen countdown whenever you manually stop protection, so you never accidentally stay unprotected."
     const val DNS_LEAK_TITLE = "DNS Leak Test"

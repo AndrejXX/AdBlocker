@@ -473,6 +473,30 @@ class ConfigStore(private val context: Context) {
         return true
     }
 
+    fun addLocalSource(name: String, localId: String, domainCount: Int): BlocklistSource {
+        val cleanName = name.trim().ifBlank { "Local Blocklist" }
+        val newSource = BlocklistSource(
+            id = localId,
+            name = cleanName,
+            url = "local://$localId",
+            enabled = true,
+            isBuiltIn = false,
+            category = SourceCategory.CUSTOM,
+            description = "Offline local file ($domainCount rules)",
+            lastSyncMs = System.currentTimeMillis(),
+            domainCount = domainCount
+        )
+        update { cfg ->
+            val updated = cfg.sources.filterNot { it.id == localId } + newSource
+            cfg.copy(profile = FilterProfile.CUSTOM, sources = updated)
+        }
+        return newSource
+    }
+
+    fun setScheduleAppPackages(pkgs: Set<String>) {
+        update { it.copy(scheduleAppPackages = pkgs) }
+    }
+
     fun removeCustomSource(sourceId: String) {
         update { cfg ->
             val updated = cfg.sources.filterNot { it.id == sourceId && !it.isBuiltIn }
@@ -623,6 +647,13 @@ class ConfigStore(private val context: Context) {
         obj.put("watchlistNotifyEnabled", cfg.watchlistNotifyEnabled)
         obj.put("logCapacity", cfg.logCapacity)
         obj.put("activeNamedProfileId", cfg.activeNamedProfileId)
+        obj.put("appLanguage", cfg.appLanguage)
+        obj.put("autoDayNightThemeEnabled", cfg.autoDayNightThemeEnabled)
+        obj.put("dayThemeId", cfg.dayThemeId)
+        obj.put("nightThemeId", cfg.nightThemeId)
+        obj.put("retryStormAutoThrottleEnabled", cfg.retryStormAutoThrottleEnabled)
+        val schedAppsArr = JSONArray(); cfg.scheduleAppPackages.sorted().forEach { schedAppsArr.put(it) }
+        obj.put("scheduleAppPackages", schedAppsArr)
         val spArr = JSONArray()
         cfg.savedProfiles.forEach { sp ->
             val po = JSONObject()
@@ -917,6 +948,12 @@ class ConfigStore(private val context: Context) {
             logCapacity = obj.optInt("logCapacity", 500).let { if (it in setOf(500, 2000, 5000)) it else 500 },
             savedProfiles = parseSavedProfiles(obj.optJSONArray("savedProfiles")),
             activeNamedProfileId = obj.optString("activeNamedProfileId", ""),
+            appLanguage = obj.optString("appLanguage", "en").let { if (it == "hr") "hr" else "en" },
+            autoDayNightThemeEnabled = obj.optBoolean("autoDayNightThemeEnabled", false),
+            dayThemeId = obj.optString("dayThemeId", "white_paper_clean").ifBlank { "white_paper_clean" },
+            nightThemeId = obj.optString("nightThemeId", "dark_cyber_hud").ifBlank { "dark_cyber_hud" },
+            retryStormAutoThrottleEnabled = obj.optBoolean("retryStormAutoThrottleEnabled", true),
+            scheduleAppPackages = readStringSet(obj.optJSONArray("scheduleAppPackages")),
             alwaysOnEnabled = obj.optBoolean("alwaysOnEnabled", true),
             userDesiredActive = obj.optBoolean("userDesiredActive", false),
             showNotificationStatus = obj.optBoolean("showNotificationStatus", true),

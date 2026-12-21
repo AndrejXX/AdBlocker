@@ -596,13 +596,65 @@
             </com.google.android.material.chip.ChipGroup>
         </HorizontalScrollView>
 
-        <TextView
-            style="@style/BaSectionHeader"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:tag="section"
-            android:text="ONE-TAP PRIVACY PACKS" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/BaSectionHeader"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:tag="section"
+                android:text="ONE-TAP PRIVACY PACKS" />
+
+            <ImageView android:id="@+id/helpPrivacyPacks" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:background="?attr/selectableItemBackgroundBorderless" android:clickable="true" android:contentDescription="Privacy packs help" android:focusable="true" android:padding="5dp" android:src="@drawable/ic_help_circle" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnListOptimizer"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:insetBottom="0dp"
+                android:insetTop="0dp"
+                android:paddingVertical="0dp"
+                android:text="Optimize Overlap"
+                android:textColor="@color/ba_green"
+                android:textSize="11sp"
+                app:cornerRadius="10dp"
+                app:strokeColor="@color/ba_outline" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnImportLocalList"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:insetBottom="0dp"
+                android:insetTop="0dp"
+                android:paddingVertical="0dp"
+                android:text="+ Local File List"
+                android:textColor="@color/ba_blue"
+                android:textSize="11sp"
+                app:cornerRadius="10dp"
+                app:strokeColor="@color/ba_outline" />
+        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/containerPrivacyPacks"

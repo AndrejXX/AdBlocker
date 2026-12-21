@@ -20,8 +20,8 @@ export SIGNING_KEYSTORE_PATH="$PWD/signing/nullshield.jks"
 echo "=== FIXED SIGNING KEYSTORE VERIFICATION ==="
 keytool -list -v -keystore "$SIGNING_KEYSTORE_PATH" -storepass "NullShield2026!" -alias "nullshield" | grep -iE "alias name|owner|valid from|sha256"
 
-VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "3.5.0")
-VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts || echo "26")
+VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "3.6.0")
+VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts || echo "27")
 APK_NAME="NullShield-v${VERSION_NAME}-b${VERSION_CODE}"
 
 echo "Building ${APK_NAME} with fixed NullShield release key..."

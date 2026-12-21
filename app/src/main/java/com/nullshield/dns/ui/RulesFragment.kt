@@ -165,6 +165,8 @@ class RulesFragment : Fragment() {
 
         binding.btnOpenRuleTester.setOnClickListener { DomainTesterDialog.show(requireContext(), app) }
 
+        binding.helpRuleExpiry.setOnClickListener { HelpDialog.show(requireContext(), HelpDialog.RULE_EXPIRY_TITLE, HelpDialog.RULE_EXPIRY_MSG) }
+
         binding.btnRuleExpiry.setOnClickListener {
             selectedRuleExpiryDays = when (selectedRuleExpiryDays) { 0 -> 1; 1 -> 7; 7 -> 30; else -> 0 }
             binding.btnRuleExpiry.text = when (selectedRuleExpiryDays) { 1 -> "24H"; 7 -> "7D"; 30 -> "30D"; else -> "PERM" }

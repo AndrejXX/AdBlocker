@@ -182,6 +182,8 @@ class HomeFragment : Fragment() {
             Toast.makeText(requireContext(), "Auto-protect timer cancelled", Toast.LENGTH_SHORT).show()
         }
         binding.btnWhatBroke.setOnClickListener { showWhatBrokeWizardDialog() }
+        binding.helpHomeAssist.setOnClickListener { HelpDialog.show(requireContext(), HelpDialog.HOME_ASSIST_TITLE, HelpDialog.HOME_ASSIST_MSG) }
+        binding.helpWeeklyDigest.setOnClickListener { HelpDialog.show(requireContext(), HelpDialog.WEEKLY_DIGEST_TITLE, HelpDialog.WEEKLY_DIGEST_MSG) }
         binding.cardWeeklyDigest.setOnClickListener { showWeeklyDigestAndScreenOffDialog() }
         binding.btnResumeNow.setOnClickListener { NullShieldVpnService.resume(requireContext()) }
 
@@ -274,42 +276,59 @@ class HomeFragment : Fragment() {
 
     private fun activeTheme(): AppThemeSpec = AppThemeCatalog.byId(app.configStore.current.themeId)
 
+    private fun renderLatencySparkline(st: StatsSnapshot, theme: AppThemeSpec) {
+        val hist = st.latencyHistory
+        binding.latencySparklineView.setSamples(hist, theme)
+        if (hist.isEmpty()) {
+            binding.tvLatencyStats.text = "-- ms avg"
+        } else {
+            val avg = hist.average().toLong()
+            val minV = hist.minOrNull() ?: 0L
+            val maxV = hist.maxOrNull() ?: 0L
+            binding.tvLatencyStats.text = "avg ${avg}ms · min ${minV} · max ${maxV}"
+        }
+    }
+
     private fun showLiveRamCacheDialog() {
         val ctx = requireContext()
         val entries = app.dnsCache.snapshotEntries(limit = 150)
         val totalCached = app.dnsCache.size()
         val hitRate = String.format(Locale.US, "%.1f%%", app.activityLog.stats.value.cacheHitPercent)
-
-        val body = if (entries.isEmpty()) {
-            "RAM DNS Cache is currently empty (Hit rate: $hitRate).\n\nResolved allowed domains appear here automatically with their live TTL."
-        } else {
-            buildString {
-                appendLine("Live RAM entries: $totalCached · Cache Hit: $hitRate")
-                appendLine("Showing ${entries.size} most recent:")
-                appendLine()
-                for (item in entries) {
-                    val ttlStr = if (item.isStale) {
-                        "STALE (SWR)"
-                    } else if (item.remainingTtlSec >= 60L) {
-                        "${item.remainingTtlSec / 60L}m ${item.remainingTtlSec % 60L}s"
-                    } else {
-                        "${item.remainingTtlSec}s"
-                    }
-                    appendLine("• ${item.domain} [${item.qtypeName}] · $ttlStr")
-                }
-            }.trim()
+        if (entries.isEmpty()) {
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle("RAM DNS Cache (0 entries)")
+                .setMessage("No cached DNS records yet. Hit rate: $hitRate")
+                .setPositiveButton("Close", null)
+                .show()
+            return
         }
-
-        MaterialAlertDialogBuilder(ctx)
-            .setTitle("Live RAM DNS Cache")
-            .setMessage(body)
-            .setPositiveButton("Close", null)
-            .setNeutralButton("Flush Cache") { _, _ ->
-                app.dnsCache.clear()
+        val options = entries.take(40).map { e ->
+            val rem = ((e.expiresAtMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+            StyledOptionItem(
+                id = e.domain,
+                title = e.domain,
+                subtitle = "Type ${e.qtype} · TTL ${rem}s remaining",
+                description = "Tap to evict this domain from RAM cache",
+                topBadge = "EVICT"
+            )
+        }
+        StyledDialogHelper.showSingleChoice(
+            context = ctx,
+            theme = activeTheme(),
+            title = "RAM DNS Cache ($totalCached)",
+            subtitle = "HIT RATE $hitRate · TAP TO EVICT",
+            headerPill = "${entries.size} SHOWN",
+            iconRes = R.drawable.ic_dns,
+            options = options,
+            selectedId = "",
+            instantSelect = true,
+            cancelButtonText = "Close",
+            onApply = { chosen ->
+                val removed = app.dnsCache.removeDomain(chosen.id)
+                Toast.makeText(ctx, "Evicted ${chosen.id} ($removed record(s))", Toast.LENGTH_SHORT).show()
                 updateCacheEntriesMeta()
-                Toast.makeText(ctx, "DNS cache cleared", Toast.LENGTH_SHORT).show()
             }
-            .show()
+        )
     }
 
     private fun showActiveRulesPopupDialog() {
@@ -563,6 +582,7 @@ class HomeFragment : Fragment() {
                         updateDnsSubMeta(cfg, st.lastLatencyMs)
                         renderInsights(st, theme)
                         renderWeeklyDigest(st, theme)
+                        renderLatencySparkline(st, theme)
                     }
                 }
                 launch {

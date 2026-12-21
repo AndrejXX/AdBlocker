@@ -334,7 +334,37 @@ class ListSyncManager(
         val usable: Boolean
     )
 
+    fun importLocalBlocklistFile(displayName: String, content: String): BlocklistSource? {
+        val localId = "local_" + java.util.UUID.randomUUID().toString().take(8)
+        val outFile = sourceFile(localId)
+        outFile.parentFile?.mkdirs()
+        outFile.writeText(content, Charsets.UTF_8)
+        val stats = ListParser.validateDownloadedFile(outFile)
+        if (stats.validDomains <= 0) {
+            outFile.delete()
+            return null
+        }
+        return configStore.addLocalSource(displayName, localId, stats.validDomains)
+    }
+
     private fun downloadSource(source: BlocklistSource): DownloadOutcome {
+        if (source.url.startsWith("local://")) {
+            val cached = sourceFile(source.id)
+            return if (cached.exists() && cached.length() > 0L) {
+                val stats = ListParser.validateDownloadedFile(cached)
+                DownloadOutcome(
+                    updatedSource = source.copy(lastSyncMs = System.currentTimeMillis(), domainCount = stats.validDomains, lastError = null),
+                    changed = false,
+                    usable = true
+                )
+            } else {
+                DownloadOutcome(
+                    updatedSource = source.copy(lastError = "Local file missing"),
+                    changed = false,
+                    usable = false
+                )
+            }
+        }
         val targetFile = sourceFile(source.id)
         val tmpFile = File(listsDir, "${source.id}.list.tmp")
         var conn: HttpURLConnection? = null

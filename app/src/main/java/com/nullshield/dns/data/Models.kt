@@ -131,6 +131,13 @@ object UpstreamPresets {
             endpoint = "https://cloudflare-dns.com/dns-query"
         ),
         UpstreamPreset(
+            id = "cloudflare_malware_doh",
+            name = "Cloudflare Malware Block DoH (1.1.1.2)",
+            shortName = "Cloudflare Security",
+            protocol = DnsProtocol.DOH,
+            endpoint = "https://security.cloudflare-dns.com/dns-query"
+        ),
+        UpstreamPreset(
             id = "cloudflare_dot",
             name = "Cloudflare DoT (1.1.1.1:853)",
             shortName = "Cloudflare DoT",
@@ -372,6 +379,7 @@ object DefaultSources {
 
     // Security & Anti-Malware
     const val ID_HAGEZI_TIF_MEDIUM = "hagezi_tif_medium"
+    const val ID_HAGEZI_TIF_FULL = "hagezi_tif_full"
     const val ID_HAGEZI_FAKE = "hagezi_fake"
     const val ID_URLHAUS = "urlhaus_malware"
     const val ID_PHISHING_ARMY = "phishing_army"
@@ -541,6 +549,15 @@ object DefaultSources {
             isBuiltIn = true,
             category = SourceCategory.SECURITY,
             description = "Mobile-sized malware, phishing, scam & C2 feed (recommended add-on)"
+        ),
+        BlocklistSource(
+            id = ID_HAGEZI_TIF_FULL,
+            name = "HaGeZi Threat Intelligence Feeds (Full)",
+            url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.txt",
+            enabled = false,
+            isBuiltIn = true,
+            category = SourceCategory.SECURITY,
+            description = "Full malware, phishing, C2, ransomware & cryptojacking threat feed"
         ),
         BlocklistSource(
             id = ID_HAGEZI_FAKE,
@@ -732,6 +749,12 @@ data class AppConfig(
     val logCapacity: Int = 500,
     val savedProfiles: List<SavedConfigProfile> = emptyList(),
     val activeNamedProfileId: String = "",
+    val appLanguage: String = "en",
+    val autoDayNightThemeEnabled: Boolean = false,
+    val dayThemeId: String = "white_paper_clean",
+    val nightThemeId: String = "dark_cyber_hud",
+    val retryStormAutoThrottleEnabled: Boolean = true,
+    val scheduleAppPackages: Set<String> = emptySet(),
     val alwaysOnEnabled: Boolean = true,
     val userDesiredActive: Boolean = false,
     val showNotificationStatus: Boolean = true,
@@ -826,6 +849,7 @@ data class StatsSnapshot(
     val cacheHitsToday: Long = 0L,
     val cacheLookupsToday: Long = 0L,
     val lastLatencyMs: Long = 0L,
+    val latencyHistory: List<Long> = emptyList(),
     val hourlyBlocked: List<Long> = List(24) { 0L },
     val hourlyAllowed: List<Long> = List(24) { 0L },
     val dailyTrend7d: List<DailyTrendPoint> = emptyList(),

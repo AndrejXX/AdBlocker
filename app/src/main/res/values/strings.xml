@@ -157,4 +157,8 @@
     <string name="dns_leak_test_label">DNS Leak Test</string>
     <string name="log_capacity_ram_label">Log Buffer &amp; RAM Monitor</string>
     <string name="config_profiles_label">Config Profiles (Home / Work / Travel)</string>
+    <string name="app_language_label">App Language (EN / HR)</string>
+    <string name="day_night_theme_label">Auto Day / Night Theme Pair</string>
+    <string name="security_health_label">Security Health Score</string>
+    <string name="retry_throttle_label">Auto-Throttle Retry Storms (Battery)</string>
 </resources>

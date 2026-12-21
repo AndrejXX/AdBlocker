@@ -12,7 +12,9 @@ import android.net.Uri
 import android.net.VpnService
 import android.os.Handler
 import android.os.Looper
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.NotificationCompat
+import androidx.core.os.LocaleListCompat
 import com.nullshield.dns.data.ActivityLogBuffer
 import com.nullshield.dns.data.AppConfig
 import com.nullshield.dns.data.ConfigStore
@@ -72,6 +74,7 @@ class NullShieldApp : Application() {
         createNotificationChannels()
 
         configStore = ConfigStore(this)
+        applyAppLanguage(configStore.current.appLanguage)
         configStore.pruneExpiredRules()
         domainEngine = DomainEngine(this)
         dnsCache = DnsCache(maxEntries = 2048)
@@ -247,6 +250,11 @@ class NullShieldApp : Application() {
             cfg.privacyPackIds, cfg.watchlistDomains, cfg.watchlistApps, cfg.savedProfiles,
             cfg.unprotectedAutoProtectMin, cfg.logCapacity
         ).hashCode()
+    }
+
+    fun applyAppLanguage(langCode: String) {
+        val tag = if (langCode == "hr") "hr" else "en"
+        AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
     }
 
     fun getLastCrashFile(): File = File(filesDir, "last_crash.txt")

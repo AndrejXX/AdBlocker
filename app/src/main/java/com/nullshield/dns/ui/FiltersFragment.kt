@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -48,6 +49,29 @@ class FiltersFragment : Fragment() {
     private var selectedSourceFilter = SourceFilter.ALL
     private var lastThemeId: String = ""
 
+    private val localListLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val content = requireContext().contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            if (content.isNullOrBlank()) {
+                Toast.makeText(requireContext(), "Selected file is empty", Toast.LENGTH_SHORT).show()
+                return@registerForActivityResult
+            }
+            val fileName = uri.lastPathSegment?.substringAfterLast("/")?.substringBeforeLast(".") ?: "Local Blocklist"
+            val added = app.listSyncManager.importLocalBlocklistFile(fileName, content)
+            if (added != null) {
+                Toast.makeText(requireContext(), "Imported '${added.name}' (${added.domainCount} rules) — compiling…", Toast.LENGTH_LONG).show()
+                app.appScope.launch { app.listSyncManager.syncAll(forceRecompile = true) }
+            } else {
+                Toast.makeText(requireContext(), "No valid domains found in file", Toast.LENGTH_LONG).show()
+            }
+        } catch (e: Exception) {
+            Toast.makeText(requireContext(), "Local import failed: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -67,6 +91,10 @@ class FiltersFragment : Fragment() {
             renderSourcesList(cur, t)
             Toast.makeText(requireContext(), "Filter list stats refreshed", Toast.LENGTH_SHORT).show()
         }
+
+        binding.helpPrivacyPacks.setOnClickListener { HelpDialog.show(requireContext(), HelpDialog.PRIVACY_PACKS_TITLE, HelpDialog.PRIVACY_PACKS_MSG) }
+        binding.btnListOptimizer.setOnClickListener { showListOptimizerDialog() }
+        binding.btnImportLocalList.setOnClickListener { localListLauncher.launch(arrayOf("text/plain", "*/*")) }
 
         binding.helpFilterProfile.setOnClickListener {
             HelpDialog.show(requireContext(), HelpDialog.FILTER_PROFILE_TITLE, HelpDialog.FILTER_PROFILE_MSG)
@@ -478,6 +506,50 @@ class FiltersFragment : Fragment() {
             row.root.setOnClickListener { Toast.makeText(ctx, pack.description, Toast.LENGTH_SHORT).show() }
             binding.containerPrivacyPacks.addView(row.root)
         }
+    }
+
+    private fun showListOptimizerDialog() {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val redundant = cfg.sources.filter { s ->
+            s.enabled && s.domainCount > 0 && ((s.duplicateCount * 100.0) / s.domainCount) >= 80.0
+        }
+        if (redundant.isEmpty()) {
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle("List Optimizer")
+                .setMessage("Your active blocklists are well balanced — no enabled list has >80% overlap with other lists.")
+                .setPositiveButton("Great", null)
+                .show()
+            return
+        }
+        val options = redundant.map { s ->
+            val pct = ((s.duplicateCount * 100.0) / s.domainCount).toInt().coerceIn(0, 100)
+            StyledOptionItem(
+                id = s.id,
+                title = s.name,
+                subtitle = "$pct% overlap · only +${numFmt.format(s.uniqueAddedCount)} unique",
+                description = "Tap to disable this redundant list and save RAM",
+                topBadge = "REDUNDANT",
+                topBadgeHighlight = true
+            )
+        }
+        StyledDialogHelper.showSingleChoice(
+            context = ctx,
+            theme = theme,
+            title = "List Optimizer",
+            subtitle = "LISTS WITH >80% OVERLAP",
+            headerPill = "${redundant.size} FOUND",
+            iconRes = R.drawable.ic_shield_filled,
+            options = options,
+            selectedId = "",
+            instantSelect = true,
+            cancelButtonText = "Close",
+            onApply = { chosen ->
+                app.configStore.setSourceEnabled(chosen.id, false)
+                Toast.makeText(ctx, "Disabled ${chosen.title} — tap Sync Now to recompile", Toast.LENGTH_SHORT).show()
+            }
+        )
     }
 
     private fun formatMinutes(totalMin: Int): String {

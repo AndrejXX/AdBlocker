@@ -62,6 +62,7 @@ class ActivityLogBuffer(
     private var newDomainsToday = 0
     private val appScreenOffBlockCounts = HashMap<String, Long>()
     private val safeModePassed = LinkedHashSet<String>(64)
+    private val latencyRing = ArrayDeque<Long>(52)
 
     private val appRecentBlockedTimestamps = HashMap<String, ArrayDeque<Long>>()
     private val dismissedStormApps = HashMap<String, Long>()
@@ -170,7 +171,13 @@ class ActivityLogBuffer(
                 hourlyAllowed[hour]++
                 cacheLookupsToday++
                 if (fromCache) cacheHitsToday++
-                if (latencyMs > 0) lastLatencyMs = latencyMs
+                if (latencyMs > 0) {
+                    lastLatencyMs = latencyMs
+                    if (!fromCache) {
+                        if (latencyRing.size >= 50) latencyRing.removeFirst()
+                        latencyRing.addLast(latencyMs)
+                    }
+                }
             }
 
             if (nowMs - lastEmitMs >= 180L || size <= 20) {
@@ -358,6 +365,7 @@ class ActivityLogBuffer(
             newDomainsToday = 0
             appScreenOffBlockCounts.clear()
             safeModePassed.clear()
+            latencyRing.clear()
             activeStormAlert = null
             serializeStatsLocked().toString()
         }
@@ -559,6 +567,7 @@ class ActivityLogBuffer(
             cacheHitsToday = cacheHitsToday,
             cacheLookupsToday = cacheLookupsToday,
             lastLatencyMs = lastLatencyMs,
+            latencyHistory = latencyRing.toList(),
             hourlyBlocked = hourlyBlocked.toList(),
             hourlyAllowed = hourlyAllowed.toList(),
             dailyTrend7d = trend7d,

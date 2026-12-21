@@ -23,6 +23,8 @@
             android:textSize="20sp"
             android:textStyle="bold" />
 
+        <ImageView android:id="@+id/helpLogsHeader" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:background="?attr/selectableItemBackgroundBorderless" android:clickable="true" android:contentDescription="DNS logs help" android:focusable="true" android:padding="5dp" android:src="@drawable/ic_help_circle" />
+
         <TextView
             android:id="@+id/btnToggleGrouped"
             style="@style/BaMonoCounter"
@@ -154,6 +156,8 @@
                 app:chipBackgroundColor="@color/ba_surface"
                 app:chipStrokeColor="@color/ba_outline" />
         </com.google.android.material.chip.ChipGroup>
+
+        <ImageView android:id="@+id/helpLogQuickFilter" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:background="?attr/selectableItemBackgroundBorderless" android:clickable="true" android:contentDescription="Quick filters help" android:focusable="true" android:padding="5dp" android:src="@drawable/ic_help_circle" />
 
         <TextView
             android:id="@+id/btnLogQuickFilter"

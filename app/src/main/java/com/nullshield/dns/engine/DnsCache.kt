@@ -115,6 +115,23 @@ class DnsCache(maxEntries: Int = 2048) {
         }
     }
 
+    fun removeDomain(rawDomain: String): Int {
+        val target = rawDomain.trim().trimEnd('.').lowercase(java.util.Locale.ROOT)
+        if (target.isEmpty()) return 0
+        var removed = 0
+        synchronized(map) {
+            val iter = map.entries.iterator()
+            while (iter.hasNext()) {
+                val k = iter.next().key
+                if (k.startsWith("$target|")) {
+                    iter.remove()
+                    removed++
+                }
+            }
+        }
+        return removed
+    }
+
     fun clear() {
         synchronized(lock) {
             cache.evictAll()

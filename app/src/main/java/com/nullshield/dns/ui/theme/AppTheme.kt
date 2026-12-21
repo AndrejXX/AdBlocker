@@ -850,6 +850,13 @@ object AppThemeCatalog {
         )
     )
 
+    fun resolveEffective(context: android.content.Context, cfg: com.nullshield.dns.data.AppConfig): AppThemeSpec {
+        if (!cfg.autoDayNightThemeEnabled) return byId(cfg.themeId)
+        val nightFlags = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        val isNight = nightFlags == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        return byId(if (isNight) cfg.nightThemeId else cfg.dayThemeId)
+    }
+
     fun byId(id: String): AppThemeSpec {
         return ALL.firstOrNull { it.id == id } ?: ALL.first { it.id == DEFAULT_THEME_ID }
     }

@@ -58,6 +58,7 @@ import com.nullshield.dns.data.TldCatalog
 import com.nullshield.dns.data.FilterProfile
 import java.net.URL
 import java.net.HttpURLConnection
+import com.nullshield.dns.data.CryptoBackupHelper
 import com.nullshield.dns.data.DgaSensitivity
 import com.nullshield.dns.update.UpdateChecker
 import com.nullshield.dns.vpn.AutomationReceiver
@@ -133,6 +134,10 @@ class SettingsFragment : Fragment() {
         try {
             val content = requireContext().contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
             if (content != null) {
+                if (CryptoBackupHelper.isEncryptedBackup(content)) {
+                    promptDecryptAndImport(content)
+                    return@registerForActivityResult
+                }
                 val res = app.configStore.importJson(content)
                 if (res.isSuccess) {
                     SyncScheduler.scheduleDaily(requireContext(), app.configStore.current.syncWifiOnly)
@@ -144,6 +149,26 @@ class SettingsFragment : Fragment() {
             }
         } catch (e: Exception) {
             Toast.makeText(requireContext(), "Import failed: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private var pendingEncryptPassword: String = ""
+
+    private val exportEncryptedLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val pw = pendingEncryptPassword
+        pendingEncryptPassword = ""
+        if (uri == null || pw.isBlank()) return@registerForActivityResult
+        try {
+            val plain = app.configStore.exportJson()
+            val enc = CryptoBackupHelper.encrypt(plain, pw)
+            requireContext().contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(enc.toByteArray(Charsets.UTF_8))
+            }
+            Toast.makeText(requireContext(), "Encrypted AES-256 backup exported", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(requireContext(), "Encrypted export failed: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -259,6 +284,19 @@ class SettingsFragment : Fragment() {
         binding.helpSplitHorizon.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.SPLIT_HORIZON_TITLE, HelpDialog.SPLIT_HORIZON_MSG) }
         binding.helpDnsLeak.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.DNS_LEAK_TITLE, HelpDialog.DNS_LEAK_MSG) }
         binding.helpConfigProfiles.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.CONFIG_PROFILES_TITLE, HelpDialog.CONFIG_PROFILES_MSG) }
+        binding.helpBlockPunycode.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.PUNYCODE_TITLE, HelpDialog.PUNYCODE_MSG) }
+        binding.helpBlockNrd.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.NRD_TITLE, HelpDialog.NRD_MSG) }
+        binding.helpDnsRebinding.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.REBINDING_TITLE, HelpDialog.REBINDING_MSG) }
+        binding.helpBlockAaaa.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.BLOCK_AAAA_TITLE, HelpDialog.BLOCK_AAAA_MSG) }
+        binding.helpNotifyNewApps.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.NEW_APP_ALERT_TITLE, HelpDialog.NEW_APP_ALERT_MSG) }
+        binding.helpDgaHeuristic.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.DGA_TITLE, HelpDialog.DGA_MSG) }
+        binding.helpWatchlistManager.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.WATCHLIST_TITLE, HelpDialog.WATCHLIST_MSG) }
+        binding.helpLogCapacityRam.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.LOG_RAM_TITLE, HelpDialog.LOG_RAM_MSG) }
+        binding.helpQrTransfer.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.QR_TRANSFER_TITLE, HelpDialog.QR_TRANSFER_MSG) }
+        binding.helpAppLanguage.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.LANGUAGE_TITLE, HelpDialog.LANGUAGE_MSG) }
+        binding.helpDayNightTheme.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.DAY_NIGHT_THEME_TITLE, HelpDialog.DAY_NIGHT_THEME_MSG) }
+        binding.helpSecurityHealth.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.HEALTH_SCORE_TITLE, HelpDialog.HEALTH_SCORE_MSG) }
+        binding.helpRetryThrottle.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.RETRY_THROTTLE_TITLE, HelpDialog.RETRY_THROTTLE_MSG) }
     }
 
     private fun setupCrashLogButton() {
@@ -363,6 +401,13 @@ class SettingsFragment : Fragment() {
         binding.rowConfigProfiles.setOnClickListener { showConfigProfilesDialog() }
         binding.btnQrShare.setOnClickListener { QrTransferHelper.showExportQrDialog(requireContext(), app, AppThemeCatalog.byId(app.configStore.current.themeId)) }
         binding.btnQrImport.setOnClickListener { QrTransferHelper.showImportCodeDialog(requireContext(), app) }
+        binding.rowAppLanguage.setOnClickListener { showLanguagePickerDialog() }
+        binding.rowDayNightTheme.setOnClickListener { showDayNightThemeDialog() }
+        binding.rowSecurityHealth.setOnClickListener { showSecurityHealthDialog() }
+        binding.switchRetryThrottle.setOnCheckedChangeListener { _, isChecked ->
+            if (!suppressUiListeners) app.configStore.update { it.copy(retryStormAutoThrottleEnabled = isChecked) }
+        }
+        binding.btnExportEncryptedJson.setOnClickListener { promptEncryptAndExport() }
         binding.switchBlockPunycode.setOnCheckedChangeListener { _, isChecked -> if (!suppressUiListeners) app.configStore.update { it.copy(blockPunycodeEnabled = isChecked) } }
         binding.switchBlockNrd.setOnCheckedChangeListener { _, isChecked ->
             if (suppressUiListeners) return@setOnCheckedChangeListener
@@ -525,6 +570,15 @@ class SettingsFragment : Fragment() {
         } else {
             "Off · Same profile on Wi-Fi and Mobile"
         }
+
+        binding.tvAppLanguageSummary.text = if (cfg.appLanguage == "hr") "Hrvatski (HR)" else "English (EN)"
+        binding.tvDayNightSummary.text = if (cfg.autoDayNightThemeEnabled) {
+            "Auto · Day: ${AppThemeCatalog.byId(cfg.dayThemeId).name} · Night: ${AppThemeCatalog.byId(cfg.nightThemeId).name}"
+        } else {
+            "Off · Manual single theme"
+        }
+        binding.switchRetryThrottle.isChecked = cfg.retryStormAutoThrottleEnabled
+        binding.tvSecurityHealthSummary.text = "Score: ${computeSecurityHealthScore(cfg)}% · Tap to audit & fix"
 
         binding.switchBlockPunycode.isChecked = cfg.blockPunycodeEnabled
         binding.switchBlockNrd.isChecked = cfg.blockNrdEnabled
@@ -1763,6 +1817,159 @@ class SettingsFragment : Fragment() {
                 }
             }
         )
+    }
+
+    private fun showLanguagePickerDialog() {
+        val cfg = app.configStore.current
+        val options = listOf(
+            StyledOptionItem("en", "English (EN)", description = "Default international interface", topBadge = "EN", topBadgeHighlight = cfg.appLanguage == "en"),
+            StyledOptionItem("hr", "Hrvatski (HR)", description = "Hrvatsko sučelje i oznake", topBadge = "HR", topBadgeHighlight = cfg.appLanguage == "hr")
+        )
+        StyledDialogHelper.showSingleChoice(
+            context = requireContext(), theme = AppThemeCatalog.byId(cfg.themeId),
+            title = "App Language", subtitle = "ENGLISH / HRVATSKI", iconRes = R.drawable.ic_nav_settings,
+            options = options, selectedId = cfg.appLanguage, instantSelect = true, cancelButtonText = "Close",
+            onApply = { chosen ->
+                app.configStore.update { it.copy(appLanguage = chosen.id) }
+                app.applyAppLanguage(chosen.id)
+            }
+        )
+    }
+
+    private fun showDayNightThemeDialog() {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val options = listOf(
+            StyledOptionItem("toggle", if (cfg.autoDayNightThemeEnabled) "Disable Auto Day/Night" else "Enable Auto Day/Night", description = "Follows Android system Light/Dark mode", topBadge = if (cfg.autoDayNightThemeEnabled) "ON" else "OFF", topBadgeHighlight = cfg.autoDayNightThemeEnabled),
+            StyledOptionItem("day", "Day Theme (Light)", subtitle = AppThemeCatalog.byId(cfg.dayThemeId).name, isActionRow = true, actionHint = "PICK", actionIconRes = R.drawable.ic_nav_settings),
+            StyledOptionItem("night", "Night Theme (Dark)", subtitle = AppThemeCatalog.byId(cfg.nightThemeId).name, isActionRow = true, actionHint = "PICK", actionIconRes = R.drawable.ic_nav_settings)
+        )
+        StyledDialogHelper.showSingleChoice(
+            context = ctx, theme = theme, title = "Auto Day / Night Pair", subtitle = "LIGHT BY DAY · DARK BY NIGHT",
+            iconRes = R.drawable.ic_nav_settings, options = options, selectedId = if (cfg.autoDayNightThemeEnabled) "toggle" else "",
+            instantSelect = true, cancelButtonText = "Close",
+            onActionRowClick = { item ->
+                val group = if (item.id == "day") ThemeGroup.WHITE else ThemeGroup.DARK
+                val list = AppThemeCatalog.byGroup(group)
+                val names = list.map { it.name }.toTypedArray()
+                MaterialAlertDialogBuilder(ctx).setTitle(if (item.id == "day") "Pick Day Theme" else "Pick Night Theme")
+                    .setItems(names) { _, which ->
+                        val picked = list[which]
+                        app.configStore.update { cur ->
+                            if (item.id == "day") cur.copy(dayThemeId = picked.id, autoDayNightThemeEnabled = true)
+                            else cur.copy(nightThemeId = picked.id, autoDayNightThemeEnabled = true)
+                        }
+                        val eff = AppThemeCatalog.resolveEffective(ctx, app.configStore.current)
+                        app.configStore.update { it.copy(themeId = eff.id) }
+                    }.show()
+            },
+            onApply = { chosen ->
+                if (chosen.id == "toggle") {
+                    val next = !cfg.autoDayNightThemeEnabled
+                    app.configStore.update { it.copy(autoDayNightThemeEnabled = next) }
+                    if (next) {
+                        val eff = AppThemeCatalog.resolveEffective(ctx, app.configStore.current)
+                        app.configStore.update { it.copy(themeId = eff.id) }
+                    }
+                }
+            }
+        )
+    }
+
+    private fun computeSecurityHealthScore(cfg: AppConfig): Int {
+        var score = 0
+        if (!com.nullshield.dns.vpn.RuntimeState.current.privateDnsActive) score += 25
+        if (cfg.alwaysOnEnabled) score += 15
+        if (cfg.antiDohBypassEnabled) score += 15
+        if (cfg.blockPunycodeEnabled) score += 15
+        if (cfg.dnsRebindingProtection) score += 15
+        if (cfg.compiledRuleCount > 0) score += 15
+        return score.coerceIn(0, 100)
+    }
+
+    private fun showSecurityHealthDialog() {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val score = computeSecurityHealthScore(cfg)
+        val privDns = com.nullshield.dns.vpn.RuntimeState.current.privateDnsActive
+        val options = listOf(
+            StyledOptionItem("priv", "Android Private DNS", description = if (privDns) "ON (bypasses NullShield!) — Tap to open Android Settings" else "Off (OK)", topBadge = if (privDns) "FIX" else "OK", topBadgeHighlight = !privDns),
+            StyledOptionItem("alwayson", "Always-On Auto-Recovery", description = if (cfg.alwaysOnEnabled) "Enabled" else "Tap to enable 99.9% uptime recovery", topBadge = if (cfg.alwaysOnEnabled) "OK" else "FIX", topBadgeHighlight = cfg.alwaysOnEnabled),
+            StyledOptionItem("antidoh", "Anti-DoH Bypass", description = if (cfg.antiDohBypassEnabled) "Enabled" else "Tap to block hardcoded browser DoH", topBadge = if (cfg.antiDohBypassEnabled) "OK" else "FIX", topBadgeHighlight = cfg.antiDohBypassEnabled),
+            StyledOptionItem("puny", "Punycode Anti-Phishing", description = if (cfg.blockPunycodeEnabled) "Enabled" else "Tap to block xn-- homograph attacks", topBadge = if (cfg.blockPunycodeEnabled) "OK" else "FIX", topBadgeHighlight = cfg.blockPunycodeEnabled),
+            StyledOptionItem("rebind", "DNS Rebinding LAN Shield", description = if (cfg.dnsRebindingProtection) "Enabled" else "Tap to protect local router/NAS", topBadge = if (cfg.dnsRebindingProtection) "OK" else "FIX", topBadgeHighlight = cfg.dnsRebindingProtection),
+            StyledOptionItem("sync", "Blocklist Database", description = if (cfg.compiledRuleCount > 0) "${cfg.compiledRuleCount} active rules" else "Not synced yet — tap to sync now", topBadge = if (cfg.compiledRuleCount > 0) "OK" else "SYNC", topBadgeHighlight = cfg.compiledRuleCount > 0)
+        )
+        StyledDialogHelper.showSingleChoice(
+            context = ctx, theme = AppThemeCatalog.byId(cfg.themeId),
+            title = "Security Health · $score%", subtitle = "TAP ANY 'FIX' ITEM TO RESOLVE",
+            headerPill = if (score >= 85) "STRONG" else "ACTION NEEDED", iconRes = R.drawable.ic_shield_filled,
+            options = options, selectedId = "", instantSelect = true, cancelButtonText = "Close",
+            onApply = { chosen ->
+                when (chosen.id) {
+                    "priv" -> if (privDns) OemSetupHelper.openPrivateDnsShortcut(ctx)
+                    "alwayson" -> app.configStore.update { it.copy(alwaysOnEnabled = true) }
+                    "antidoh" -> app.configStore.update { it.copy(antiDohBypassEnabled = true) }
+                    "puny" -> app.configStore.update { it.copy(blockPunycodeEnabled = true) }
+                    "rebind" -> app.configStore.update { it.copy(dnsRebindingProtection = true) }
+                    "sync" -> app.appScope.launch { app.listSyncManager.syncAll(forceRecompile = false) }
+                }
+            }
+        )
+    }
+
+    private fun promptEncryptAndExport() {
+        val ctx = requireContext()
+        val input = EditText(ctx).apply {
+            hint = "Enter backup password (min 4 chars)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setPadding(42, 28, 42, 28)
+        }
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("Encrypted AES-256 Backup")
+            .setView(input)
+            .setPositiveButton("Export") { _, _ ->
+                val pw = input.text?.toString().orEmpty()
+                if (pw.length < 4) {
+                    Toast.makeText(ctx, "Password must be at least 4 characters", Toast.LENGTH_SHORT).show()
+                } else {
+                    pendingEncryptPassword = pw
+                    exportEncryptedLauncher.launch("nullshield-encrypted-v${BuildConfig.VERSION_NAME}.json")
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun promptDecryptAndImport(encContent: String) {
+        val ctx = requireContext()
+        val input = EditText(ctx).apply {
+            hint = "Enter backup password"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setPadding(42, 28, 42, 28)
+        }
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("Unlock Encrypted Backup")
+            .setView(input)
+            .setPositiveButton("Decrypt & Import") { _, _ ->
+                val pw = input.text?.toString().orEmpty()
+                val dec = CryptoBackupHelper.decrypt(encContent, pw)
+                dec.onSuccess { plain ->
+                    val res = app.configStore.importJson(plain)
+                    if (res.isSuccess) {
+                        SyncScheduler.scheduleDaily(ctx, app.configStore.current.syncWifiOnly)
+                        NullShieldVpnService.reload(ctx)
+                        Toast.makeText(ctx, "Encrypted backup restored!", Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(ctx, "Invalid decrypted JSON", Toast.LENGTH_LONG).show()
+                    }
+                }.onFailure {
+                    Toast.makeText(ctx, "Wrong password or corrupted file", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     override fun onDestroyView() {
