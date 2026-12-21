@@ -88,24 +88,49 @@
                 android:textColor="@color/ba_text_primary"
                 android:textSize="12sp" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnDisableBatteryOptHome"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:insetBottom="0dp"
-                android:insetTop="0dp"
-                android:minHeight="0dp"
-                android:paddingHorizontal="14dp"
-                android:paddingVertical="0dp"
-                android:text="@string/battery_setup_action"
-                android:textColor="@color/ba_orange"
-                android:textSize="11sp"
-                app:cornerRadius="8dp"
-                app:strokeColor="@color/ba_orange" />
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDisableBatteryOptHome"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="8dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:insetBottom="0dp"
+                    android:insetTop="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="0dp"
+                    android:text="@string/battery_setup_action"
+                    android:textColor="@color/ba_orange"
+                    android:textSize="11sp"
+                    app:cornerRadius="8dp"
+                    app:strokeColor="@color/ba_orange" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDismissBatteryCard"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:insetBottom="0dp"
+                    android:insetTop="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="0dp"
+                    android:text="@string/battery_setup_dismiss"
+                    android:textColor="@color/ba_text_secondary"
+                    android:textSize="11sp"
+                    app:cornerRadius="8dp"
+                    app:strokeColor="@color/ba_outline" />
+            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout

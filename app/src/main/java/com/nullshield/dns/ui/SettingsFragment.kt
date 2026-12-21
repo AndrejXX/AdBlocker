@@ -682,14 +682,23 @@ class SettingsFragment : Fragment() {
         val ctx = context ?: return
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val unrestricted = pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true
-        if (unrestricted) {
-            binding.tvBatteryStatusDesc.text = "Unrestricted · Exempted from Android Doze"
-            binding.tvBatteryStatusBadge.text = "ACTIVE"
-            binding.tvBatteryStatusBadge.setTextColor(accent.primaryHex)
-        } else {
-            binding.tvBatteryStatusDesc.text = "Tap to set Unrestricted in Android settings"
-            binding.tvBatteryStatusBadge.text = "SET"
-            binding.tvBatteryStatusBadge.setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_primary))
+        val confirmed = app.configStore.current.batteryBannerDismissed
+        when {
+            unrestricted -> {
+                binding.tvBatteryStatusDesc.text = "Unrestricted · Exempted from Android Doze"
+                binding.tvBatteryStatusBadge.text = "ACTIVE"
+                binding.tvBatteryStatusBadge.setTextColor(accent.primaryHex)
+            }
+            confirmed -> {
+                binding.tvBatteryStatusDesc.text = "Confirmed (OEM No restrictions) · Tap to open settings"
+                binding.tvBatteryStatusBadge.text = "OK"
+                binding.tvBatteryStatusBadge.setTextColor(accent.primaryHex)
+            }
+            else -> {
+                binding.tvBatteryStatusDesc.text = "Tap to set Unrestricted in Android settings"
+                binding.tvBatteryStatusBadge.text = "SET"
+                binding.tvBatteryStatusBadge.setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_primary))
+            }
         }
     }
 

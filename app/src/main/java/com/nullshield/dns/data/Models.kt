@@ -704,6 +704,7 @@ data class AppConfig(
     val showHomeActiveDns: Boolean = true,
     val showHomeTopInsights: Boolean = true,
     val showHomeRecentBlocked: Boolean = true,
+    val batteryBannerDismissed: Boolean = false,
     val updateRepo: String = "AndrejXX/AdBlocker",
     val lastGlobalSyncMs: Long = 0L,
     val compiledRuleCount: Int = 0

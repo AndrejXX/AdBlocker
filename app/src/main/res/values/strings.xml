@@ -44,6 +44,7 @@
     <string name="battery_setup_title">Disable Battery Optimization</string>
     <string name="battery_setup_desc">Allow Unrestricted background activity so Android never pauses NullShield, then tap Start below.</string>
     <string name="battery_setup_action">Disable Optimization</string>
+    <string name="battery_setup_dismiss">Already Done</string>
 
     <!-- Logs -->
     <string name="filter_all">All</string>

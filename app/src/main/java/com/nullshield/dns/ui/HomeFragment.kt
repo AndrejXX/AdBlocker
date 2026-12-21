@@ -3,6 +3,7 @@ package com.nullshield.dns.ui
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -17,8 +18,10 @@ import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
@@ -70,6 +73,20 @@ class HomeFragment : Fragment() {
 
     private var lastRecentSignature: String = ""
     private var lastInsightsSignature: String = ""
+    private var windowFocusListener: ViewTreeObserver.OnWindowFocusChangeListener? = null
+
+    private val batteryOptLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            app.configStore.update { it.copy(batteryBannerDismissed = true) }
+        }
+        updateBatterySetupCard()
+        viewLifecycleOwner.lifecycleScope.launch {
+            delay(350L)
+            if (_binding != null) updateBatterySetupCard()
+        }
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -108,6 +125,19 @@ class HomeFragment : Fragment() {
         binding.btnDisableBatteryOptHome.setOnClickListener {
             requestBatteryExemptionFromHome()
         }
+
+        binding.btnDismissBatteryCard.setOnClickListener {
+            app.configStore.update { it.copy(batteryBannerDismissed = true) }
+            binding.cardBatterySetup.visibility = View.GONE
+        }
+
+        val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+            if (hasFocus && _binding != null) {
+                updateBatterySetupCard()
+            }
+        }
+        windowFocusListener = focusListener
+        binding.root.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
 
         binding.btnStormBlockApp.setOnClickListener {
             val alert = currentStormApp ?: return@setOnClickListener
@@ -168,24 +198,35 @@ class HomeFragment : Fragment() {
 
     private fun updateBatterySetupCard() {
         val ctx = context ?: return
+        val b = _binding ?: return
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val unrestricted = pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true
-        binding.cardBatterySetup.visibility = if (unrestricted) View.GONE else View.VISIBLE
+        val dismissed = app.configStore.current.batteryBannerDismissed
+        if (unrestricted && !dismissed) {
+            app.configStore.update { it.copy(batteryBannerDismissed = true) }
+        }
+        b.cardBatterySetup.visibility = if (unrestricted || dismissed) View.GONE else View.VISIBLE
     }
 
     private fun requestBatteryExemptionFromHome() {
         val ctx = requireContext()
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true) {
+            app.configStore.update { it.copy(batteryBannerDismissed = true) }
+            updateBatterySetupCard()
+            return
+        }
         try {
             val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
                 data = Uri.parse("package:${ctx.packageName}")
             }
-            startActivity(intent)
+            batteryOptLauncher.launch(intent)
         } catch (_: Exception) {
             try {
-                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                batteryOptLauncher.launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             } catch (_: Exception) {
                 try {
-                    startActivity(
+                    batteryOptLauncher.launch(
                         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                             data = Uri.parse("package:${ctx.packageName}")
                         }
@@ -346,6 +387,7 @@ class HomeFragment : Fragment() {
         binding.cardActiveDns.visibility = if (cfg.showHomeActiveDns) View.VISIBLE else View.GONE
         binding.cardTopInsights.visibility = if (cfg.showHomeTopInsights) View.VISIBLE else View.GONE
         binding.cardRecentBlocked.visibility = if (cfg.showHomeRecentBlocked) View.VISIBLE else View.GONE
+        updateBatterySetupCard()
 
         binding.ivBlockRateShield.setColorFilter(accent.primaryHex)
         binding.pbBlockRate.progressTintList = ColorStateList.valueOf(accent.primaryHex)
@@ -624,6 +666,12 @@ class HomeFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        windowFocusListener?.let { l ->
+            if (_binding?.root?.viewTreeObserver?.isAlive == true) {
+                _binding?.root?.viewTreeObserver?.removeOnWindowFocusChangeListener(l)
+            }
+        }
+        windowFocusListener = null
         stopPulseAnimation()
         lastRecentSignature = ""
         lastInsightsSignature = ""

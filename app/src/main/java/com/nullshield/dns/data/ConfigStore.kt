@@ -365,6 +365,7 @@ class ConfigStore(private val context: Context) {
         obj.put("showHomeActiveDns", cfg.showHomeActiveDns)
         obj.put("showHomeTopInsights", cfg.showHomeTopInsights)
         obj.put("showHomeRecentBlocked", cfg.showHomeRecentBlocked)
+        obj.put("batteryBannerDismissed", cfg.batteryBannerDismissed)
         obj.put("updateRepo", cfg.updateRepo)
         obj.put("lastGlobalSyncMs", cfg.lastGlobalSyncMs)
         obj.put("compiledRuleCount", cfg.compiledRuleCount)
@@ -607,6 +608,7 @@ class ConfigStore(private val context: Context) {
             showHomeActiveDns = obj.optBoolean("showHomeActiveDns", true),
             showHomeTopInsights = obj.optBoolean("showHomeTopInsights", true),
             showHomeRecentBlocked = obj.optBoolean("showHomeRecentBlocked", true),
+            batteryBannerDismissed = obj.optBoolean("batteryBannerDismissed", false),
             updateRepo = obj.optString("updateRepo", "AndrejXX/AdBlocker").ifBlank { "AndrejXX/AdBlocker" },
             lastGlobalSyncMs = obj.optLong("lastGlobalSyncMs", 0L),
             compiledRuleCount = obj.optInt("compiledRuleCount", 0)
