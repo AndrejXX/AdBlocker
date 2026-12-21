@@ -9,17 +9,20 @@ rm -rf app/src/main/java/com/nullshield/dns/shizuku \
        app/src/main/res/drawable/bg_icon_badge_blue.xml \
        app/src/main/res/drawable/bg_pill_mode.xml \
        app/src/main/res/drawable/bg_sheet_handle.xml \
-       app/src/main/res/drawable/ic_chevron_down.xml
+       app/src/main/res/drawable/ic_chevron_down.xml \
+       signing/nullshield.jks \
+       signing/hudbrowser-release.jks
 
-if [ -n "${KEYSTORE_BASE64:-}" ]; then
-  echo "Using keystore from GitHub Secrets..."
-  mkdir -p signing
-  printf "%s" "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > signing/secret.jks
-  export SIGNING_KEYSTORE_PATH="$PWD/signing/secret.jks"
-else
-  echo "Using synchronized signing keystore (signing/hudbrowser-release.jks)..."
-  export SIGNING_KEYSTORE_PATH="$PWD/signing/hudbrowser-release.jks"
+if [ -z "${KEYSTORE_BASE64:-}" ]; then
+  echo "ERROR: Missing KEYSTORE_BASE64 secret! Configure KEYSTORE_BASE64 in GitHub Actions Secrets."
+  exit 1
 fi
+
+echo "Decoding keystore from GitHub Secrets..."
+mkdir -p signing
+trap 'rm -f signing/secret.jks' EXIT
+printf "%s" "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > signing/secret.jks
+export SIGNING_KEYSTORE_PATH="$PWD/signing/secret.jks"
 
 KS_PASS="${KEYSTORE_PASSWORD:-HudBrowser2026}"
 KS_ALIAS="${KEY_ALIAS:-hudbrowser}"

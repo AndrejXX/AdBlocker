@@ -18,7 +18,7 @@ android {
     signingConfigs {
         create("release") {
             val envPath = System.getenv("SIGNING_KEYSTORE_PATH")
-            val defaultFile = rootProject.file("signing/hudbrowser-release.jks")
+            val defaultFile = rootProject.file("signing/secret.jks")
             storeFile = if (!envPath.isNullOrBlank()) file(envPath) else defaultFile
             storePassword = System.getenv("KEYSTORE_PASSWORD").takeUnless { it.isNullOrBlank() } ?: "HudBrowser2026"
             keyAlias = System.getenv("KEY_ALIAS").takeUnless { it.isNullOrBlank() } ?: "hudbrowser"
