@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <permission
+        android:name="com.nullshield.dns.permission.BRIDGE_CONTROL"
+        android:protectionLevel="signature" />
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -16,6 +20,10 @@
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
+
+    <queries>
+        <package android:name="hr.hudbrowser.app" />
+    </queries>
 
     <application
         android:name=".NullShieldApp"
@@ -99,6 +107,29 @@
                 <action android:name="com.nullshield.dns.CONTROL_RESUME" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".vpn.BridgeReceiver"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="com.nullshield.dns.permission.BRIDGE_CONTROL">
+            <intent-filter>
+                <action android:name="com.nullshield.dns.CONTROL_START" />
+                <action android:name="com.nullshield.dns.CONTROL_STOP" />
+                <action android:name="com.nullshield.dns.CONTROL_TOGGLE" />
+                <action android:name="com.nullshield.dns.CONTROL_PAUSE" />
+                <action android:name="com.nullshield.dns.CONTROL_RESUME" />
+                <action android:name="com.nullshield.dns.CONTROL_TEMP_ALLOW_DOMAIN" />
+                <action android:name="com.nullshield.dns.CONTROL_ADD_ALLOW_DOMAIN" />
+                <action android:name="com.nullshield.dns.CONTROL_ADD_BLOCK_DOMAIN" />
+            </intent-filter>
+        </receiver>
+
+        <provider
+            android:name=".vpn.NullShieldBridgeProvider"
+            android:authorities="com.nullshield.dns.bridge"
+            android:exported="true"
+            android:readPermission="com.nullshield.dns.permission.BRIDGE_CONTROL" />
 
         <receiver
             android:name=".widget.NullShieldWidgetProvider"

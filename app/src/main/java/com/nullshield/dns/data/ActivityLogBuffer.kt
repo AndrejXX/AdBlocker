@@ -232,6 +232,20 @@ class ActivityLogBuffer(
 
     fun getBlockedToday(): Long = synchronized(lock) { blockedToday }
 
+    fun recentEntriesSnapshot(limit: Int = 200): List<DnsLogEntry> {
+        val safeLimit = limit.coerceIn(1, capacity)
+        return synchronized(lock) {
+            val result = ArrayList<DnsLogEntry>(minOf(size, safeLimit))
+            for (i in 0 until size) {
+                val idx = (head - 1 - i + capacity) % capacity
+                val item = ring[idx] ?: continue
+                result.add(item)
+                if (result.size >= safeLimit) break
+            }
+            result
+        }
+    }
+
     fun persistStatsAsync() {
         val payload = synchronized(lock) { serializeStatsLocked().toString() }
         diskWriter.execute { writeStatsPayload(payload) }

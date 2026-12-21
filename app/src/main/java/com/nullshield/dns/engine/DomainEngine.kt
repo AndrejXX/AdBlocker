@@ -106,7 +106,7 @@ class DomainEngine(private val context: Context) {
     fun addTemporaryAllow(rawDomain: String, durationMinutes: Int) {
         val domain = rawDomain.trim().trimEnd('.').lowercase(Locale.ROOT)
         if (domain.isBlank()) return
-        val expiresAt = System.currentTimeMillis() + (durationMinutes.coerceIn(1, 240) * 60_000L)
+        val expiresAt = System.currentTimeMillis() + (durationMinutes.coerceIn(1, 1440) * 60_000L)
         tempAllows[domain] = expiresAt
         pruneExpiredTempAllows()
     }

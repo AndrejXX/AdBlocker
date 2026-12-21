@@ -1828,7 +1828,7 @@
             android:layout_marginTop="18dp"
             android:gravity="center"
             android:tag="tertiary"
-            android:text="NullShield v3.1.0 (20)"
+            android:text="NullShield v3.2.0 (21)"
             android:textColor="@color/ba_text_tertiary"
             android:textSize="11sp" />
 
