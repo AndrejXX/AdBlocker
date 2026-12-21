@@ -328,6 +328,7 @@ class MainActivity : AppCompatActivity() {
     private fun createFragment(index: Int): Fragment = when (index) {
         TAB_FILTERS -> FiltersFragment()
         TAB_RULES -> RulesFragment()
+        TAB_SITE -> SiteAnalysisFragment()
         TAB_LOGS -> LogsFragment()
         TAB_SETTINGS -> SettingsFragment()
         else -> HomeFragment()
@@ -336,6 +337,7 @@ class MainActivity : AppCompatActivity() {
     private fun tagForIndex(index: Int): String = when (index) {
         TAB_FILTERS -> "tab_filters"
         TAB_RULES -> "tab_rules"
+        TAB_SITE -> "tab_site"
         TAB_LOGS -> "tab_logs"
         TAB_SETTINGS -> "tab_settings"
         else -> "tab_home"
@@ -386,12 +388,9 @@ class MainActivity : AppCompatActivity() {
         const val TAB_HOME = 0
         const val TAB_FILTERS = 1
         const val TAB_RULES = 2
-        const val TAB_LOGS = 3
-        const val TAB_SETTINGS = 4
-    }
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        handleShortcutIntent(intent)
+        const val TAB_SITE = 3
+        const val TAB_LOGS = 4
+        const val TAB_SETTINGS = 5
     }
 
     private fun handleShortcutIntent(intent: Intent?) {
@@ -405,7 +404,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Safe Mode ON (Light 10m)", Toast.LENGTH_SHORT).show()
             }
             "com.nullshield.dns.SHORTCUT_ANALYZER" -> {
-                SiteAnalyzerDialog.show(this, app)
+                navigateToTab(TAB_SITE)
             }
         }
     }

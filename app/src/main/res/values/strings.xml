@@ -169,4 +169,5 @@
     <string name="shortcut_analyzer_long">Deep Site &amp; Malware Analyzer</string>
     <string name="stale_lists_warning_title">Blocklists Outdated</string>
     <string name="dry_run_profile_label">Profile Dry-Run Simulator</string>
+    <string name="nav_site">Site</string>
 </resources>

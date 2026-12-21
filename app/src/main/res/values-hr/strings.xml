@@ -56,4 +56,5 @@
     <string name="shortcut_analyzer_long">Dubinska analiza sitea i malwarea</string>
     <string name="stale_lists_warning_title">Liste su zastarjele</string>
     <string name="dry_run_profile_label">Simulacija profila (Dry-Run)</string>
+    <string name="nav_site">Analiza</string>
 </resources>
