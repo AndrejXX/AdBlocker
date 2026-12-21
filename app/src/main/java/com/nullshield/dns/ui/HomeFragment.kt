@@ -109,6 +109,21 @@ class HomeFragment : Fragment() {
         binding.powerShieldView.setOnClickListener(powerClick)
         binding.powerShieldBento.setOnClickListener(powerClick)
 
+        val powerLongClick = View.OnLongClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            val cfg = app.configStore.current
+            PowerButtonPickerDialog.show(
+                context = requireContext(),
+                theme = AppThemeCatalog.byId(cfg.themeId),
+                currentStyleId = cfg.powerButtonStyleId
+            ) { style ->
+                app.configStore.update { cur -> cur.copy(powerButtonStyleId = style.id) }
+            }
+            true
+        }
+        binding.powerShieldView.setOnLongClickListener(powerLongClick)
+        binding.powerShieldBento.setOnLongClickListener(powerLongClick)
+
         // All 5 Stat Cards clickable (Hybrid: Block Rate/Blocked/Total -> Filtered Logs; Cache Hit & Active Rules -> Live Popups)
         binding.cardBlockRate.setOnClickListener {
             (activity as? MainActivity)?.navigateToLogs(blockedOnly = true)
@@ -685,8 +700,8 @@ class HomeFragment : Fragment() {
         binding.tvBentoStatusHeader.setTextColor(ringColor)
         binding.tvBentoStatusSubtitle.text = subtitleText
 
-        binding.powerShieldView.configure(theme, ringColor, isActiveShield)
-        binding.powerShieldBento.configure(theme, ringColor, isActiveShield)
+        binding.powerShieldView.configure(theme, ringColor, isActiveShield, cfg.powerButtonStyleId)
+        binding.powerShieldBento.configure(theme, ringColor, isActiveShield, cfg.powerButtonStyleId)
         updateUptimeLabel(rt, cfg)
     }
 

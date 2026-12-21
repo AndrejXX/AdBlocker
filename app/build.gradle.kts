@@ -11,8 +11,8 @@ android {
         applicationId = "com.nullshield.dns"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "3.2.0"
+        versionCode = 22
+        versionName = "3.3.0"
     }
 
     buildTypes {

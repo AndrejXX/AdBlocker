@@ -48,6 +48,7 @@ import com.nullshield.dns.ui.theme.AppThemeCatalog
 import com.nullshield.dns.ui.theme.AppThemeSpec
 import com.nullshield.dns.ui.theme.ThemeGroup
 import com.nullshield.dns.ui.theme.ThemeStyler
+import com.nullshield.dns.ui.widget.PowerButtonStyle
 import com.nullshield.dns.update.UpdateChecker
 import com.nullshield.dns.vpn.AutomationReceiver
 import com.nullshield.dns.vpn.NullShieldVpnService
@@ -189,6 +190,7 @@ class SettingsFragment : Fragment() {
     private fun setupHelpButtons() {
         val ctx = { requireContext() }
         binding.helpAppTheme.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.APP_THEME_TITLE, HelpDialog.APP_THEME_MSG) }
+        binding.helpPowerButtonStyle.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.POWER_BUTTON_STYLE_TITLE, HelpDialog.POWER_BUTTON_STYLE_MSG) }
         binding.helpHomeCards.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.HOME_CARDS_TITLE, HelpDialog.HOME_CARDS_MSG) }
         binding.helpAlwaysOn.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.ALWAYS_ON_TITLE, HelpDialog.ALWAYS_ON_MSG) }
         binding.helpAutoBoot.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.AUTO_BOOT_TITLE, HelpDialog.AUTO_BOOT_MSG) }
@@ -239,6 +241,16 @@ class SettingsFragment : Fragment() {
 
     private fun setupEngineControls() {
         binding.rowAppTheme.setOnClickListener { showThemePickerDialog() }
+        binding.rowPowerButtonStyle.setOnClickListener {
+            val cfg = app.configStore.current
+            PowerButtonPickerDialog.show(
+                context = requireContext(),
+                theme = AppThemeCatalog.byId(cfg.themeId),
+                currentStyleId = cfg.powerButtonStyleId
+            ) { style ->
+                app.configStore.update { cur -> cur.copy(powerButtonStyleId = style.id) }
+            }
+        }
         binding.rowCustomizeHome.setOnClickListener { showCustomizeHomeDialog() }
         binding.rowSystemAlwaysOnVpn.setOnClickListener { OemSetupHelper.openVpnShortcut(requireContext()) }
         binding.rowOemAutostart.setOnClickListener { OemSetupHelper.openAutostartShortcut(requireContext()) }
@@ -383,6 +395,10 @@ class SettingsFragment : Fragment() {
         styleDot(binding.previewThemeBg, theme.bg, theme.outline)
         styleDot(binding.previewThemeSurface, theme.surface, theme.outline)
         styleDot(binding.previewThemeAccent, theme.accent, theme.outline)
+        val btnStyle = PowerButtonStyle.byId(cfg.powerButtonStyleId)
+        binding.tvCurrentButtonStyleName.text = btnStyle.displayName
+        binding.tvCurrentButtonStyleName.setTextColor(theme.accent)
+        binding.previewPowerButtonStyle.configure(theme, theme.accent, true, btnStyle.id)
 
         val visibleCount = listOf(
             cfg.showHomeBlockRate,
@@ -1081,6 +1097,7 @@ class SettingsFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        _binding?.previewPowerButtonStyle?.stopAnim()
         lastThemeId = ""
         super.onDestroyView()
         _binding = null

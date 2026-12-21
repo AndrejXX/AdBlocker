@@ -658,6 +658,7 @@ data class DnsRewriteRule(
 data class AppConfig(
     val profile: FilterProfile = FilterProfile.BALANCED,
     val themeId: String = "dark_cyber_hud",
+    val powerButtonStyleId: String = "cyber_radar",
     val alwaysOnEnabled: Boolean = true,
     val userDesiredActive: Boolean = false,
     val showNotificationStatus: Boolean = true,

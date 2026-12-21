@@ -343,6 +343,7 @@ class ConfigStore(private val context: Context) {
         obj.put("schemaVersion", 9)
         obj.put("profile", cfg.profile.name)
         obj.put("themeId", cfg.themeId)
+        obj.put("powerButtonStyleId", cfg.powerButtonStyleId)
         obj.put("alwaysOnEnabled", cfg.alwaysOnEnabled)
         obj.put("userDesiredActive", cfg.userDesiredActive)
         obj.put("showNotificationStatus", cfg.showNotificationStatus)
@@ -588,6 +589,7 @@ class ConfigStore(private val context: Context) {
         return AppConfig(
             profile = runCatching { FilterProfile.valueOf(obj.optString("profile", "BALANCED")) }.getOrDefault(FilterProfile.BALANCED),
             themeId = obj.optString("themeId", "dark_cyber_hud").ifBlank { "dark_cyber_hud" },
+            powerButtonStyleId = obj.optString("powerButtonStyleId", "cyber_radar").ifBlank { "cyber_radar" },
             alwaysOnEnabled = obj.optBoolean("alwaysOnEnabled", true),
             userDesiredActive = obj.optBoolean("userDesiredActive", false),
             showNotificationStatus = obj.optBoolean("showNotificationStatus", true),

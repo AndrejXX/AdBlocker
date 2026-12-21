@@ -14,6 +14,11 @@ object HelpDialog {
     }
 
     // --- SETTINGS: APPEARANCE ---
+    const val POWER_BUTTON_STYLE_TITLE = "Power Button Animation (20 Styles)"
+    const val POWER_BUTTON_STYLE_MSG =
+        "Choose from 20 distinct real-time Canvas animations for the center Power Button on the Home screen (Radar HUD, Plasma Pulse, Orbital Satellites, Hex Reactor, Sonic Equalizer, Quantum Atom, Chrono Gear, and more).\n\n" +
+        "Tip: You can also long-press the center Power Button on the Home tab at any time to open the live animation picker directly."
+
     const val APP_THEME_TITLE = "App Theme (30 Styles)"
     const val APP_THEME_MSG =
         "Switches the entire app's visual layout, power shield design, card geometry, typography, bottom capsule, and Home Screen widget across 30 curated styles (10 Dark, 10 White, and 10 Gray). Each theme uses strictly its own cohesive palette.\n\n" +
