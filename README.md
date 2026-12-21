@@ -1,4 +1,4 @@
-# NullShield (v2.1.2)
+# NullShield (v2.2.0)
 
 Lightweight, native Android DNS-only local VPN ad & tracker blocker (`com.nullshield.dns`).
 

@@ -173,10 +173,10 @@ object HelpDialog {
     const val FILTER_PROFILE_MSG =
         "Quick presets of curated blocklists:\n" +
         "• Light: Minimal footprint, near-zero false positives.\n" +
-        "• Balanced: Everyday ad & tracker blocking (HaGeZi Normal + OISD Small).\n" +
+        "• Balanced (Default): HaGeZi Multi Normal + Threat Intelligence (Medium) + Native Xiaomi.\n" +
         "• Strict: Heavy blocking (HaGeZi Pro + Threat Intel + OISD Big + AdGuard).\n" +
         "• Custom: Your own mix of individual lists.\n\n" +
-        "Recommendation: Recommended — Balanced (or Custom with HaGeZi Pro + Threat Intel Medium + Native Xiaomi).\n" +
+        "Recommendation: Recommended — Balanced (pre-selected out of the box).\n" +
         "Why: Gives maximum real-world blocking with minimal RAM usage and almost no broken apps."
 
     const val SAFESEARCH_TITLE = "SafeSearch (Google, Bing, DDG)"

@@ -581,7 +581,7 @@ class ConfigStore(private val context: Context) {
             swrCacheEnabled = obj.optBoolean("swrCacheEnabled", true),
             blockHttpsSvcb = obj.optBoolean("blockHttpsSvcb", false),
             cnameCloakingEnabled = obj.optBoolean("cnameCloakingEnabled", true),
-            antiDohBypassEnabled = obj.optBoolean("antiDohBypassEnabled", false),
+            antiDohBypassEnabled = obj.optBoolean("antiDohBypassEnabled", true),
             safeSearchEnabled = obj.optBoolean("safeSearchEnabled", false),
             youtubeRestrictedEnabled = obj.optBoolean("youtubeRestrictedEnabled", false),
             scheduleEnabled = obj.optBoolean("scheduleEnabled", false),

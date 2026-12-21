@@ -3,11 +3,14 @@ package com.nullshield.dns.ui
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.format.DateUtils
 import android.view.HapticFeedbackConstants
@@ -102,6 +105,10 @@ class HomeFragment : Fragment() {
             }
         }
 
+        binding.btnDisableBatteryOptHome.setOnClickListener {
+            requestBatteryExemptionFromHome()
+        }
+
         binding.btnStormBlockApp.setOnClickListener {
             val alert = currentStormApp ?: return@setOnClickListener
             app.configStore.setAppPolicy(alert.appPackage, AppDnsPolicy.BLOCK_ALL)
@@ -148,6 +155,7 @@ class HomeFragment : Fragment() {
             (activity as? MainActivity)?.navigateToTab(MainActivity.TAB_LOGS)
         }
 
+        updateBatterySetupCard()
         observeAll()
     }
 
@@ -155,6 +163,37 @@ class HomeFragment : Fragment() {
         super.onResume()
         RuntimeState.refreshSystemNetworkFlags(requireContext())
         app.activityLog.forceRefreshFlows()
+        updateBatterySetupCard()
+    }
+
+    private fun updateBatterySetupCard() {
+        val ctx = context ?: return
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val unrestricted = pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true
+        binding.cardBatterySetup.visibility = if (unrestricted) View.GONE else View.VISIBLE
+    }
+
+    private fun requestBatteryExemptionFromHome() {
+        val ctx = requireContext()
+        try {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:${ctx.packageName}")
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.parse("package:${ctx.packageName}")
+                        }
+                    )
+                } catch (_: Exception) {
+                }
+            }
+        }
     }
 
     private fun showQuickProfileDialog() {
@@ -162,7 +201,7 @@ class HomeFragment : Fragment() {
         val current = app.configStore.current.profile
         val options = arrayOf(
             "Light (StevenBlack + Peter Lowe)",
-            "Balanced (HaGeZi Normal + OISD Small)",
+            "Balanced (HaGeZi Normal + Threat Intel + Xiaomi)",
             "Strict (HaGeZi Pro + Threat Intel + OISD Big + AdGuard)",
             "Manage Custom Lists (Open Filters)…"
         )
@@ -250,6 +289,15 @@ class HomeFragment : Fragment() {
                     app.listSyncManager.syncState.collect { sync ->
                         binding.btnQuickSyncHome.isEnabled = !sync.isSyncing
                         binding.btnQuickSyncHome.text = if (sync.isSyncing) "SYNC…" else "SYNC"
+                        if (sync.isSyncing && sync.progressText.isNotBlank()) {
+                            binding.tvLastSync.text = sync.progressText
+                        } else if (!sync.isSyncing && app.configStore.current.lastGlobalSyncMs > 0L) {
+                            binding.tvLastSync.text = DateUtils.getRelativeTimeSpanString(
+                                app.configStore.current.lastGlobalSyncMs,
+                                System.currentTimeMillis(),
+                                DateUtils.MINUTE_IN_MILLIS
+                            )
+                        }
                     }
                 }
                 launch {

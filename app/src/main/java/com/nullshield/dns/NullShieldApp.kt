@@ -56,8 +56,13 @@ class NullShieldApp : Application() {
 
         appScope.launch(Dispatchers.IO) {
             val loadedCount = domainEngine.loadDatabaseFromDisk()
-            if (loadedCount != configStore.current.compiledRuleCount && loadedCount > 0) {
-                configStore.update { it.copy(compiledRuleCount = loadedCount) }
+            if (loadedCount > 0) {
+                if (loadedCount != configStore.current.compiledRuleCount) {
+                    configStore.update { it.copy(compiledRuleCount = loadedCount) }
+                }
+            } else {
+                // First-run out-of-the-box auto-sync for the pre-selected default filters
+                listSyncManager.syncAll(forceRecompile = true)
             }
         }
 

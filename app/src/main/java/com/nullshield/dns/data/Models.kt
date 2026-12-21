@@ -389,7 +389,7 @@ object DefaultSources {
     const val ID_HAGEZI_DOH_BYPASS = "hagezi_doh_bypass"
 
     val LIGHT_IDS = setOf(ID_STEVENBLACK, ID_PETER_LOWE)
-    val BALANCED_IDS = setOf(ID_HAGEZI_MULTI, ID_OISD_SMALL)
+    val BALANCED_IDS = setOf(ID_HAGEZI_MULTI, ID_HAGEZI_TIF_MEDIUM, ID_NATIVE_XIAOMI)
     val STRICT_IDS = setOf(ID_HAGEZI_PRO, ID_HAGEZI_TIF_MEDIUM, ID_OISD_BIG, ID_ADGUARD_DNS)
 
     fun createDefaultList(): List<BlocklistSource> = listOf(
@@ -443,7 +443,7 @@ object DefaultSources {
             id = ID_OISD_SMALL,
             name = "OISD Small",
             url = "https://small.oisd.nl/",
-            enabled = true,
+            enabled = false,
             isBuiltIn = true,
             category = SourceCategory.ADS,
             description = "Lightweight, strictly maintained zero-breakage ad list"
@@ -535,7 +535,7 @@ object DefaultSources {
             id = ID_HAGEZI_TIF_MEDIUM,
             name = "HaGeZi Threat Intelligence (Medium)",
             url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.medium.txt",
-            enabled = false,
+            enabled = true,
             isBuiltIn = true,
             category = SourceCategory.SECURITY,
             description = "Mobile-sized malware, phishing, scam & C2 feed (recommended add-on)"
@@ -591,7 +591,7 @@ object DefaultSources {
             id = ID_NATIVE_XIAOMI,
             name = "HaGeZi Native: Xiaomi",
             url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.xiaomi.txt",
-            enabled = false,
+            enabled = true,
             isBuiltIn = true,
             category = SourceCategory.TELEMETRY,
             description = "Extensive MIUI / HyperOS native telemetry & ad trackers"
@@ -678,7 +678,7 @@ data class AppConfig(
     val swrCacheEnabled: Boolean = true,
     val blockHttpsSvcb: Boolean = false,
     val cnameCloakingEnabled: Boolean = true,
-    val antiDohBypassEnabled: Boolean = false,
+    val antiDohBypassEnabled: Boolean = true,
     val safeSearchEnabled: Boolean = false,
     val youtubeRestrictedEnabled: Boolean = false,
     val scheduleEnabled: Boolean = false,
