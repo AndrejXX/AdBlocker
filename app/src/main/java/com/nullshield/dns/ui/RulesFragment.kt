@@ -21,7 +21,6 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
 import com.nullshield.dns.data.AppDnsPolicy
@@ -339,7 +338,7 @@ class RulesFragment : Fragment() {
             setSingleLine(true)
             setPadding(42, 28, 42, 28)
         }
-        MaterialAlertDialogBuilder(ctx)
+        NullShieldDialogBuilder(ctx)
             .setTitle("Note · ${rule.domain}")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
@@ -549,7 +548,7 @@ class RulesFragment : Fragment() {
             val mins = ((item.expiresAtMs - now) / 60_000L).coerceAtLeast(0L) + 1L
             "• ${item.domain} (${mins}m left)"
         }
-        MaterialAlertDialogBuilder(requireContext())
+        NullShieldDialogBuilder(requireContext())
             .setTitle("Active Temporary Allows")
             .setMessage(msg)
             .setPositiveButton("Close", null)

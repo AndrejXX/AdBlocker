@@ -13,7 +13,6 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
 import com.nullshield.dns.data.AppConfig
@@ -281,7 +280,7 @@ class FiltersFragment : Fragment() {
             dlg.containerScheduleServices.addView(cb)
         }
 
-        MaterialAlertDialogBuilder(ctx)
+        NullShieldDialogBuilder(ctx)
             .setTitle("Focus Schedule")
             .setView(dlg.root)
             .setPositiveButton("Save") { _, _ ->
@@ -315,7 +314,7 @@ class FiltersFragment : Fragment() {
                     }
                 }.trim()
             }
-            MaterialAlertDialogBuilder(requireContext())
+            NullShieldDialogBuilder(requireContext())
                 .setTitle("Blocklist URL Health Check")
                 .setMessage(msg)
                 .setPositiveButton("Close", null)
@@ -461,7 +460,7 @@ class FiltersFragment : Fragment() {
             }
         }
 
-        MaterialAlertDialogBuilder(requireContext())
+        NullShieldDialogBuilder(requireContext())
             .setTitle("Blocklist Overlap Analysis")
             .setMessage(msg)
             .setPositiveButton("Close", null)
@@ -473,7 +472,7 @@ class FiltersFragment : Fragment() {
 
     private fun showAddSourceDialog() {
         val dlgBinding = DialogAddSourceBinding.inflate(layoutInflater)
-        MaterialAlertDialogBuilder(requireContext())
+        NullShieldDialogBuilder(requireContext())
             .setTitle("Add Custom Blocklist URL")
             .setView(dlgBinding.root)
             .setPositiveButton("Add") { _, _ ->
@@ -516,7 +515,7 @@ class FiltersFragment : Fragment() {
             s.enabled && s.domainCount > 0 && ((s.duplicateCount * 100.0) / s.domainCount) >= 80.0
         }
         if (redundant.isEmpty()) {
-            MaterialAlertDialogBuilder(ctx)
+            NullShieldDialogBuilder(ctx)
                 .setTitle("List Optimizer")
                 .setMessage("Your active blocklists are well balanced — no enabled list has >80% overlap with other lists.")
                 .setPositiveButton("Great", null)

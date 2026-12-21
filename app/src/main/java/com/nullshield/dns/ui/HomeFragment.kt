@@ -22,7 +22,6 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
 import com.nullshield.dns.data.AppConfig
@@ -295,7 +294,7 @@ class HomeFragment : Fragment() {
         val totalCached = app.dnsCache.size()
         val hitRate = String.format(Locale.US, "%.1f%%", app.activityLog.stats.value.cacheHitPercent)
         if (entries.isEmpty()) {
-            MaterialAlertDialogBuilder(ctx)
+            NullShieldDialogBuilder(ctx)
                 .setTitle("RAM DNS Cache (0 entries)")
                 .setMessage("No cached DNS records yet. Hit rate: $hitRate")
                 .setPositiveButton("Close", null)
@@ -303,11 +302,11 @@ class HomeFragment : Fragment() {
             return
         }
         val options = entries.take(40).map { e ->
-            val rem = ((e.expiresAtMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+            val staleTag = if (e.isStale) " · STALE" else ""
             StyledOptionItem(
                 id = e.domain,
                 title = e.domain,
-                subtitle = "Type ${e.qtype} · TTL ${rem}s remaining",
+                subtitle = "${e.qtypeName} · TTL ${e.remainingTtlSec}s$staleTag",
                 description = "Tap to evict this domain from RAM cache",
                 topBadge = "EVICT"
             )
@@ -387,7 +386,7 @@ class HomeFragment : Fragment() {
             append("  • Per-App: ${cfg.lightPackages.size} light · ${cfg.excludedPackages.size} bypassed · ${cfg.blockedPackages.size} blocked")
         }
 
-        MaterialAlertDialogBuilder(ctx)
+        NullShieldDialogBuilder(ctx)
             .setTitle("Active Rules & Lists")
             .setMessage(body)
             .setPositiveButton("Close", null)
@@ -1053,7 +1052,7 @@ class HomeFragment : Fragment() {
             iconRes = R.drawable.ic_shield_filled, options = options, selectedId = "10", instantSelect = true, cancelButtonText = "Cancel",
             onActionRowClick = {
                 val input = EditText(ctx).apply { hint = "Minutes (1 - 240)"; inputType = android.text.InputType.TYPE_CLASS_NUMBER; setPadding(42, 28, 42, 28) }
-                MaterialAlertDialogBuilder(ctx).setTitle("Custom Pause Duration").setView(input)
+                NullShieldDialogBuilder(ctx).setTitle("Custom Pause Duration").setView(input)
                     .setPositiveButton("Pause") { _, _ -> input.text?.toString()?.toIntOrNull()?.coerceIn(1, 240)?.let { NullShieldVpnService.pause(ctx, it) } }
                     .setNegativeButton("Cancel", null).show()
             },
@@ -1065,7 +1064,7 @@ class HomeFragment : Fragment() {
         val ctx = requireContext()
         val recent = app.activityLog.getRecentBlockedSince(60_000L)
         if (recent.isEmpty()) {
-            MaterialAlertDialogBuilder(ctx)
+            NullShieldDialogBuilder(ctx)
                 .setTitle("What Broke? (Last 60s)")
                 .setMessage("No domains were blocked in the last 60 seconds.\n\nIf a site or app is failing right now, try Safe Mode 10m to temporarily switch to Light filtering.")
                 .setPositiveButton("Safe Mode 10m") { _, _ -> if (RuntimeState.current.vpnStatus == VpnStatus.ACTIVE) NullShieldVpnService.startSafeMode(ctx, 10) }

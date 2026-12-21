@@ -119,12 +119,11 @@ class DnsCache(maxEntries: Int = 2048) {
         val target = rawDomain.trim().trimEnd('.').lowercase(java.util.Locale.ROOT)
         if (target.isEmpty()) return 0
         var removed = 0
-        synchronized(map) {
-            val iter = map.entries.iterator()
-            while (iter.hasNext()) {
-                val k = iter.next().key
+        synchronized(lock) {
+            val keys = cache.snapshot().keys
+            for (k in keys) {
                 if (k.startsWith("$target|")) {
-                    iter.remove()
+                    cache.remove(k)
                     removed++
                 }
             }

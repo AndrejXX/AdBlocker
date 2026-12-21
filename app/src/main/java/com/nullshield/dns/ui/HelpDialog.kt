@@ -7,90 +7,13 @@ object HelpDialog {
 
     fun show(context: Context, title: String, message: String) {
         val app = context.applicationContext as? com.nullshield.dns.NullShieldApp
-        val cfg = app?.configStore?.current
-        val theme = com.nullshield.dns.ui.theme.AppThemeCatalog.byId(cfg?.themeId ?: com.nullshield.dns.ui.theme.AppThemeCatalog.DEFAULT_THEME_ID)
-        val dp = context.resources.displayMetrics.density
-
-        val root = android.widget.LinearLayout(context).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            val pad = (18 * dp).toInt()
-            setPadding(pad, pad, pad, pad)
-            val bg = if (theme.isLight) theme.surface else androidx.core.graphics.ColorUtils.blendARGB(theme.bg, theme.surface, 0.75f)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                cornerRadius = 20f * dp
-                setColor(bg)
-                setStroke((1.5f * dp).toInt().coerceAtLeast(1), androidx.core.graphics.ColorUtils.setAlphaComponent(theme.accent, 155))
-            }
-        }
-
-        val headerRow = android.widget.LinearLayout(context).apply {
-            orientation = android.widget.LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-        }
-        val badge = android.widget.TextView(context).apply {
-            text = "?"
-            textSize = 15f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(theme.accent)
-            gravity = android.view.Gravity.CENTER
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(androidx.core.graphics.ColorUtils.blendARGB(theme.surface, theme.accent, 0.16f))
-                setStroke((1 * dp).toInt().coerceAtLeast(1), theme.accent)
-            }
-        }
-        val tvTitle = android.widget.TextView(context).apply {
-            text = title
-            textSize = 16f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(theme.textPrimary)
-            setPadding((10 * dp).toInt(), 0, 0, 0)
-        }
-        headerRow.addView(badge, android.widget.LinearLayout.LayoutParams((32 * dp).toInt(), (32 * dp).toInt()))
-        headerRow.addView(tvTitle, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(headerRow)
-
-        val tvBody = android.widget.TextView(context).apply {
-            text = message
-            textSize = 13f
-            setTextColor(theme.textSecondary)
-            setLineSpacing(3f * dp, 1.08f)
-            setPadding(0, (12 * dp).toInt(), 0, (14 * dp).toInt())
-        }
-        val scroll = android.widget.ScrollView(context).apply { addView(tvBody) }
-        root.addView(scroll, android.widget.LinearLayout.LayoutParams(
-            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
-
-        val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(context).setView(root).create()
-
-        val btnOk = android.widget.TextView(context).apply {
-            text = if (cfg?.appLanguage == "hr") "RAZUMIJEM" else "GOT IT"
-            textSize = 12f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            val onAccent = if (androidx.core.graphics.ColorUtils.calculateLuminance(theme.accent) > 0.45) android.graphics.Color.parseColor("#041510") else android.graphics.Color.WHITE
-            setTextColor(onAccent)
-            gravity = android.view.Gravity.CENTER
-            setPadding((20 * dp).toInt(), (10 * dp).toInt(), (20 * dp).toInt(), (10 * dp).toInt())
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                cornerRadius = 12f * dp
-                setColor(theme.accent)
-            }
-            setOnClickListener { dialog.dismiss() }
-        }
-        root.addView(btnOk, android.widget.LinearLayout.LayoutParams(
-            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { gravity = android.view.Gravity.END })
-
-        dialog.show()
-        dialog.window?.apply {
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-            setLayout((context.resources.displayMetrics.widthPixels * 0.90f).toInt(), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
-        }
+        val isHr = app?.configStore?.current?.appLanguage == "hr"
+        NullShieldDialogBuilder(context)
+            .setTitle(title)
+            .setBadge(if (isHr) "POMOĆ" else "GUIDE")
+            .setMessage(message)
+            .setPositiveButton(if (isHr) "Razumijem" else "Got it", null)
+            .show()
     }
 
     // --- SETTINGS: APPEARANCE ---

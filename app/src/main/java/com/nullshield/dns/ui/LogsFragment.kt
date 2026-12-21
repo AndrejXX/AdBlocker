@@ -42,7 +42,6 @@ import org.json.JSONObject
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import com.google.android.material.snackbar.Snackbar
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -635,7 +634,7 @@ class LogsFragment : Fragment() {
                 sb.toString().trim()
             }
             if (!isAdded) return@launch
-            MaterialAlertDialogBuilder(requireContext()).setTitle("WHOIS / RDAP · $domain").setMessage(report).setPositiveButton("Close", null).show()
+            NullShieldDialogBuilder(requireContext()).setTitle("WHOIS / RDAP · $domain").setMessage(report).setPositiveButton("Close", null).show()
         }
     }
 

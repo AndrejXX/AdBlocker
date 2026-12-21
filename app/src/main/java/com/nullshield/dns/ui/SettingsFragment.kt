@@ -25,7 +25,6 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.nullshield.dns.BuildConfig
 import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
@@ -305,7 +304,7 @@ class SettingsFragment : Fragment() {
             binding.btnViewCrashLog.visibility = View.VISIBLE
             binding.btnViewCrashLog.setOnClickListener {
                 val txt = runCatching { crashFile.readText(Charsets.UTF_8) }.getOrDefault("Unable to read log")
-                MaterialAlertDialogBuilder(requireContext())
+                NullShieldDialogBuilder(requireContext())
                     .setTitle("Last Crash Report")
                     .setMessage(txt)
                     .setPositiveButton("Close", null)
@@ -434,7 +433,7 @@ class SettingsFragment : Fragment() {
         }
 
         binding.rowResetStats.setOnClickListener {
-            MaterialAlertDialogBuilder(requireContext())
+            NullShieldDialogBuilder(requireContext())
                 .setTitle("Reset Statistics")
                 .setMessage("Clear today's counters, 7-day history, 24h chart, and top domains/apps?")
                 .setPositiveButton("Reset") { _, _ ->
@@ -663,7 +662,7 @@ class SettingsFragment : Fragment() {
             ThemeGroup.DARK -> dlgBinding.chipThemeDark.isChecked = true
         }
 
-        val dialog = MaterialAlertDialogBuilder(ctx)
+        val dialog = NullShieldDialogBuilder(ctx)
             .setTitle("Choose Theme (30 Styles)")
             .setView(dlgBinding.root)
             .setNegativeButton("Close", null)
@@ -752,7 +751,7 @@ class SettingsFragment : Fragment() {
             if (brand == detectedOemBrand) "${brand.displayName} (This device)" else brand.displayName
         }.toTypedArray()
         val currentIdx = brands.indexOf(selectedOemBrand).coerceAtLeast(0)
-        MaterialAlertDialogBuilder(requireContext())
+        NullShieldDialogBuilder(requireContext())
             .setTitle("Preview Brand Setup Guide")
             .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
                 dialog.dismiss()
@@ -780,7 +779,7 @@ class SettingsFragment : Fragment() {
             cfg.showHomeTopInsights,
             cfg.showHomeRecentBlocked
         )
-        MaterialAlertDialogBuilder(requireContext())
+        NullShieldDialogBuilder(requireContext())
             .setTitle("Customize Home Cards")
             .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
                 checked[which] = isChecked
@@ -817,7 +816,7 @@ class SettingsFragment : Fragment() {
                         append(rel.notes.take(600))
                     }
                 }
-                val builder = MaterialAlertDialogBuilder(requireContext())
+                val builder = NullShieldDialogBuilder(requireContext())
                     .setTitle(title)
                     .setMessage(body)
                     .setNegativeButton("Close", null)
@@ -837,7 +836,7 @@ class SettingsFragment : Fragment() {
                 }
                 builder.show()
             }.onFailure { err ->
-                MaterialAlertDialogBuilder(requireContext())
+                NullShieldDialogBuilder(requireContext())
                     .setTitle("Update Check")
                     .setMessage(
                         "${err.message ?: "Unable to reach GitHub"}\n\n" +
@@ -879,7 +878,7 @@ class SettingsFragment : Fragment() {
             hint = "owner/repo"
             setPadding(48, 32, 48, 32)
         }
-        MaterialAlertDialogBuilder(requireContext())
+        NullShieldDialogBuilder(requireContext())
             .setTitle("GitHub Releases Repository")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
@@ -907,7 +906,7 @@ class SettingsFragment : Fragment() {
             appendLine("   Extra (Int): minutes = 15")
             append("• ${AutomationReceiver.ACTION_CONTROL_RESUME}")
         }
-        MaterialAlertDialogBuilder(requireContext())
+        NullShieldDialogBuilder(requireContext())
             .setTitle("Tasker / MacroDroid Intents")
             .setMessage(actions)
             .setPositiveButton("Copy Actions") { _, _ ->
@@ -998,7 +997,7 @@ class SettingsFragment : Fragment() {
 
         rebuildSsidRows()
 
-        MaterialAlertDialogBuilder(ctx)
+        NullShieldDialogBuilder(ctx)
             .setTitle("Trusted Wi-Fi (Auto-pause)")
             .setView(dlg.root)
             .setPositiveButton("Done", null)
@@ -1055,7 +1054,7 @@ class SettingsFragment : Fragment() {
             }
 
             if (!isAdded) return@launch
-            MaterialAlertDialogBuilder(requireContext())
+            NullShieldDialogBuilder(requireContext())
                 .setTitle("Shield & DNS Self-Test")
                 .setMessage(report)
                 .setPositiveButton("OK", null)
@@ -1189,12 +1188,12 @@ class SettingsFragment : Fragment() {
         val profiles = app.configStore.current.customDnsProfiles
         if (profiles.isEmpty()) return
         val names = profiles.map { "${it.name} (${it.protocol.name}: ${it.endpoint})" }.toTypedArray()
-        MaterialAlertDialogBuilder(requireContext())
+        NullShieldDialogBuilder(requireContext())
             .setTitle("Saved Custom DNS Profiles")
             .setItems(names) { _, which ->
                 val prof = profiles[which]
                 val actions = arrayOf("Edit profile", "Delete profile")
-                MaterialAlertDialogBuilder(requireContext())
+                NullShieldDialogBuilder(requireContext())
                     .setTitle(prof.name)
                     .setItems(actions) { _, act ->
                         if (act == 0) {
@@ -1270,7 +1269,7 @@ class SettingsFragment : Fragment() {
             dlgBinding.etCustomDnsPort.setText("853")
         }
 
-        MaterialAlertDialogBuilder(requireContext())
+        NullShieldDialogBuilder(requireContext())
             .setTitle(if (existing != null) "Edit Custom DNS Profile" else "Add Custom DNS Profile")
             .setView(dlgBinding.root)
             .setPositiveButton("Save") { _, _ ->
@@ -1478,7 +1477,7 @@ class SettingsFragment : Fragment() {
             setSingleLine(true)
             setPadding(42, 28, 42, 28)
         }
-        MaterialAlertDialogBuilder(ctx)
+        NullShieldDialogBuilder(ctx)
             .setTitle("Add Custom Blocked TLD")
             .setView(input)
             .setPositiveButton("Block TLD") { _, _ ->
@@ -1684,7 +1683,7 @@ class SettingsFragment : Fragment() {
         val etIp = EditText(ctx).apply { hint = "Router / LAN DNS IP (e.g. 192.168.1.1)"; setText(cfg.splitHorizonDnsIp); setSingleLine(true) }
         val etSuffixes = EditText(ctx).apply { hint = "Local suffixes comma-separated (e.g. local, lan, home)"; setText(cfg.splitHorizonDomains.sorted().joinToString(", ")); setSingleLine(true) }
         container.addView(etIp); container.addView(etSuffixes)
-        MaterialAlertDialogBuilder(ctx).setTitle("Split-Horizon LAN DNS").setView(container)
+        NullShieldDialogBuilder(ctx).setTitle("Split-Horizon LAN DNS").setView(container)
             .setPositiveButton("Enable & Save") { _, _ ->
                 val ip = etIp.text?.toString()?.trim().orEmpty()
                 val suffixes = etSuffixes.text?.toString().orEmpty().split(",", " ").map { it.trim().trimStart('.').lowercase(Locale.ROOT) }.filter { it.length >= 2 }.toSet().ifEmpty { setOf("local", "lan", "home") }
@@ -1750,7 +1749,7 @@ class SettingsFragment : Fragment() {
             }
             if (!isAdded || _binding == null) return@launch
             binding.tvDnsLeakSummary.text = result.first
-            MaterialAlertDialogBuilder(requireContext()).setTitle("DNS Leak Test Result").setMessage(result.second).setPositiveButton("Close", null).show()
+            NullShieldDialogBuilder(requireContext()).setTitle("DNS Leak Test Result").setMessage(result.second).setPositiveButton("Close", null).show()
         }
     }
 
@@ -1795,14 +1794,14 @@ class SettingsFragment : Fragment() {
             onActionRowClick = { item ->
                 if (item.id == "__save_new__") {
                     val input = EditText(ctx).apply { hint = "Profile name (e.g. Home, Work, Travel)"; setSingleLine(true); setPadding(42, 28, 42, 28) }
-                    MaterialAlertDialogBuilder(ctx).setTitle("Save Config Profile").setView(input)
+                    NullShieldDialogBuilder(ctx).setTitle("Save Config Profile").setView(input)
                         .setPositiveButton("Save") { _, _ ->
                             val name = input.text?.toString().orEmpty()
                             if (app.configStore.saveNamedProfile(name) != null) Toast.makeText(ctx, "Saved profile '$name'", Toast.LENGTH_SHORT).show()
                         }.setNegativeButton("Cancel", null).show()
                 } else if (item.id == "__delete_one__") {
                     val names = cfg.savedProfiles.map { it.name }.toTypedArray()
-                    MaterialAlertDialogBuilder(ctx).setTitle("Delete Config Profile").setItems(names) { _, which ->
+                    NullShieldDialogBuilder(ctx).setTitle("Delete Config Profile").setItems(names) { _, which ->
                         val target = cfg.savedProfiles[which]
                         app.configStore.deleteNamedProfile(target.id)
                         Toast.makeText(ctx, "Deleted '${target.name}'", Toast.LENGTH_SHORT).show()
@@ -1853,7 +1852,7 @@ class SettingsFragment : Fragment() {
                 val group = if (item.id == "day") ThemeGroup.WHITE else ThemeGroup.DARK
                 val list = AppThemeCatalog.byGroup(group)
                 val names = list.map { it.name }.toTypedArray()
-                MaterialAlertDialogBuilder(ctx).setTitle(if (item.id == "day") "Pick Day Theme" else "Pick Night Theme")
+                NullShieldDialogBuilder(ctx).setTitle(if (item.id == "day") "Pick Day Theme" else "Pick Night Theme")
                     .setItems(names) { _, which ->
                         val picked = list[which]
                         app.configStore.update { cur ->
@@ -1926,7 +1925,7 @@ class SettingsFragment : Fragment() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setPadding(42, 28, 42, 28)
         }
-        MaterialAlertDialogBuilder(ctx)
+        NullShieldDialogBuilder(ctx)
             .setTitle("Encrypted AES-256 Backup")
             .setView(input)
             .setPositiveButton("Export") { _, _ ->
@@ -1949,7 +1948,7 @@ class SettingsFragment : Fragment() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setPadding(42, 28, 42, 28)
         }
-        MaterialAlertDialogBuilder(ctx)
+        NullShieldDialogBuilder(ctx)
             .setTitle("Unlock Encrypted Backup")
             .setView(input)
             .setPositiveButton("Decrypt & Import") { _, _ ->

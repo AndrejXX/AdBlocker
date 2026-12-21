@@ -140,7 +140,7 @@ object QrTransferHelper {
         val clip = cm?.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
         if (clip.startsWith("{") && clip.endsWith("}")) input.setText(clip)
 
-        MaterialAlertDialogBuilder(context)
+        NullShieldDialogBuilder(context)
             .setTitle("Import QR / Transfer Code")
             .setView(input)
             .setPositiveButton("Import") { _, _ ->
