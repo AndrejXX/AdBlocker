@@ -641,7 +641,7 @@ class ConfigStore(private val context: Context) {
             powerButtonStyleId = obj.optString("powerButtonStyleId", "cyber_radar").ifBlank { "cyber_radar" },
             powerButtonSpeed = obj.optString("powerButtonSpeed", "normal").ifBlank { "normal" },
             powerButtonIcon = obj.optString("powerButtonIcon", "power").ifBlank { "power" },
-            blockedTlds = parseStringSet(obj.optJSONArray("blockedTlds")).mapNotNull { normalizeTld(it) }.toSet(),
+            blockedTlds = readStringSet(obj.optJSONArray("blockedTlds")).mapNotNull { normalizeTld(it) }.toSet(),
             networkProfileAutoEnabled = obj.optBoolean("networkProfileAutoEnabled", false),
             wifiProfile = runCatching { FilterProfile.valueOf(obj.optString("wifiProfile", FilterProfile.BALANCED.name)) }.getOrDefault(FilterProfile.BALANCED),
             mobileProfile = runCatching { FilterProfile.valueOf(obj.optString("mobileProfile", FilterProfile.STRICT.name)) }.getOrDefault(FilterProfile.STRICT),
