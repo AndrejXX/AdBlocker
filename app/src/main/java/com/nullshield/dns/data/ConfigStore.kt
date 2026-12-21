@@ -34,8 +34,8 @@ class ConfigStore(private val context: Context) {
     fun addWhitelist(rawInput: String, includeSubdomains: Boolean): Boolean {
         val rule = parseUserRule(rawInput, includeSubdomains) ?: return false
         update { cfg ->
-            val newWhitelist = cfg.userWhitelist.filterNot { it.domain == rule.domain && it.matchType == rule.matchType } + rule
-            val newBlacklist = cfg.userBlacklist.filterNot { it.domain == rule.domain && it.matchType == rule.matchType }
+            val newWhitelist = cfg.userWhitelist.filterNot { it.domain == rule.domain } + rule
+            val newBlacklist = cfg.userBlacklist.filterNot { it.domain == rule.domain }
             cfg.copy(
                 userWhitelist = newWhitelist.sortedBy { it.domain },
                 userBlacklist = newBlacklist

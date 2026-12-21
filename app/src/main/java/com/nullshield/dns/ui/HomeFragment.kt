@@ -30,6 +30,7 @@ import com.nullshield.dns.data.AppDnsPolicy
 import com.nullshield.dns.data.BlockMode
 import com.nullshield.dns.data.DnsAction
 import com.nullshield.dns.data.DnsLogEntry
+import com.nullshield.dns.data.DnsReason
 import com.nullshield.dns.data.FilterProfile
 import com.nullshield.dns.data.QuickBlockCatalog
 import com.nullshield.dns.data.RetryStormAlert
@@ -788,6 +789,7 @@ class HomeFragment : Fragment() {
             row.btnRecentAllow.background = ThemeStyler.pillDrawable(requireContext(), theme, theme.accentContainer, theme.accent)
             row.btnRecentAllow.setOnClickListener {
                 app.configStore.addWhitelist(entry.domain, includeSubdomains = false)
+                app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, includeSubdomains = false)
                 Toast.makeText(requireContext(), "Allowed: ${entry.domain}", Toast.LENGTH_SHORT).show()
             }
             row.root.setOnClickListener {
@@ -805,20 +807,24 @@ class HomeFragment : Fragment() {
                             0 -> {
                                 app.domainEngine.addTemporaryAllow(entry.domain, 5)
                                 app.dnsCache.clear()
+                                app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
                                 Toast.makeText(requireContext(), "Allowed for 5m: ${entry.domain}", Toast.LENGTH_SHORT).show()
                             }
                             1 -> {
                                 app.domainEngine.addTemporaryAllow(entry.domain, 15)
                                 app.dnsCache.clear()
+                                app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
                                 Toast.makeText(requireContext(), "Allowed for 15m: ${entry.domain}", Toast.LENGTH_SHORT).show()
                             }
                             2 -> {
                                 app.domainEngine.addTemporaryAllow(entry.domain, 60)
                                 app.dnsCache.clear()
+                                app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
                                 Toast.makeText(requireContext(), "Allowed for 60m: ${entry.domain}", Toast.LENGTH_SHORT).show()
                             }
                             3 -> {
                                 app.configStore.addWhitelist(entry.domain, includeSubdomains = false)
+                                app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, includeSubdomains = false)
                                 Toast.makeText(requireContext(), "Whitelisted: ${entry.domain}", Toast.LENGTH_SHORT).show()
                             }
                             4 -> DomainTesterDialog.show(requireContext(), app, entry.domain)

@@ -111,6 +111,21 @@ class DomainEngine(private val context: Context) {
         pruneExpiredTempAllows()
     }
 
+    fun removeTemporaryAllow(rawDomain: String, includeSubdomains: Boolean = false) {
+        val target = rawDomain.trim().trimEnd('.').lowercase(Locale.ROOT)
+        if (target.isBlank()) return
+        val suffix = ".$target"
+        tempAllows.remove(target)
+        if (includeSubdomains) {
+            val iter = tempAllows.entries.iterator()
+            while (iter.hasNext()) {
+                val key = iter.next().key
+                if (key == target || key.endsWith(suffix)) iter.remove()
+            }
+        }
+        pruneExpiredTempAllows()
+    }
+
     fun clearAllTemporaryAllows() {
         tempAllows.clear()
         _tempAllowCount.value = 0

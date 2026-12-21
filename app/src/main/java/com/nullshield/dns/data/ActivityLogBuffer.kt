@@ -169,6 +169,33 @@ class ActivityLogBuffer(
         }
     }
 
+    fun reclassifyDomain(
+        rawDomain: String,
+        newAction: DnsAction,
+        newReason: DnsReason,
+        includeSubdomains: Boolean = false
+    ) {
+        val target = rawDomain.trim().trimEnd('.').lowercase(Locale.ROOT)
+        if (target.isEmpty()) return
+        val suffix = ".$target"
+        val updatedList: List<DnsLogEntry>? = synchronized(lock) {
+            var changed = false
+            for (i in 0 until capacity) {
+                val e = ring[i] ?: continue
+                val d = e.domain.trimEnd('.').lowercase(Locale.ROOT)
+                val matches = d == target || (includeSubdomains && d.endsWith(suffix))
+                if (matches && (e.action != newAction || e.reason != newReason)) {
+                    ring[i] = e.copy(action = newAction, reason = newReason)
+                    changed = true
+                }
+            }
+            if (changed) buildOrderedListLocked() else null
+        }
+        if (updatedList != null) {
+            _entries.value = updatedList
+        }
+    }
+
     fun dismissRetryStormAlert(appPackage: String) {
         synchronized(lock) {
             dismissedStormApps[appPackage] = System.currentTimeMillis() + 30 * 60_000L
