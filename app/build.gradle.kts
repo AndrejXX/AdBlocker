@@ -18,11 +18,11 @@ android {
     signingConfigs {
         create("release") {
             val envPath = System.getenv("SIGNING_KEYSTORE_PATH")
-            val defaultFile = rootProject.file("signing/nullshield.jks")
+            val defaultFile = rootProject.file("signing/hudbrowser-release.jks")
             storeFile = if (!envPath.isNullOrBlank()) file(envPath) else defaultFile
-            storePassword = System.getenv("KEYSTORE_PASSWORD").takeUnless { it.isNullOrBlank() } ?: "NullShield2026!"
-            keyAlias = System.getenv("KEY_ALIAS").takeUnless { it.isNullOrBlank() } ?: "nullshield"
-            keyPassword = System.getenv("KEY_PASSWORD").takeUnless { it.isNullOrBlank() } ?: "NullShield2026!"
+            storePassword = System.getenv("KEYSTORE_PASSWORD").takeUnless { it.isNullOrBlank() } ?: "HudBrowser2026"
+            keyAlias = System.getenv("KEY_ALIAS").takeUnless { it.isNullOrBlank() } ?: "hudbrowser"
+            keyPassword = System.getenv("KEY_PASSWORD").takeUnless { it.isNullOrBlank() } ?: "HudBrowser2026"
         }
     }
 

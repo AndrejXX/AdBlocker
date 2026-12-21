@@ -14,12 +14,17 @@ rm -rf app/src/main/java/com/nullshield/dns/shizuku \
 if [ -n "${KEYSTORE_BASE64:-}" ]; then
   echo "Using keystore from GitHub Secrets..."
   mkdir -p signing
-  echo "$KEYSTORE_BASE64" | base64 --decode > signing/secret.jks
+  printf "%s" "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > signing/secret.jks
   export SIGNING_KEYSTORE_PATH="$PWD/signing/secret.jks"
 else
-  echo "Using repository fixed signing keystore (signing/nullshield.jks)..."
-  export SIGNING_KEYSTORE_PATH="$PWD/signing/nullshield.jks"
+  echo "Using synchronized signing keystore (signing/hudbrowser-release.jks)..."
+  export SIGNING_KEYSTORE_PATH="$PWD/signing/hudbrowser-release.jks"
 fi
+
+KS_PASS="${KEYSTORE_PASSWORD:-HudBrowser2026}"
+KS_ALIAS="${KEY_ALIAS:-hudbrowser}"
+echo "=== SIGNING KEYSTORE VERIFICATION ==="
+keytool -list -v -keystore "$SIGNING_KEYSTORE_PATH" -storepass "$KS_PASS" -alias "$KS_ALIAS" | grep -iE "alias name|owner|valid from|sha256"
 
 VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "3.2.0")
 VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts || echo "21")
