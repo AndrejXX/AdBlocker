@@ -21,7 +21,6 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
 import com.nullshield.dns.data.AppDnsPolicy
@@ -30,6 +29,7 @@ import com.nullshield.dns.data.DnsLogEntry
 import com.nullshield.dns.data.DnsReason
 import com.nullshield.dns.databinding.FragmentLogsBinding
 import com.nullshield.dns.databinding.ItemLogEntryBinding
+import com.nullshield.dns.engine.DomainEngine
 import com.nullshield.dns.ui.theme.AppThemeCatalog
 import com.nullshield.dns.ui.theme.AppThemeSpec
 import com.nullshield.dns.ui.theme.ThemeStyler
@@ -42,12 +42,17 @@ import java.util.Locale
 class LogsFragment : Fragment() {
 
     private enum class LogFilter { ALL, BLOCKED, ALLOWED }
+    private enum class GroupMode { LIVE, GROUPED, ROOT }
 
     private data class DisplayRow(
         val key: String,
+        val displayDomain: String,
+        val targetDomain: String,
         val entry: DnsLogEntry,
         val groupCount: Int,
-        val isGrouped: Boolean,
+        val subdomainCount: Int,
+        val isRootGroup: Boolean,
+        val isFirstSeen: Boolean,
         val themeId: String
     )
 
@@ -59,7 +64,7 @@ class LogsFragment : Fragment() {
 
     private var currentFilter = LogFilter.ALL
     private var pendingExternalFilter: LogFilter? = null
-    private var groupedMode = false
+    private var groupMode = GroupMode.LIVE
     private var exportAsCsv = true
     private var selectedAppPkg: String = ""
     private var searchQuery = ""
@@ -103,19 +108,23 @@ class LogsFragment : Fragment() {
         adapter = LogAdapter(
             themeProvider = { currentTheme },
             iconResolver = { pkg -> resolveIcon(pkg) },
-            onQuickAction = { entry ->
-                if (entry.action == DnsAction.BLOCKED) {
-                    app.configStore.addWhitelist(entry.domain, includeSubdomains = false)
-                    app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, includeSubdomains = false)
-                    Toast.makeText(requireContext(), "Allowed: ${entry.domain}", Toast.LENGTH_SHORT).show()
+            onQuickAction = { row ->
+                val includeSub = row.isRootGroup
+                val target = row.targetDomain
+                if (row.entry.action == DnsAction.BLOCKED) {
+                    app.configStore.addWhitelist(target, includeSubdomains = includeSub)
+                    app.activityLog.reclassifyDomain(target, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, includeSubdomains = includeSub)
+                    val label = if (includeSub) "*.$target" else target
+                    Toast.makeText(requireContext(), "Allowed: $label", Toast.LENGTH_SHORT).show()
                 } else {
-                    app.domainEngine.removeTemporaryAllow(entry.domain, includeSubdomains = false)
-                    app.configStore.addBlacklist(entry.domain, includeSubdomains = false)
-                    app.activityLog.reclassifyDomain(entry.domain, DnsAction.BLOCKED, DnsReason.USER_BLACKLIST, includeSubdomains = false)
-                    Toast.makeText(requireContext(), "Blocked: ${entry.domain}", Toast.LENGTH_SHORT).show()
+                    app.domainEngine.removeTemporaryAllow(target, includeSubdomains = includeSub)
+                    app.configStore.addBlacklist(target, includeSubdomains = includeSub)
+                    app.activityLog.reclassifyDomain(target, DnsAction.BLOCKED, DnsReason.USER_BLACKLIST, includeSubdomains = includeSub)
+                    val label = if (includeSub) "*.$target" else target
+                    Toast.makeText(requireContext(), "Blocked: $label", Toast.LENGTH_SHORT).show()
                 }
             },
-            onRowClick = { entry -> showDomainOptionsDialog(entry) }
+            onRowClick = { row -> showDomainOptionsDialog(row) }
         )
 
         binding.rvActivityLog.layoutManager = LinearLayoutManager(requireContext())
@@ -138,9 +147,12 @@ class LogsFragment : Fragment() {
         }
 
         binding.btnToggleGrouped.setOnClickListener {
-            groupedMode = !groupedMode
-            binding.btnToggleGrouped.text = if (groupedMode) "GROUPED" else "LIVE"
-            binding.btnToggleGrouped.setTextColor(if (groupedMode) currentTheme.accent else currentTheme.textPrimary)
+            groupMode = when (groupMode) {
+                GroupMode.LIVE -> GroupMode.GROUPED
+                GroupMode.GROUPED -> GroupMode.ROOT
+                GroupMode.ROOT -> GroupMode.LIVE
+            }
+            updateGroupButtonLabel()
             applyFilter()
         }
 
@@ -149,16 +161,27 @@ class LogsFragment : Fragment() {
                 Toast.makeText(requireContext(), "No log entries to export", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            val options = arrayOf("Export as CSV (spreadsheet)", "Export as TXT (plain log)")
-            MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Export Filtered DNS Logs")
-                .setItems(options) { _, which ->
-                    exportAsCsv = (which == 0)
+            val options = listOf(
+                StyledOptionItem("csv", "Export as CSV", description = "Spreadsheet-ready columns (timestamp, domain, action, app)", topBadge = ".CSV", topBadgeHighlight = true),
+                StyledOptionItem("txt", "Export as TXT", description = "Human-readable plain text log", topBadge = ".TXT")
+            )
+            StyledDialogHelper.showSingleChoice(
+                context = requireContext(),
+                theme = currentTheme,
+                title = "Export DNS Logs",
+                subtitle = "${lastFilteredRaw.size} FILTERED ENTRIES",
+                iconRes = R.drawable.ic_nav_logs,
+                options = options,
+                selectedId = if (exportAsCsv) "csv" else "txt",
+                instantSelect = true,
+                cancelButtonText = "Cancel",
+                onApply = { chosen ->
+                    exportAsCsv = (chosen.id == "csv")
                     val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
                     val ext = if (exportAsCsv) "csv" else "txt"
                     exportLogsLauncher.launch("nullshield-logs-$stamp.$ext")
                 }
-                .show()
+            )
         }
 
         binding.btnFilterApp.setOnClickListener { showAppFilterDialog() }
@@ -168,6 +191,7 @@ class LogsFragment : Fragment() {
         }
 
         applyTheme(currentTheme)
+        updateGroupButtonLabel()
 
         pendingExternalFilter?.let { ext ->
             pendingExternalFilter = null
@@ -197,6 +221,21 @@ class LogsFragment : Fragment() {
         }
     }
 
+    private fun updateGroupButtonLabel() {
+        binding.btnToggleGrouped.text = when (groupMode) {
+            GroupMode.LIVE -> "LIVE"
+            GroupMode.GROUPED -> "GROUPED"
+            GroupMode.ROOT -> "ROOT"
+        }
+        binding.btnToggleGrouped.setTextColor(
+            when (groupMode) {
+                GroupMode.LIVE -> currentTheme.textPrimary
+                GroupMode.GROUPED -> currentTheme.accent
+                GroupMode.ROOT -> currentTheme.info
+            }
+        )
+    }
+
     fun applyExternalFilter(blockedOnly: Boolean) {
         val target = if (blockedOnly) LogFilter.BLOCKED else LogFilter.ALL
         if (_binding == null) {
@@ -214,7 +253,7 @@ class LogsFragment : Fragment() {
     private fun applyTheme(theme: AppThemeSpec) {
         ThemeStyler.applyToHierarchy(binding.root, theme, applyRootBackground = true)
         binding.btnToggleGrouped.background = ThemeStyler.pillDrawable(requireContext(), theme)
-        binding.btnToggleGrouped.setTextColor(if (groupedMode) theme.accent else theme.textPrimary)
+        updateGroupButtonLabel()
         binding.btnExportLogs.background = ThemeStyler.pillDrawable(requireContext(), theme)
         binding.btnExportLogs.setTextColor(theme.info)
         binding.btnFilterApp.background = ThemeStyler.pillDrawable(requireContext(), theme)
@@ -248,33 +287,29 @@ class LogsFragment : Fragment() {
             }
         }
         val sortedApps = seenApps.entries.sortedBy { it.value.lowercase(Locale.ROOT) }
-        val labels = ArrayList<String>(sortedApps.size + 1).apply {
-            add("All Apps")
-            sortedApps.forEach { add(it.value) }
-        }
-        val currentIdx = if (selectedAppPkg.isBlank()) {
-            0
-        } else {
-            val idx = sortedApps.indexOfFirst { it.key == selectedAppPkg }
-            if (idx >= 0) idx + 1 else 0
+        val options = ArrayList<StyledOptionItem>(sortedApps.size + 1).apply {
+            add(StyledOptionItem("", "All Apps", description = "Show DNS traffic from every application"))
+            sortedApps.forEach { (pkg, label) ->
+                add(StyledOptionItem(pkg, label, subtitle = pkg))
+            }
         }
 
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle("Filter Logs by App")
-            .setSingleChoiceItems(labels.toTypedArray(), currentIdx) { dialog, which ->
-                dialog.dismiss()
-                if (which == 0) {
-                    selectedAppPkg = ""
-                    binding.btnFilterApp.text = "APP: ALL"
-                } else {
-                    val chosen = sortedApps[which - 1]
-                    selectedAppPkg = chosen.key
-                    binding.btnFilterApp.text = chosen.value
-                }
+        StyledDialogHelper.showSingleChoice(
+            context = requireContext(),
+            theme = currentTheme,
+            title = "Filter Logs by App",
+            subtitle = "${sortedApps.size} APPS SEEN",
+            iconRes = R.drawable.ic_nav_rules,
+            options = options,
+            selectedId = selectedAppPkg,
+            instantSelect = true,
+            cancelButtonText = "Cancel",
+            onApply = { chosen ->
+                selectedAppPkg = chosen.id
+                binding.btnFilterApp.text = if (chosen.id.isBlank()) "APP: ALL" else chosen.title
                 applyFilter()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        )
     }
 
     private fun applyFilter() {
@@ -294,22 +329,81 @@ class LogsFragment : Fragment() {
         lastFilteredRaw = filtered
         val tid = currentTheme.id
 
-        val rows: List<DisplayRow> = if (!groupedMode) {
-            filtered.map { DisplayRow(key = "live:${it.id}", entry = it, groupCount = 1, isGrouped = false, themeId = tid) }
-        } else {
-            val map = LinkedHashMap<String, Pair<DnsLogEntry, Int>>()
-            for (e in filtered) {
-                val key = "${e.domain}|${e.action.name}"
-                val prev = map[key]
-                if (prev == null) {
-                    map[key] = Pair(e, 1)
-                } else {
-                    map[key] = Pair(prev.first, prev.second + 1)
-                }
+        val rows: List<DisplayRow> = when (groupMode) {
+            GroupMode.LIVE -> filtered.map {
+                DisplayRow(
+                    key = "live:${it.id}",
+                    displayDomain = it.domain,
+                    targetDomain = it.domain,
+                    entry = it,
+                    groupCount = 1,
+                    subdomainCount = 1,
+                    isRootGroup = false,
+                    isFirstSeen = it.isFirstSeen,
+                    themeId = tid
+                )
             }
-            map.entries
-                .sortedByDescending { it.value.second }
-                .map { DisplayRow(key = "grp:${it.key}", entry = it.value.first, groupCount = it.value.second, isGrouped = true, themeId = tid) }
+            GroupMode.GROUPED -> {
+                val map = LinkedHashMap<String, Triple<DnsLogEntry, Int, Boolean>>()
+                for (e in filtered) {
+                    val key = "${e.domain}|${e.action.name}"
+                    val prev = map[key]
+                    if (prev == null) {
+                        map[key] = Triple(e, 1, e.isFirstSeen)
+                    } else {
+                        map[key] = Triple(prev.first, prev.second + 1, prev.third || e.isFirstSeen)
+                    }
+                }
+                map.entries
+                    .sortedByDescending { it.value.second }
+                    .map {
+                        val e = it.value.first
+                        DisplayRow(
+                            key = "grp:${it.key}",
+                            displayDomain = e.domain,
+                            targetDomain = e.domain,
+                            entry = e,
+                            groupCount = it.value.second,
+                            subdomainCount = 1,
+                            isRootGroup = false,
+                            isFirstSeen = it.value.third,
+                            themeId = tid
+                        )
+                    }
+            }
+            GroupMode.ROOT -> {
+                class RootAcc(val first: DnsLogEntry, var count: Int, val subs: HashSet<String>, var anyNew: Boolean)
+                val map = LinkedHashMap<String, RootAcc>()
+                for (e in filtered) {
+                    val root = DomainEngine.extractRootDomain(e.domain).ifBlank { e.domain }
+                    val key = "$root|${e.action.name}"
+                    val acc = map[key]
+                    if (acc == null) {
+                        val set = HashSet<String>().apply { add(e.domain) }
+                        map[key] = RootAcc(e, 1, set, e.isFirstSeen)
+                    } else {
+                        acc.count++
+                        acc.subs.add(e.domain)
+                        if (e.isFirstSeen) acc.anyNew = true
+                    }
+                }
+                map.entries
+                    .sortedByDescending { it.value.count }
+                    .map { (k, acc) ->
+                        val root = k.substringBefore("|")
+                        DisplayRow(
+                            key = "root:$k",
+                            displayDomain = "*.$root",
+                            targetDomain = root,
+                            entry = acc.first,
+                            groupCount = acc.count,
+                            subdomainCount = acc.subs.size,
+                            isRootGroup = true,
+                            isFirstSeen = acc.anyNew,
+                            themeId = tid
+                        )
+                    }
+            }
         }
 
         adapter.submitList(rows)
@@ -320,124 +414,131 @@ class LogsFragment : Fragment() {
         val tsFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
         return buildString {
             if (asCsv) {
-                appendLine("timestamp,domain,type,action,reason,latency_ms,app_label,app_package")
+                appendLine("timestamp,domain,type,action,reason,latency_ms,first_seen,app_label,app_package")
                 for (e in entries) {
                     val ts = tsFmt.format(Date(e.timestampMs))
                     val safeApp = e.appLabel.replace(",", " ")
-                    appendLine("$ts,${e.domain},${e.queryType},${e.action.name},${e.reason.name},${e.latencyMs},$safeApp,${e.appPackage}")
+                    appendLine("$ts,${e.domain},${e.queryType},${e.action.name},${e.reason.name},${e.latencyMs},${e.isFirstSeen},$safeApp,${e.appPackage}")
                 }
             } else {
                 appendLine("# NullShield DNS Activity Log Export")
                 for (e in entries) {
                     val ts = tsFmt.format(Date(e.timestampMs))
                     val appPart = if (e.appLabel.isNotBlank()) " [${e.appLabel}]" else ""
-                    appendLine("$ts  ${e.action.name}  ${e.queryType}  ${e.domain}$appPart  (${e.reason.name}, ${e.latencyMs}ms)")
+                    val newPart = if (e.isFirstSeen) " [NEW]" else ""
+                    appendLine("$ts  ${e.action.name}  ${e.queryType}  ${e.domain}$newPart$appPart  (${e.reason.name}, ${e.latencyMs}ms)")
                 }
             }
         }
     }
 
-    private fun showDomainOptionsDialog(entry: DnsLogEntry) {
-        val items = mutableListOf(
-            "Temporary allow 5 min",
-            "Temporary allow 15 min",
-            "Temporary allow 60 min",
-            "Allow exact (${entry.domain})",
-            "Allow domain + subdomains (*.${entry.domain})",
-            "Block exact (${entry.domain})",
-            "Block domain + subdomains (*.${entry.domain})",
-            "Test rule for ${entry.domain}",
-            "Copy domain"
-        )
+    private fun showDomainOptionsDialog(row: DisplayRow) {
+        val entry = row.entry
+        val domain = row.targetDomain
+        val rootDomain = DomainEngine.extractRootDomain(domain).ifBlank { domain }
         val hasControllableApp = entry.appPackage.isNotBlank() && entry.appPackage != "android"
+        val appLabel = entry.appLabel.ifBlank { entry.appPackage }
+
+        val options = mutableListOf(
+            StyledOptionItem("t5", "Temporary allow 5 min", description = "Unblock $domain for 5 minutes", topBadge = "TEMP"),
+            StyledOptionItem("t15", "Temporary allow 15 min", description = "Unblock $domain for 15 minutes", topBadge = "TEMP"),
+            StyledOptionItem("t60", "Temporary allow 60 min", description = "Unblock $domain for 1 hour", topBadge = "TEMP"),
+            StyledOptionItem("wl_exact", "Allow exact", subtitle = domain, topBadge = "WHITELIST", topBadgeHighlight = true),
+            StyledOptionItem("wl_sub", "Allow root + subdomains", subtitle = "*.$rootDomain", topBadge = "WILDCARD", topBadgeHighlight = true),
+            StyledOptionItem("bl_exact", "Block exact", subtitle = domain, topBadge = "BLACKLIST"),
+            StyledOptionItem("bl_sub", "Block root + subdomains", subtitle = "*.$rootDomain", topBadge = "WILDCARD"),
+            StyledOptionItem("test", "Test rule", description = "Inspect matching list & latency", isActionRow = true, actionIconRes = R.drawable.ic_dns),
+            StyledOptionItem("copy", "Copy domain", subtitle = domain, isActionRow = true, actionIconRes = R.drawable.ic_check)
+        )
+
         if (hasControllableApp) {
-            val label = entry.appLabel.ifBlank { entry.appPackage }
-            items.add("Light filter app ($label)")
-            items.add("Bypass app ($label)")
-            items.add("Block all DNS for app ($label)")
+            options.add(StyledOptionItem("app_light", "Light filter app", subtitle = appLabel, description = "Ads only (HaGeZi Multi Light)", topBadge = "APP"))
+            options.add(StyledOptionItem("app_bypass", "Bypass app", subtitle = appLabel, description = "Exclude app from VPN tunnel", topBadge = "APP"))
+            options.add(StyledOptionItem("app_block", "Block all DNS for app", subtitle = appLabel, description = "DNS Kill-Switch for this app", topBadge = "KILL-SWITCH"))
         }
 
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle(entry.domain)
-            .setItems(items.toTypedArray()) { _, which ->
-                when (which) {
-                    0 -> {
-                        app.domainEngine.addTemporaryAllow(entry.domain, 5)
-                        app.dnsCache.clear()
-                        app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
-                        Toast.makeText(requireContext(), "Temporarily allowed (5m): ${entry.domain}", Toast.LENGTH_SHORT).show()
-                    }
-                    1 -> {
-                        app.domainEngine.addTemporaryAllow(entry.domain, 15)
-                        app.dnsCache.clear()
-                        app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
-                        Toast.makeText(requireContext(), "Temporarily allowed (15m): ${entry.domain}", Toast.LENGTH_SHORT).show()
-                    }
-                    2 -> {
-                        app.domainEngine.addTemporaryAllow(entry.domain, 60)
-                        app.dnsCache.clear()
-                        app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
-                        Toast.makeText(requireContext(), "Temporarily allowed (60m): ${entry.domain}", Toast.LENGTH_SHORT).show()
-                    }
-                    3 -> {
-                        app.configStore.addWhitelist(entry.domain, includeSubdomains = false)
-                        app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, includeSubdomains = false)
-                        Toast.makeText(requireContext(), "Whitelisted exact: ${entry.domain}", Toast.LENGTH_SHORT).show()
-                    }
-                    4 -> {
-                        app.configStore.addWhitelist(entry.domain, includeSubdomains = true)
-                        app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, includeSubdomains = true)
-                        Toast.makeText(requireContext(), "Whitelisted *.${entry.domain}", Toast.LENGTH_SHORT).show()
-                    }
-                    5 -> {
-                        app.domainEngine.removeTemporaryAllow(entry.domain, includeSubdomains = false)
-                        app.configStore.addBlacklist(entry.domain, includeSubdomains = false)
-                        app.activityLog.reclassifyDomain(entry.domain, DnsAction.BLOCKED, DnsReason.USER_BLACKLIST, includeSubdomains = false)
-                        Toast.makeText(requireContext(), "Blacklisted exact: ${entry.domain}", Toast.LENGTH_SHORT).show()
-                    }
-                    6 -> {
-                        app.domainEngine.removeTemporaryAllow(entry.domain, includeSubdomains = true)
-                        app.configStore.addBlacklist(entry.domain, includeSubdomains = true)
-                        app.activityLog.reclassifyDomain(entry.domain, DnsAction.BLOCKED, DnsReason.USER_BLACKLIST, includeSubdomains = true)
-                        Toast.makeText(requireContext(), "Blacklisted *.${entry.domain}", Toast.LENGTH_SHORT).show()
-                    }
-                    7 -> DomainTesterDialog.show(requireContext(), app, entry.domain)
-                    8 -> {
+        StyledDialogHelper.showSingleChoice(
+            context = requireContext(),
+            theme = currentTheme,
+            title = row.displayDomain,
+            subtitle = "${entry.action.name} · ${entry.reason.name}",
+            headerPill = if (row.isFirstSeen) "NEW DOMAIN" else entry.queryType,
+            iconRes = R.drawable.ic_dns,
+            options = options,
+            selectedId = "",
+            instantSelect = true,
+            cancelButtonText = "Close",
+            onActionRowClick = { chosen ->
+                when (chosen.id) {
+                    "test" -> DomainTesterDialog.show(requireContext(), app, domain)
+                    "copy" -> {
                         val cm = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("domain", entry.domain))
-                        Toast.makeText(requireContext(), "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                        cm.setPrimaryClip(ClipData.newPlainText("domain", domain))
+                        Toast.makeText(requireContext(), "Copied: $domain", Toast.LENGTH_SHORT).show()
                     }
-                    9 -> if (hasControllableApp) {
+                }
+            },
+            onApply = { chosen ->
+                when (chosen.id) {
+                    "t5" -> {
+                        app.domainEngine.addTemporaryAllow(domain, 5)
+                        app.dnsCache.clear()
+                        app.activityLog.reclassifyDomain(domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
+                        Toast.makeText(requireContext(), "Temporarily allowed (5m): $domain", Toast.LENGTH_SHORT).show()
+                    }
+                    "t15" -> {
+                        app.domainEngine.addTemporaryAllow(domain, 15)
+                        app.dnsCache.clear()
+                        app.activityLog.reclassifyDomain(domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
+                        Toast.makeText(requireContext(), "Temporarily allowed (15m): $domain", Toast.LENGTH_SHORT).show()
+                    }
+                    "t60" -> {
+                        app.domainEngine.addTemporaryAllow(domain, 60)
+                        app.dnsCache.clear()
+                        app.activityLog.reclassifyDomain(domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
+                        Toast.makeText(requireContext(), "Temporarily allowed (60m): $domain", Toast.LENGTH_SHORT).show()
+                    }
+                    "wl_exact" -> {
+                        app.configStore.addWhitelist(domain, includeSubdomains = false)
+                        app.activityLog.reclassifyDomain(domain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, includeSubdomains = false)
+                        Toast.makeText(requireContext(), "Whitelisted exact: $domain", Toast.LENGTH_SHORT).show()
+                    }
+                    "wl_sub" -> {
+                        app.configStore.addWhitelist(rootDomain, includeSubdomains = true)
+                        app.activityLog.reclassifyDomain(rootDomain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, includeSubdomains = true)
+                        Toast.makeText(requireContext(), "Whitelisted *.$rootDomain", Toast.LENGTH_SHORT).show()
+                    }
+                    "bl_exact" -> {
+                        app.domainEngine.removeTemporaryAllow(domain, includeSubdomains = false)
+                        app.configStore.addBlacklist(domain, includeSubdomains = false)
+                        app.activityLog.reclassifyDomain(domain, DnsAction.BLOCKED, DnsReason.USER_BLACKLIST, includeSubdomains = false)
+                        Toast.makeText(requireContext(), "Blacklisted exact: $domain", Toast.LENGTH_SHORT).show()
+                    }
+                    "bl_sub" -> {
+                        app.domainEngine.removeTemporaryAllow(rootDomain, includeSubdomains = true)
+                        app.configStore.addBlacklist(rootDomain, includeSubdomains = true)
+                        app.activityLog.reclassifyDomain(rootDomain, DnsAction.BLOCKED, DnsReason.USER_BLACKLIST, includeSubdomains = true)
+                        Toast.makeText(requireContext(), "Blacklisted *.$rootDomain", Toast.LENGTH_SHORT).show()
+                    }
+                    "app_light" -> if (hasControllableApp) {
                         app.configStore.setAppPolicy(entry.appPackage, AppDnsPolicy.LIGHT)
                         if (!app.domainEngine.hasLightDatabaseOnDisk()) {
                             app.appScope.launch { app.listSyncManager.syncLightDatabase(forceDownload = true) }
                         }
-                        Toast.makeText(
-                            requireContext(),
-                            "${entry.appLabel.ifBlank { entry.appPackage }}: Light ad filtering enabled",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        Toast.makeText(requireContext(), "$appLabel: Light ad filtering enabled", Toast.LENGTH_SHORT).show()
                     }
-                    10 -> if (hasControllableApp) {
+                    "app_bypass" -> if (hasControllableApp) {
                         app.configStore.setAppPolicy(entry.appPackage, AppDnsPolicy.BYPASS)
                         NullShieldVpnService.reload(requireContext())
-                        Toast.makeText(
-                            requireContext(),
-                            "${entry.appLabel.ifBlank { entry.appPackage }} now bypasses filtering",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        Toast.makeText(requireContext(), "$appLabel now bypasses filtering", Toast.LENGTH_SHORT).show()
                     }
-                    11 -> if (hasControllableApp) {
+                    "app_block" -> if (hasControllableApp) {
                         app.configStore.setAppPolicy(entry.appPackage, AppDnsPolicy.BLOCK_ALL)
-                        Toast.makeText(
-                            requireContext(),
-                            "${entry.appLabel.ifBlank { entry.appPackage }}: DNS Kill-Switch enabled",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        Toast.makeText(requireContext(), "$appLabel: DNS Kill-Switch enabled", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
-            .show()
+        )
     }
 
     override fun onDestroyView() {
@@ -448,8 +549,8 @@ class LogsFragment : Fragment() {
     private class LogAdapter(
         private val themeProvider: () -> AppThemeSpec,
         private val iconResolver: (String) -> Drawable?,
-        private val onQuickAction: (DnsLogEntry) -> Unit,
-        private val onRowClick: (DnsLogEntry) -> Unit
+        private val onQuickAction: (DisplayRow) -> Unit,
+        private val onRowClick: (DisplayRow) -> Unit
     ) : ListAdapter<DisplayRow, LogAdapter.VH>(DIFF) {
 
         private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
@@ -466,15 +567,25 @@ class LogsFragment : Fragment() {
             val theme = themeProvider()
 
             holder.binding.root.background = ThemeStyler.cardDrawable(ctx, theme)
-            holder.binding.tvLogDomain.text = entry.domain
+            holder.binding.tvLogDomain.text = row.displayDomain
             holder.binding.tvLogDomain.setTextColor(theme.textPrimary)
 
             val ts = timeFmt.format(Date(entry.timestampMs))
             val appPart = if (entry.appLabel.isNotBlank()) " · ${entry.appLabel}" else ""
-            holder.binding.tvLogMeta.text = "$ts$appPart · ${entry.queryType} · ${entry.latencyMs}ms · ${entry.reason.name}"
+            val subPart = if (row.isRootGroup) " · ${row.subdomainCount} host${if (row.subdomainCount == 1) "" else "s"}" else ""
+            holder.binding.tvLogMeta.text = "$ts$appPart$subPart · ${entry.queryType} · ${entry.latencyMs}ms · ${entry.reason.name}"
             holder.binding.tvLogMeta.setTextColor(theme.textSecondary)
 
-            if (row.isGrouped && row.groupCount > 1) {
+            if (row.isFirstSeen) {
+                holder.binding.tvLogNewBadge.visibility = View.VISIBLE
+                val newBg = ColorUtils.blendARGB(theme.surface, theme.info, if (theme.isLight) 0.14f else 0.22f)
+                holder.binding.tvLogNewBadge.background = ThemeStyler.pillDrawable(ctx, theme, newBg, theme.info)
+                holder.binding.tvLogNewBadge.setTextColor(theme.info)
+            } else {
+                holder.binding.tvLogNewBadge.visibility = View.GONE
+            }
+
+            if (row.groupCount > 1) {
                 holder.binding.tvLogGroupCount.text = "×${row.groupCount}"
                 holder.binding.tvLogGroupCount.background = ThemeStyler.pillDrawable(ctx, theme)
                 holder.binding.tvLogGroupCount.setTextColor(theme.textPrimary)
@@ -493,20 +604,20 @@ class LogsFragment : Fragment() {
 
             if (entry.action == DnsAction.BLOCKED) {
                 holder.binding.viewStatusIndicator.setBackgroundColor(theme.danger)
-                holder.binding.btnQuickAction.text = "ALLOW"
+                holder.binding.btnQuickAction.text = if (row.isRootGroup) "ALLOW *" else "ALLOW"
                 val allowBg = ColorUtils.blendARGB(theme.surface, theme.accent, if (theme.isLight) 0.14f else 0.20f)
                 holder.binding.btnQuickAction.background = ThemeStyler.pillDrawable(ctx, theme, allowBg, theme.accent)
                 holder.binding.btnQuickAction.setTextColor(theme.accent)
             } else {
                 holder.binding.viewStatusIndicator.setBackgroundColor(theme.accent)
-                holder.binding.btnQuickAction.text = "BLOCK"
+                holder.binding.btnQuickAction.text = if (row.isRootGroup) "BLOCK *" else "BLOCK"
                 val blockBg = ColorUtils.blendARGB(theme.surface, theme.danger, if (theme.isLight) 0.14f else 0.20f)
                 holder.binding.btnQuickAction.background = ThemeStyler.pillDrawable(ctx, theme, blockBg, theme.danger)
                 holder.binding.btnQuickAction.setTextColor(theme.danger)
             }
 
-            holder.binding.btnQuickAction.setOnClickListener { onQuickAction(entry) }
-            holder.binding.root.setOnClickListener { onRowClick(entry) }
+            holder.binding.btnQuickAction.setOnClickListener { onQuickAction(row) }
+            holder.binding.root.setOnClickListener { onRowClick(row) }
         }
 
         class VH(val binding: ItemLogEntryBinding) : RecyclerView.ViewHolder(binding.root)

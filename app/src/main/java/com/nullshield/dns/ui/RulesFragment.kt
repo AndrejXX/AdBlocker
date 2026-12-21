@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.graphics.ColorUtils
@@ -158,6 +159,7 @@ class RulesFragment : Fragment() {
 
         domainAdapter = DomainRuleAdapter(
             themeProvider = { currentTheme },
+            onEditNote = { rule -> showEditRuleNoteDialog(rule) },
             onDelete = { rule ->
                 if (currentTab == RulesTab.WHITELIST) {
                     app.configStore.removeWhitelist(rule.domain)
@@ -199,14 +201,16 @@ class RulesFragment : Fragment() {
 
         binding.btnAddDomain.setOnClickListener {
             val raw = binding.etAddDomain.text?.toString() ?: ""
+            val note = binding.etAddDomainNote.text?.toString()?.trim() ?: ""
             val includeSub = binding.switchIncludeSubdomains.isChecked
             val ok = if (currentTab == RulesTab.WHITELIST) {
-                app.configStore.addWhitelist(raw, includeSub)
+                app.configStore.addWhitelist(raw, includeSub, note)
             } else {
-                app.configStore.addBlacklist(raw, includeSub)
+                app.configStore.addBlacklist(raw, includeSub, note)
             }
             if (ok) {
                 binding.etAddDomain.text?.clear()
+                binding.etAddDomainNote.text?.clear()
             } else {
                 Toast.makeText(
                     requireContext(),
@@ -293,50 +297,78 @@ class RulesFragment : Fragment() {
         }
     }
 
-    private fun showAppPolicyPickerDialog(entry: AppEntry, currentPolicy: AppDnsPolicy) {
+    private fun showEditRuleNoteDialog(rule: DomainRule) {
         val ctx = requireContext()
-        val supportsUid = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-        val lightLabel = if (supportsUid) {
-            "Light Filtering — HaGeZi Multi Light (ads only) + User Whitelist/Blacklist"
-        } else {
-            "Light Filtering — Requires Android 10+"
+        val isWhitelist = currentTab == RulesTab.WHITELIST
+        val input = EditText(ctx).apply {
+            hint = "Optional comment (e.g. banking app, telemetry)"
+            setText(rule.note)
+            setSingleLine(true)
+            setPadding(42, 28, 42, 28)
         }
-        val blockLabel = if (supportsUid) {
-            "Block All DNS (Kill-Switch) — No internet access for this app"
-        } else {
-            "Block All DNS (Kill-Switch) — Requires Android 10+"
-        }
-        val options = arrayOf(
-            "Full Filtering (Default) — All active lists, CNAME & Anti-DoH",
-            lightLabel,
-            "Bypass (Full Pass-through) — Exclude app from VPN tunnel",
-            blockLabel
-        )
-        val currentIdx = when (currentPolicy) {
-            AppDnsPolicy.FILTER -> 0
-            AppDnsPolicy.LIGHT -> 1
-            AppDnsPolicy.BYPASS -> 2
-            AppDnsPolicy.BLOCK_ALL -> 3
-        }
-
         MaterialAlertDialogBuilder(ctx)
-            .setTitle(entry.label)
-            .setSingleChoiceItems(options, currentIdx) { dialog, which ->
-                dialog.dismiss()
-                val nextPolicy = when (which) {
-                    1 -> AppDnsPolicy.LIGHT
-                    2 -> AppDnsPolicy.BYPASS
-                    3 -> AppDnsPolicy.BLOCK_ALL
-                    else -> AppDnsPolicy.FILTER
-                }
-                if (!supportsUid && (nextPolicy == AppDnsPolicy.LIGHT || nextPolicy == AppDnsPolicy.BLOCK_ALL)) {
-                    Toast.makeText(ctx, "Light & Block All modes require Android 10 or newer", Toast.LENGTH_LONG).show()
-                    return@setSingleChoiceItems
-                }
-                applyAppPolicy(entry, nextPolicy)
+            .setTitle("Note · ${rule.domain}")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                app.configStore.updateRuleNote(rule.domain, isWhitelist, input.text?.toString() ?: "")
+            }
+            .setNeutralButton("Clear") { _, _ ->
+                app.configStore.updateRuleNote(rule.domain, isWhitelist, "")
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun showAppPolicyPickerDialog(entry: AppEntry, currentPolicy: AppDnsPolicy) {
+        val ctx = requireContext()
+        val supportsUid = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        val options = listOf(
+            StyledOptionItem(
+                id = AppDnsPolicy.FILTER.name,
+                title = "Full Filtering",
+                description = "All active blocklists, CNAME cloaking & Anti-DoH",
+                topBadge = "DEFAULT",
+                topBadgeHighlight = true
+            ),
+            StyledOptionItem(
+                id = AppDnsPolicy.LIGHT.name,
+                title = "Light Filtering",
+                description = if (supportsUid) "HaGeZi Multi Light (ads only) + User rules" else "Requires Android 10+",
+                topBadge = "ADS ONLY"
+            ),
+            StyledOptionItem(
+                id = AppDnsPolicy.BYPASS.name,
+                title = "Bypass (Pass-through)",
+                description = "Exclude this app completely from VPN tunnel",
+                topBadge = "UNFILTERED"
+            ),
+            StyledOptionItem(
+                id = AppDnsPolicy.BLOCK_ALL.name,
+                title = "Block All DNS",
+                description = if (supportsUid) "Kill-Switch: no DNS / internet access for this app" else "Requires Android 10+",
+                topBadge = "KILL-SWITCH"
+            )
+        )
+
+        StyledDialogHelper.showSingleChoice(
+            context = ctx,
+            theme = currentTheme,
+            title = entry.label,
+            subtitle = entry.packageName,
+            headerPill = "APP POLICY",
+            iconRes = R.drawable.ic_shield_filled,
+            options = options,
+            selectedId = currentPolicy.name,
+            applyButtonText = "APPLY POLICY",
+            onApply = { chosen ->
+                val nextPolicy = runCatching { AppDnsPolicy.valueOf(chosen.id) }.getOrDefault(AppDnsPolicy.FILTER)
+                if (!supportsUid && (nextPolicy == AppDnsPolicy.LIGHT || nextPolicy == AppDnsPolicy.BLOCK_ALL)) {
+                    Toast.makeText(ctx, "Light & Block All modes require Android 10 or newer", Toast.LENGTH_LONG).show()
+                    return@showSingleChoice
+                }
+                applyAppPolicy(entry, nextPolicy)
+            }
+        )
     }
 
     private fun applyAppPolicy(entry: AppEntry, nextPolicy: AppDnsPolicy) {
@@ -514,6 +546,7 @@ class RulesFragment : Fragment() {
 
     private class DomainRuleAdapter(
         private val themeProvider: () -> AppThemeSpec,
+        private val onEditNote: (DomainRule) -> Unit,
         private val onDelete: (DomainRule) -> Unit
     ) : ListAdapter<DomainRowModel, DomainRuleAdapter.VH>(DIFF) {
 
@@ -550,6 +583,14 @@ class RulesFragment : Fragment() {
                     holder.binding.tvRuleScope.text = "Regex pattern"
                 }
             }
+            if (rule.note.isNotBlank()) {
+                holder.binding.tvRuleNote.visibility = View.VISIBLE
+                holder.binding.tvRuleNote.text = "Note: ${rule.note}"
+                holder.binding.tvRuleNote.setTextColor(theme.info)
+            } else {
+                holder.binding.tvRuleNote.visibility = View.GONE
+            }
+            holder.binding.root.setOnClickListener { onEditNote(rule) }
             holder.binding.btnDeleteRule.setOnClickListener { onDelete(rule) }
         }
 

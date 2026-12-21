@@ -137,4 +137,10 @@
     <string name="show_notif_status_label">Show Status in Notification</string>
     <string name="notif_channel_status">NullShield Protection Status</string>
     <string name="notif_channel_silent">NullShield Silent Tunnel</string>
+    <string name="tile_pause_5m_label">Pause 5m</string>
+    <string name="add_domain_note_hint">Optional note (e.g. banking app, Xiaomi telemetry)</string>
+    <string name="dns_benchmark_label">DNS Speed Benchmark</string>
+    <string name="tld_blocker_label">Block Risky TLDs (.top, .xyz, .zip)</string>
+    <string name="network_auto_profile_label">Auto-Profile (Wi-Fi / Mobile)</string>
+    <string name="auto_backup_label">Auto JSON Backup</string>
 </resources>

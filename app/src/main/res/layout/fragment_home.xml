@@ -898,6 +898,7 @@
                     style="@style/BaMonoCounter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
                     android:background="@drawable/bg_pill_neutral"
                     android:clickable="true"
                     android:focusable="true"
@@ -905,6 +906,22 @@
                     android:paddingVertical="4dp"
                     android:tag="pill"
                     android:text="7D"
+                    android:textColor="@color/ba_text_secondary"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnChart30d"
+                    style="@style/BaMonoCounter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_pill_neutral"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingHorizontal="9dp"
+                    android:paddingVertical="4dp"
+                    android:tag="pill"
+                    android:text="30D"
                     android:textColor="@color/ba_text_secondary"
                     android:textSize="10sp"
                     android:textStyle="bold" />

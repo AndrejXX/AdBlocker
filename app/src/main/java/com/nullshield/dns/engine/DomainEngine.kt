@@ -78,7 +78,8 @@ private data class UserRulesSnapshot(
     val rewriteMap: Map<String, DnsRewriteRule> = emptyMap(),
     val antiDohBypassEnabled: Boolean = false,
     val safeSearchEnabled: Boolean = false,
-    val youtubeRestrictedEnabled: Boolean = false
+    val youtubeRestrictedEnabled: Boolean = false,
+    val blockedTlds: Set<String> = emptySet()
 )
 
 class DomainEngine(private val context: Context) {
@@ -234,7 +235,8 @@ class DomainEngine(private val context: Context) {
                 rewriteMap = rwMap,
                 antiDohBypassEnabled = config.antiDohBypassEnabled,
                 safeSearchEnabled = config.safeSearchEnabled,
-                youtubeRestrictedEnabled = config.youtubeRestrictedEnabled
+                youtubeRestrictedEnabled = config.youtubeRestrictedEnabled,
+                blockedTlds = config.blockedTlds
             )
         )
     }
@@ -386,6 +388,13 @@ class DomainEngine(private val context: Context) {
             return EvalDecision(DnsAction.BLOCKED, DnsReason.SCHEDULE_BLOCK)
         }
 
+        if (user.blockedTlds.isNotEmpty()) {
+            val tld = extractTld(domain)
+            if (tld != null && tld in user.blockedTlds) {
+                return EvalDecision(DnsAction.BLOCKED, DnsReason.TLD_BLOCK)
+            }
+        }
+
         val db = compiledRef.get()
         if (db.totalBlockedRules == 0) {
             return EvalDecision(DnsAction.ALLOWED, DnsReason.DEFAULT)
@@ -530,6 +539,14 @@ class DomainEngine(private val context: Context) {
             }
         }
 
+        if (user.blockedTlds.isNotEmpty()) {
+            val tld = extractTld(domain)
+            if (tld != null && tld in user.blockedTlds) {
+                val us = (System.nanoTime() - startNs) / 1000L
+                return RuleTestResult(domain, DnsAction.BLOCKED, DnsReason.TLD_BLOCK, "TLD Block: *.$tld", us)
+            }
+        }
+
         val db = compiledRef.get()
         if (db.totalBlockedRules > 0) {
             matchesSuffixCompact(domain, db.wildcardExceptions)?.let { exMatch ->
@@ -648,8 +665,36 @@ class DomainEngine(private val context: Context) {
         }
     }
 
+    private fun extractTld(domain: String): String? {
+        val lastDot = domain.lastIndexOf('.')
+        if (lastDot < 0 || lastDot + 1 >= domain.length) return null
+        return domain.substring(lastDot + 1)
+    }
+
     companion object {
         private const val MAGIC = 0x4E534431
         private const val FORMAT_VERSION = 1
+
+        private val TWO_PART_SUFFIXES = setOf(
+            "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk",
+            "com.au", "net.au", "org.au", "com.br", "com.mx",
+            "co.jp", "ne.jp", "or.jp", "co.kr", "com.cn",
+            "com.tw", "com.hk", "co.in", "co.nz", "co.za",
+            "com.hr", "from.hr", "iz.hr", "com.tr", "com.ua",
+            "com.pl", "com.es", "com.sg", "com.my", "com.ar"
+        )
+
+        fun extractRootDomain(rawDomain: String): String {
+            val domain = rawDomain.trim().trimEnd('.').lowercase(Locale.ROOT)
+            if (domain.isEmpty()) return ""
+            val parts = domain.split('.')
+            if (parts.size <= 2) return domain
+            val lastTwo = "${parts[parts.size - 2]}.${parts[parts.size - 1]}"
+            return if (lastTwo in TWO_PART_SUFFIXES && parts.size >= 3) {
+                "${parts[parts.size - 3]}.$lastTwo"
+            } else {
+                lastTwo
+            }
+        }
     }
 }

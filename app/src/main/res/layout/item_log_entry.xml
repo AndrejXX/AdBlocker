@@ -48,6 +48,21 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/tvLogNewBadge"
+                style="@style/BaMonoCounter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_pill_neutral"
+                android:paddingHorizontal="5dp"
+                android:paddingVertical="2dp"
+                android:text="NEW"
+                android:textColor="@color/ba_blue"
+                android:textSize="9sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/tvLogGroupCount"
                 style="@style/BaMonoCounter"
                 android:layout_width="wrap_content"

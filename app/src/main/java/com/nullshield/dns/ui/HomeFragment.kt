@@ -68,7 +68,7 @@ class HomeFragment : Fragment() {
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     private var showInsightApps = false
-    private var showChart7d = false
+    private var chartRangeMode = 0 // 0=24H, 1=7D, 2=30D
     private var currentStormApp: RetryStormAlert? = null
 
     private var lastThemeId: String = ""
@@ -116,9 +116,17 @@ class HomeFragment : Fragment() {
             PowerButtonPickerDialog.show(
                 context = requireContext(),
                 theme = AppThemeCatalog.byId(cfg.themeId),
-                currentStyleId = cfg.powerButtonStyleId
-            ) { style ->
-                app.configStore.update { cur -> cur.copy(powerButtonStyleId = style.id) }
+                currentStyleId = cfg.powerButtonStyleId,
+                currentSpeedId = cfg.powerButtonSpeed,
+                currentIconId = cfg.powerButtonIcon
+            ) { style, speed, icon ->
+                app.configStore.update { cur ->
+                    cur.copy(
+                        powerButtonStyleId = style.id,
+                        powerButtonSpeed = speed.id,
+                        powerButtonIcon = icon.id
+                    )
+                }
             }
             true
         }
@@ -185,12 +193,17 @@ class HomeFragment : Fragment() {
         }
 
         binding.btnChart24h.setOnClickListener {
-            showChart7d = false
+            chartRangeMode = 0
             renderChart(app.activityLog.stats.value, activeTheme())
         }
 
         binding.btnChart7d.setOnClickListener {
-            showChart7d = true
+            chartRangeMode = 1
+            renderChart(app.activityLog.stats.value, activeTheme())
+        }
+
+        binding.btnChart30d.setOnClickListener {
+            chartRangeMode = 2
             renderChart(app.activityLog.stats.value, activeTheme())
         }
 
@@ -393,32 +406,70 @@ class HomeFragment : Fragment() {
 
     private fun showQuickProfileDialog() {
         val ctx = requireContext()
-        val current = app.configStore.current.profile
-        val options = arrayOf(
-            "Light (StevenBlack + Peter Lowe)",
-            "Balanced (HaGeZi Normal + Threat Intel + Xiaomi)",
-            "Strict (HaGeZi Pro + Threat Intel + OISD Big + AdGuard)",
-            "Manage Custom Lists (Open Filters)…"
-        )
-        val selectedIdx = when (current) {
-            FilterProfile.LIGHT -> 0
-            FilterProfile.BALANCED -> 1
-            FilterProfile.STRICT -> 2
-            FilterProfile.CUSTOM -> 3
+        val cfg = app.configStore.current
+        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val rulesCount = app.domainEngine.compiledRuleCount.takeIf { it > 0 } ?: cfg.compiledRuleCount
+        val balancedRulesLabel = if (cfg.profile == FilterProfile.BALANCED && rulesCount > 0) {
+            "• ${numFmt.format(rulesCount)} RULES"
+        } else {
+            "• ~470,000 RULES"
         }
-        MaterialAlertDialogBuilder(ctx)
-            .setTitle("Filter Profile")
-            .setSingleChoiceItems(options, selectedIdx) { dialog, which ->
-                dialog.dismiss()
-                when (which) {
-                    0 -> switchProfile(FilterProfile.LIGHT)
-                    1 -> switchProfile(FilterProfile.BALANCED)
-                    2 -> switchProfile(FilterProfile.STRICT)
-                    3 -> (activity as? MainActivity)?.navigateToTab(MainActivity.TAB_FILTERS)
+
+        val options = listOf(
+            StyledOptionItem(
+                id = FilterProfile.LIGHT.name,
+                title = "Light",
+                subtitle = "(StevenBlack + Peter Lowe)",
+                description = "Essential protection · minimal battery & memory footprint",
+                topBadge = "• ~154,000 RULES"
+            ),
+            StyledOptionItem(
+                id = FilterProfile.BALANCED.name,
+                title = "Balanced",
+                subtitle = "(HaGeZi Normal + Threat Intel + Xiaomi)",
+                description = "Optimal ad & telemetry blocking · recommended for daily use",
+                topBadge = "RECOMMENDED",
+                topBadgeHighlight = true,
+                tag1 = balancedRulesLabel,
+                tag2 = "ZERO BREAKAGE"
+            ),
+            StyledOptionItem(
+                id = FilterProfile.STRICT.name,
+                title = "Strict",
+                subtitle = "(HaGeZi Pro + Threat Intel + OISD Big + AdGuard)",
+                description = "Maximum privacy & threat defense · aggressive blocking",
+                topBadge = "• 1.2M+ RULES"
+            ),
+            StyledOptionItem(
+                id = FilterProfile.CUSTOM.name,
+                title = "Manage Custom Lists",
+                description = "Import, configure, or toggle your own blocklists",
+                isActionRow = true,
+                actionHint = "(Open Filters)",
+                actionIconRes = R.drawable.ic_nav_settings
+            )
+        )
+
+        StyledDialogHelper.showSingleChoice(
+            context = ctx,
+            theme = theme,
+            title = "Filter Profile",
+            subtitle = "SELECT PROTECTION LEVEL",
+            headerPill = "4 MODES AVAILABLE",
+            iconRes = R.drawable.ic_shield_filled,
+            options = options,
+            selectedId = cfg.profile.name,
+            applyButtonText = "APPLY PROFILE",
+            onActionRowClick = {
+                (activity as? MainActivity)?.navigateToTab(MainActivity.TAB_FILTERS)
+            },
+            onApply = { chosen ->
+                val target = runCatching { FilterProfile.valueOf(chosen.id) }.getOrNull()
+                if (target != null && target != FilterProfile.CUSTOM) {
+                    switchProfile(target)
                 }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        )
     }
 
     private fun switchProfile(profile: FilterProfile) {
@@ -604,12 +655,25 @@ class HomeFragment : Fragment() {
     }
 
     private fun renderChart(st: StatsSnapshot, theme: AppThemeSpec) {
-        binding.btnChart24h.setTextColor(if (!showChart7d) theme.accent else theme.textSecondary)
-        binding.btnChart7d.setTextColor(if (showChart7d) theme.accent else theme.textSecondary)
-        if (showChart7d) {
-            binding.hourlyChart.setDailyData(st.dailyTrend7d, theme)
-        } else {
-            binding.hourlyChart.setData(st.hourlyBlocked, st.hourlyAllowed, theme)
+        binding.btnChart24h.setTextColor(if (chartRangeMode == 0) theme.accent else theme.textSecondary)
+        binding.btnChart7d.setTextColor(if (chartRangeMode == 1) theme.accent else theme.textSecondary)
+        binding.btnChart30d.setTextColor(if (chartRangeMode == 2) theme.accent else theme.textSecondary)
+        when (chartRangeMode) {
+            1 -> {
+                binding.hourlyChart.setDailyData(st.dailyTrend7d, theme)
+                binding.tvBlockedWeek.text = "7d: ${numFmt.format(st.blockedWeek)} (~${formatBytes(st.estimatedDataSavedWeekBytes)})"
+                binding.tvTotalWeek.text = "7d: ${numFmt.format(st.totalQueriesWeek)}"
+            }
+            2 -> {
+                binding.hourlyChart.setMonthlyData(st.dailyTrend30d, theme)
+                binding.tvBlockedWeek.text = "30d: ${numFmt.format(st.blockedMonth)} (~${formatBytes(st.estimatedDataSavedMonthBytes)})"
+                binding.tvTotalWeek.text = "30d: ${numFmt.format(st.totalQueriesMonth)}"
+            }
+            else -> {
+                binding.hourlyChart.setData(st.hourlyBlocked, st.hourlyAllowed, theme)
+                binding.tvBlockedWeek.text = "7d: ${numFmt.format(st.blockedWeek)} (~${formatBytes(st.estimatedDataSavedWeekBytes)})"
+                binding.tvTotalWeek.text = "7d: ${numFmt.format(st.totalQueriesWeek)}"
+            }
         }
     }
 
@@ -701,8 +765,8 @@ class HomeFragment : Fragment() {
         binding.tvBentoStatusHeader.setTextColor(ringColor)
         binding.tvBentoStatusSubtitle.text = subtitleText
 
-        binding.powerShieldView.configure(theme, ringColor, isActiveShield, cfg.powerButtonStyleId)
-        binding.powerShieldBento.configure(theme, ringColor, isActiveShield, cfg.powerButtonStyleId)
+        binding.powerShieldView.configure(theme, ringColor, isActiveShield, cfg.powerButtonStyleId, cfg.powerButtonSpeed, cfg.powerButtonIcon)
+        binding.powerShieldBento.configure(theme, ringColor, isActiveShield, cfg.powerButtonStyleId, cfg.powerButtonSpeed, cfg.powerButtonIcon)
         updateUptimeLabel(rt, cfg)
     }
 
@@ -793,44 +857,52 @@ class HomeFragment : Fragment() {
                 Toast.makeText(requireContext(), "Allowed: ${entry.domain}", Toast.LENGTH_SHORT).show()
             }
             row.root.setOnClickListener {
-                val opts = arrayOf(
-                    "Temporary allow 5 min",
-                    "Temporary allow 15 min",
-                    "Temporary allow 60 min",
-                    "Allow permanently (Whitelist)",
-                    "Test rule"
+                val options = listOf(
+                    StyledOptionItem("t5", "Temporary allow 5 min", description = "Auto-expires after 5 minutes", topBadge = "TEMP"),
+                    StyledOptionItem("t15", "Temporary allow 15 min", description = "Auto-expires after 15 minutes", topBadge = "TEMP"),
+                    StyledOptionItem("t60", "Temporary allow 60 min", description = "Auto-expires after 1 hour", topBadge = "TEMP"),
+                    StyledOptionItem("wl", "Allow permanently (Whitelist)", description = "Always bypass blocklists for this domain", topBadge = "EXACT", topBadgeHighlight = true),
+                    StyledOptionItem("test", "Test rule", description = "Inspect which list or rule matched", isActionRow = true, actionIconRes = R.drawable.ic_dns)
                 )
-                MaterialAlertDialogBuilder(requireContext())
-                    .setTitle(entry.domain)
-                    .setItems(opts) { _, which ->
-                        when (which) {
-                            0 -> {
+                StyledDialogHelper.showSingleChoice(
+                    context = requireContext(),
+                    theme = activeTheme(),
+                    title = entry.domain,
+                    subtitle = "BLOCKED · ${entry.reason.name}",
+                    iconRes = R.drawable.ic_shield_filled,
+                    options = options,
+                    selectedId = "",
+                    cancelButtonText = "Close",
+                    instantSelect = true,
+                    onActionRowClick = { DomainTesterDialog.show(requireContext(), app, entry.domain) },
+                    onApply = { chosen ->
+                        when (chosen.id) {
+                            "t5" -> {
                                 app.domainEngine.addTemporaryAllow(entry.domain, 5)
                                 app.dnsCache.clear()
                                 app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
                                 Toast.makeText(requireContext(), "Allowed for 5m: ${entry.domain}", Toast.LENGTH_SHORT).show()
                             }
-                            1 -> {
+                            "t15" -> {
                                 app.domainEngine.addTemporaryAllow(entry.domain, 15)
                                 app.dnsCache.clear()
                                 app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
                                 Toast.makeText(requireContext(), "Allowed for 15m: ${entry.domain}", Toast.LENGTH_SHORT).show()
                             }
-                            2 -> {
+                            "t60" -> {
                                 app.domainEngine.addTemporaryAllow(entry.domain, 60)
                                 app.dnsCache.clear()
                                 app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
                                 Toast.makeText(requireContext(), "Allowed for 60m: ${entry.domain}", Toast.LENGTH_SHORT).show()
                             }
-                            3 -> {
+                            "wl" -> {
                                 app.configStore.addWhitelist(entry.domain, includeSubdomains = false)
                                 app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, includeSubdomains = false)
                                 Toast.makeText(requireContext(), "Whitelisted: ${entry.domain}", Toast.LENGTH_SHORT).show()
                             }
-                            4 -> DomainTesterDialog.show(requireContext(), app, entry.domain)
                         }
                     }
-                    .show()
+                )
             }
             binding.containerRecentBlocked.addView(row.root)
         }

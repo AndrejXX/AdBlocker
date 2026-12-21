@@ -19,8 +19,10 @@ class HourlyChartView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
+    private enum class ChartRange { HOURS_24, DAYS_7, DAYS_30 }
+
     private var theme: AppThemeSpec = AppThemeCatalog.byId(AppThemeCatalog.DEFAULT_THEME_ID)
-    private var showSevenDayMode = false
+    private var chartRange = ChartRange.HOURS_24
     private var blockedData: List<Long> = List(24) { 0L }
     private var allowedData: List<Long> = List(24) { 0L }
     private var dailyPoints: List<DailyTrendPoint> = emptyList()
@@ -47,7 +49,7 @@ class HourlyChartView @JvmOverloads constructor(
 
     fun setData(blocked: List<Long>, allowed: List<Long>, spec: AppThemeSpec) {
         applyPalette(spec)
-        showSevenDayMode = false
+        chartRange = ChartRange.HOURS_24
         blockedData = if (blocked.size == 24) blocked else List(24) { 0L }
         allowedData = if (allowed.size == 24) allowed else List(24) { 0L }
         invalidate()
@@ -55,7 +57,14 @@ class HourlyChartView @JvmOverloads constructor(
 
     fun setDailyData(points: List<DailyTrendPoint>, spec: AppThemeSpec) {
         applyPalette(spec)
-        showSevenDayMode = true
+        chartRange = ChartRange.DAYS_7
+        dailyPoints = points
+        invalidate()
+    }
+
+    fun setMonthlyData(points: List<DailyTrendPoint>, spec: AppThemeSpec) {
+        applyPalette(spec)
+        chartRange = ChartRange.DAYS_30
         dailyPoints = points
         invalidate()
     }
@@ -74,10 +83,10 @@ class HourlyChartView @JvmOverloads constructor(
         val topPad = 4f * dp
         val chartHeight = (h - bottomLabelHeight - topPad).coerceAtLeast(12f * dp)
 
-        if (showSevenDayMode) {
-            drawSevenDayBars(canvas, w, h, dp, topPad, chartHeight)
-        } else {
-            drawHourlyBars(canvas, w, h, dp, topPad, chartHeight)
+        when (chartRange) {
+            ChartRange.HOURS_24 -> drawHourlyBars(canvas, w, h, dp, topPad, chartHeight)
+            ChartRange.DAYS_7 -> drawDailyBars(canvas, w, h, dp, topPad, chartHeight, expectedCount = 7, sparseLabels = false)
+            ChartRange.DAYS_30 -> drawDailyBars(canvas, w, h, dp, topPad, chartHeight, expectedCount = 30, sparseLabels = true)
         }
     }
 
@@ -126,17 +135,34 @@ class HourlyChartView @JvmOverloads constructor(
         }
     }
 
-    private fun drawSevenDayBars(canvas: Canvas, w: Float, h: Float, dp: Float, topPad: Float, chartHeight: Float) {
-        val points = if (dailyPoints.size == 7) dailyPoints else List(7) { DailyTrendPoint("-", 0L, 0L) }
+    private fun drawDailyBars(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        dp: Float,
+        topPad: Float,
+        chartHeight: Float,
+        expectedCount: Int,
+        sparseLabels: Boolean
+    ) {
+        val points = if (dailyPoints.size == expectedCount) {
+            dailyPoints
+        } else {
+            List(expectedCount) { DailyTrendPoint("-", 0L, 0L) }
+        }
         var maxTotal = 1L
         for (p in points) {
             val sum = p.blocked + p.allowed
             if (sum > maxTotal) maxTotal = sum
         }
 
-        val slotW = w / 7f
-        val barW = (slotW * 0.42f).coerceIn(10f * dp, 22f * dp)
-        val radius = if (theme.cardCornerDp <= 8f) 2f * dp else 5f * dp
+        val slotW = w / expectedCount.toFloat()
+        val barW = if (sparseLabels) {
+            (slotW * 0.66f).coerceIn(2.5f * dp, 9f * dp)
+        } else {
+            (slotW * 0.42f).coerceIn(10f * dp, 22f * dp)
+        }
+        val radius = if (sparseLabels || theme.cardCornerDp <= 8f) 2f * dp else 5f * dp
 
         points.forEachIndexed { idx, p ->
             val left = idx * slotW + (slotW - barW) / 2f
@@ -148,20 +174,23 @@ class HourlyChartView @JvmOverloads constructor(
 
             val total = p.blocked + p.allowed
             if (total > 0L) {
-                val totalH = ((total.toFloat() / maxTotal.toFloat()) * chartHeight).coerceAtLeast(4f * dp)
+                val totalH = ((total.toFloat() / maxTotal.toFloat()) * chartHeight).coerceAtLeast(3f * dp)
                 rect.set(left, bottom - totalH, right, bottom)
                 canvas.drawRoundRect(rect, radius, radius, allowedPaint)
 
                 if (p.blocked > 0L) {
-                    val blockedH = ((p.blocked.toFloat() / maxTotal.toFloat()) * chartHeight).coerceAtLeast(4f * dp)
+                    val blockedH = ((p.blocked.toFloat() / maxTotal.toFloat()) * chartHeight).coerceAtLeast(3f * dp)
                     rect.set(left, bottom - blockedH, right, bottom)
                     canvas.drawRoundRect(rect, radius, radius, blockedPaint)
                 }
             }
 
-            val cx = idx * slotW + slotW / 2f
-            val paint = if (idx == points.lastIndex) activeLabelPaint else labelPaint
-            canvas.drawText(p.dayLabel, cx, h - 2f * dp, paint)
+            val showLabel = !sparseLabels || idx == 0 || idx == 7 || idx == 14 || idx == 21 || idx == points.lastIndex
+            if (showLabel) {
+                val cx = idx * slotW + slotW / 2f
+                val paint = if (idx == points.lastIndex) activeLabelPaint else labelPaint
+                canvas.drawText(p.dayLabel, cx, h - 2f * dp, paint)
+            }
         }
     }
 }

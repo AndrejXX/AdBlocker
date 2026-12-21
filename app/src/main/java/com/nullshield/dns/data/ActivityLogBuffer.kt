@@ -56,6 +56,7 @@ class ActivityLogBuffer(
     private val domainBlockCounts = HashMap<String, Long>()
     private val appBlockCounts = HashMap<String, Long>()
     private val appLabels = HashMap<String, String>()
+    private val seenDomains = LinkedHashSet<String>(1024)
 
     private val appRecentBlockedTimestamps = HashMap<String, ArrayDeque<Long>>()
     private val dismissedStormApps = HashMap<String, Long>()
@@ -89,23 +90,35 @@ class ActivityLogBuffer(
         appLabel: String = ""
     ) {
         val nowMs = System.currentTimeMillis()
-        val entry = DnsLogEntry(
-            id = idGen.getAndIncrement(),
-            timestampMs = nowMs,
-            domain = domain,
-            queryType = queryType,
-            action = action,
-            reason = reason,
-            latencyMs = latencyMs,
-            appPackage = appPackage,
-            appLabel = appLabel
-        )
-
         var snapshotList: List<DnsLogEntry>? = null
         var statsSnap: StatsSnapshot? = null
         var jsonToPersist: String? = null
 
         synchronized(lock) {
+            val normDomain = domain.trimEnd('.').lowercase(Locale.ROOT)
+            val isFirstSeen = if (normDomain.isNotEmpty() && !seenDomains.contains(normDomain)) {
+                if (seenDomains.size >= MAX_SEEN_DOMAINS) {
+                    val iter = seenDomains.iterator()
+                    repeat(500) { if (iter.hasNext()) { iter.next(); iter.remove() } }
+                }
+                seenDomains.add(normDomain)
+                true
+            } else {
+                false
+            }
+
+            val entry = DnsLogEntry(
+                id = idGen.getAndIncrement(),
+                timestampMs = nowMs,
+                domain = domain,
+                queryType = queryType,
+                action = action,
+                reason = reason,
+                latencyMs = latencyMs,
+                appPackage = appPackage,
+                appLabel = appLabel,
+                isFirstSeen = isFirstSeen
+            )
             if (nowMs >= nextDayStartMs) {
                 val today = LocalDate.now().toString()
                 if (today != currentDay) {
@@ -250,6 +263,7 @@ class ActivityLogBuffer(
             appBlockCounts.clear()
             appLabels.clear()
             appRecentBlockedTimestamps.clear()
+            seenDomains.clear()
             activeStormAlert = null
             serializeStatsLocked().toString()
         }
@@ -349,7 +363,7 @@ class ActivityLogBuffer(
     }
 
     private fun pruneOldDaysLocked() {
-        val cutoff = LocalDate.now().minusDays(6).toString()
+        val cutoff = LocalDate.now().minusDays(29).toString()
         val iter = dailyHistory.keys.iterator()
         while (iter.hasNext()) {
             val k = iter.next()
@@ -377,19 +391,26 @@ class ActivityLogBuffer(
 
     private fun buildStatsLocked(): StatsSnapshot {
         pruneOldDaysLocked()
+        val todayDate = LocalDate.now()
+        val weekCutoff = todayDate.minusDays(6).toString()
+
         var weekBlocked = 0L
         var weekTotal = 0L
-        for (v in dailyHistory.values) {
-            weekBlocked += v.blocked
-            weekTotal += v.total
+        var monthBlocked = 0L
+        var monthTotal = 0L
+        for ((dayKey, v) in dailyHistory) {
+            monthBlocked += v.blocked
+            monthTotal += v.total
+            if (dayKey >= weekCutoff) {
+                weekBlocked += v.blocked
+                weekTotal += v.total
+            }
         }
 
-        val todayDate = LocalDate.now()
         val trend7d = ArrayList<DailyTrendPoint>(7)
         for (offset in 6 downTo 0) {
             val d = todayDate.minusDays(offset.toLong())
-            val key = d.toString()
-            val totals = dailyHistory[key]
+            val totals = dailyHistory[d.toString()]
             val blk = totals?.blocked ?: 0L
             val tot = totals?.total ?: 0L
             val alw = (tot - blk).coerceAtLeast(0L)
@@ -397,14 +418,24 @@ class ActivityLogBuffer(
             trend7d.add(DailyTrendPoint(label, blk, alw))
         }
 
+        val trend30d = ArrayList<DailyTrendPoint>(30)
+        for (offset in 29 downTo 0) {
+            val d = todayDate.minusDays(offset.toLong())
+            val totals = dailyHistory[d.toString()]
+            val blk = totals?.blocked ?: 0L
+            val tot = totals?.total ?: 0L
+            val alw = (tot - blk).coerceAtLeast(0L)
+            trend30d.add(DailyTrendPoint(d.dayOfMonth.toString(), blk, alw))
+        }
+
         val topDomains = domainBlockCounts.entries
             .sortedByDescending { it.value }
-            .take(5)
+            .take(8)
             .map { TopCounterItem(it.key, it.key, it.value) }
 
         val topApps = appBlockCounts.entries
             .sortedByDescending { it.value }
-            .take(5)
+            .take(8)
             .map { TopCounterItem(it.key, appLabels[it.key] ?: it.key, it.value) }
 
         return StatsSnapshot(
@@ -412,12 +443,15 @@ class ActivityLogBuffer(
             totalQueriesToday = totalQueriesToday,
             blockedWeek = weekBlocked,
             totalQueriesWeek = weekTotal,
+            blockedMonth = monthBlocked,
+            totalQueriesMonth = monthTotal,
             cacheHitsToday = cacheHitsToday,
             cacheLookupsToday = cacheLookupsToday,
             lastLatencyMs = lastLatencyMs,
             hourlyBlocked = hourlyBlocked.toList(),
             hourlyAllowed = hourlyAllowed.toList(),
             dailyTrend7d = trend7d,
+            dailyTrend30d = trend30d,
             topBlockedDomains = topDomains,
             topTrackerApps = topApps,
             retryStormAlert = activeStormAlert
@@ -469,6 +503,13 @@ class ActivityLogBuffer(
             topAppArr.put(o)
         }
         obj.put("topApps", topAppArr)
+        val seenArr = JSONArray()
+        val skip = (seenDomains.size - 2500).coerceAtLeast(0)
+        var idx = 0
+        for (d in seenDomains) {
+            if (idx++ >= skip) seenArr.put(d)
+        }
+        obj.put("seenDomains", seenArr)
         return obj
     }
 
@@ -532,6 +573,13 @@ class ActivityLogBuffer(
                     }
                 }
 
+                val seenArr = obj.optJSONArray("seenDomains")
+                if (seenArr != null) {
+                    for (i in 0 until seenArr.length()) {
+                        val d = seenArr.optString(i).trim().lowercase(Locale.ROOT)
+                        if (d.isNotEmpty()) seenDomains.add(d)
+                    }
+                }
                 _stats.value = buildStatsLocked()
             }
         } catch (_: Exception) {
@@ -540,5 +588,6 @@ class ActivityLogBuffer(
 
     companion object {
         private const val RETRY_STORM_THRESHOLD = 50
+        private const val MAX_SEEN_DOMAINS = 6000
     }
 }

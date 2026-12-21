@@ -169,6 +169,22 @@
                     android:includeFontPadding="false" />
             </LinearLayout>
 
+            <EditText
+                android:id="@+id/etAddDomainNote"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_ba_input"
+                android:hint="@string/add_domain_note_hint"
+                android:imeOptions="actionDone"
+                android:inputType="textCapSentences"
+                android:maxLength="120"
+                android:paddingHorizontal="12dp"
+                android:singleLine="true"
+                android:textColor="@color/ba_text_primary"
+                android:textColorHint="@color/ba_text_tertiary"
+                android:textSize="12sp" />
+
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/switchIncludeSubdomains"
                 android:layout_width="match_parent"

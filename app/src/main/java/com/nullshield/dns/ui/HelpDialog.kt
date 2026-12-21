@@ -14,6 +14,22 @@ object HelpDialog {
     }
 
     // --- SETTINGS: APPEARANCE ---
+    const val DNS_BENCHMARK_TITLE = "DNS Speed Benchmark"
+    const val DNS_BENCHMARK_MSG =
+        "Measures real-time DNS latency across all built-in and custom DoH, DoT, and UDP servers in parallel on your current network, ranks them fastest-first, and lets you apply the winner with one tap."
+
+    const val TLD_BLOCKER_TITLE = "Block High-Risk TLDs"
+    const val TLD_BLOCKER_MSG =
+        "Instantly blocks entire top-level domains heavily abused for ads, spam, and phishing (.top, .xyz, .click, .zip, .mov, etc.) using O(1) suffix matching with zero memory overhead. Your Whitelist and Temporary Allow always take priority."
+
+    const val NETWORK_PROFILE_TITLE = "Auto-Profile (Wi-Fi / Mobile)"
+    const val NETWORK_PROFILE_MSG =
+        "Automatically switches your active Filter Profile (Light, Balanced, or Strict) whenever your phone moves between Wi-Fi and Mobile Data — e.g. Strict on cellular to save data, Balanced on Wi-Fi."
+
+    const val AUTO_BACKUP_TITLE = "Auto JSON Backup"
+    const val AUTO_BACKUP_MSG =
+        "Automatically writes an updated JSON backup of your settings, theme, button style, and whitelist/blacklist rules to a chosen file whenever you make changes."
+
     const val POWER_BUTTON_STYLE_TITLE = "Power Button Animation (20 Styles)"
     const val POWER_BUTTON_STYLE_MSG =
         "Choose from 20 distinct real-time Canvas animations for the center Power Button on the Home screen (Radar HUD, Plasma Pulse, Orbital Satellites, Hex Reactor, Sonic Equalizer, Quantum Atom, Chrono Gear, and more).\n\n" +

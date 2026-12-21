@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
 import com.nullshield.dns.data.ActivityLogBuffer
 import com.nullshield.dns.data.ConfigStore
 import com.nullshield.dns.engine.DnsCache
@@ -16,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.PrintWriter
@@ -90,6 +92,8 @@ class NullShieldApp : Application() {
             var prevHttpsSvcb = configStore.current.blockHttpsSvcb
             var prevSchedEnabled = configStore.current.scheduleEnabled
             var prevSchedServices = configStore.current.scheduleServiceIds
+            var prevBlockedTlds = configStore.current.blockedTlds
+            var lastBackupFingerprint = computeBackupFingerprint(configStore.current)
 
             configStore.config.collectLatest { cfg ->
                 domainEngine.updateUserRules(cfg)
@@ -107,7 +111,8 @@ class NullShieldApp : Application() {
                     cfg.youtubeRestrictedEnabled != prevYtRestrict ||
                     cfg.blockHttpsSvcb != prevHttpsSvcb ||
                     cfg.scheduleEnabled != prevSchedEnabled ||
-                    cfg.scheduleServiceIds != prevSchedServices
+                    cfg.scheduleServiceIds != prevSchedServices ||
+                    cfg.blockedTlds != prevBlockedTlds
                 ) {
                     dnsCache.clear()
                     prevWhitelist = cfg.userWhitelist
@@ -125,6 +130,14 @@ class NullShieldApp : Application() {
                     prevHttpsSvcb = cfg.blockHttpsSvcb
                     prevSchedEnabled = cfg.scheduleEnabled
                     prevSchedServices = cfg.scheduleServiceIds
+                    prevBlockedTlds = cfg.blockedTlds
+                }
+
+                val fp = computeBackupFingerprint(cfg)
+                if (cfg.autoBackupEnabled && cfg.autoBackupUri.isNotBlank() && fp != lastBackupFingerprint) {
+                    lastBackupFingerprint = fp
+                    delay(1200L)
+                    runAutoBackupNow()
                 }
             }
         }
@@ -155,6 +168,34 @@ class NullShieldApp : Application() {
         if (uidAppCache.size > 512) uidAppCache.clear()
         uidAppCache[uid] = resolved
         return resolved
+    }
+
+    fun runAutoBackupNow(): Boolean {
+        val cfg = configStore.current
+        if (cfg.autoBackupUri.isBlank()) return false
+        return try {
+            val uri = Uri.parse(cfg.autoBackupUri)
+            val json = configStore.exportJson()
+            contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                out.write(json.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: return false
+            configStore.update { it.copy(lastAutoBackupMs = System.currentTimeMillis()) }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun computeBackupFingerprint(cfg: com.nullshield.dns.data.AppConfig): Int {
+        return listOf(
+            cfg.profile, cfg.themeId, cfg.powerButtonStyleId, cfg.powerButtonSpeed, cfg.powerButtonIcon,
+            cfg.upstreamId, cfg.fallbackUpstreamId, cfg.customDnsProfiles, cfg.blockMode,
+            cfg.blockedTlds, cfg.userWhitelist, cfg.userBlacklist, cfg.dnsRewrites,
+            cfg.quickBlockIds, cfg.excludedPackages, cfg.lightPackages, cfg.blockedPackages,
+            cfg.trustedWifiEnabled, cfg.trustedWifiSsids, cfg.networkProfileAutoEnabled,
+            cfg.wifiProfile, cfg.mobileProfile, cfg.scheduleEnabled, cfg.scheduleServiceIds
+        ).hashCode()
     }
 
     fun getLastCrashFile(): File = File(filesDir, "last_crash.txt")

@@ -54,6 +54,7 @@ enum class DnsReason {
     ANTI_DOH_BYPASS,
     QUICK_BLOCK,
     SCHEDULE_BLOCK,
+    TLD_BLOCK,
     SAFESEARCH,
     CNAME_CLOAK,
     DNS_REWRITE,
@@ -646,7 +647,8 @@ data class DomainRule(
     val domain: String,
     val includeSubdomains: Boolean = true,
     val matchType: RuleMatchType = if (includeSubdomains) RuleMatchType.SUBDOMAIN else RuleMatchType.EXACT,
-    val addedAtMs: Long = System.currentTimeMillis()
+    val addedAtMs: Long = System.currentTimeMillis(),
+    val note: String = ""
 )
 
 data class DnsRewriteRule(
@@ -659,6 +661,15 @@ data class AppConfig(
     val profile: FilterProfile = FilterProfile.BALANCED,
     val themeId: String = "dark_cyber_hud",
     val powerButtonStyleId: String = "cyber_radar",
+    val powerButtonSpeed: String = "normal",
+    val powerButtonIcon: String = "power",
+    val blockedTlds: Set<String> = emptySet(),
+    val networkProfileAutoEnabled: Boolean = false,
+    val wifiProfile: FilterProfile = FilterProfile.BALANCED,
+    val mobileProfile: FilterProfile = FilterProfile.STRICT,
+    val autoBackupEnabled: Boolean = false,
+    val autoBackupUri: String = "",
+    val lastAutoBackupMs: Long = 0L,
     val alwaysOnEnabled: Boolean = true,
     val userDesiredActive: Boolean = false,
     val showNotificationStatus: Boolean = true,
@@ -715,7 +726,8 @@ data class DnsLogEntry(
     val reason: DnsReason,
     val latencyMs: Long,
     val appPackage: String = "",
-    val appLabel: String = ""
+    val appLabel: String = "",
+    val isFirstSeen: Boolean = false
 )
 
 data class TopCounterItem(
@@ -741,12 +753,15 @@ data class StatsSnapshot(
     val totalQueriesToday: Long = 0L,
     val blockedWeek: Long = 0L,
     val totalQueriesWeek: Long = 0L,
+    val blockedMonth: Long = 0L,
+    val totalQueriesMonth: Long = 0L,
     val cacheHitsToday: Long = 0L,
     val cacheLookupsToday: Long = 0L,
     val lastLatencyMs: Long = 0L,
     val hourlyBlocked: List<Long> = List(24) { 0L },
     val hourlyAllowed: List<Long> = List(24) { 0L },
     val dailyTrend7d: List<DailyTrendPoint> = emptyList(),
+    val dailyTrend30d: List<DailyTrendPoint> = emptyList(),
     val topBlockedDomains: List<TopCounterItem> = emptyList(),
     val topTrackerApps: List<TopCounterItem> = emptyList(),
     val retryStormAlert: RetryStormAlert? = null
@@ -762,6 +777,9 @@ data class StatsSnapshot(
 
     val estimatedDataSavedWeekBytes: Long
         get() = blockedWeek * 48L * 1024L
+
+    val estimatedDataSavedMonthBytes: Long
+        get() = blockedMonth * 48L * 1024L
 }
 
 data class SyncUiState(
@@ -779,3 +797,37 @@ data class SourceHealthResult(
     val latencyMs: Long,
     val detail: String
 )
+
+
+enum class NetworkTransportType {
+    UNKNOWN,
+    WIFI,
+    CELLULAR
+}
+
+data class TldPreset(
+    val tld: String,
+    val category: String,
+    val description: String
+)
+
+object TldCatalog {
+    val PRESETS: List<TldPreset> = listOf(
+        TldPreset("top", "HIGH RISK", "Frequently abused for phishing, scam & tracker domains"),
+        TldPreset("xyz", "SPAM / ADS", "Common disposable ad & malware infrastructure TLD"),
+        TldPreset("click", "AD TRACKING", "Click-tracking redirects and ad-tech beacons"),
+        TldPreset("zip", "SECURITY", "High phishing risk (confusable with .zip archives)"),
+        TldPreset("mov", "SECURITY", "High phishing risk (confusable with .mov videos)"),
+        TldPreset("tk", "ABUSE", "Legacy free TLD heavily associated with spam"),
+        TldPreset("ml", "ABUSE", "Legacy free TLD frequently used by ad/spam networks"),
+        TldPreset("ga", "ABUSE", "Legacy free TLD with high malicious domain ratio"),
+        TldPreset("cf", "ABUSE", "Legacy free TLD with high malicious domain ratio"),
+        TldPreset("gq", "ABUSE", "Legacy free TLD commonly used for phishing"),
+        TldPreset("buzz", "SPAM / ADS", "Low-cost bulk promotional and ad domains"),
+        TldPreset("icu", "SPAM / ADS", "Commonly used for pop-up and tracker domains"),
+        TldPreset("work", "SPAM / ADS", "Frequently used in bulk spam campaigns"),
+        TldPreset("loan", "PHISHING", "High-risk financial spam and scam TLD"),
+        TldPreset("cam", "AD TRACKING", "Adult ad redirects and malicious pop-unders"),
+        TldPreset("shop", "PROMO", "Frequent aggressive e-commerce ad trackers")
+    )
+}

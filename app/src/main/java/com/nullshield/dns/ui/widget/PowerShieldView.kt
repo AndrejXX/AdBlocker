@@ -33,6 +33,8 @@ class PowerShieldView @JvmOverloads constructor(
     private var ringColor: Int = theme.accent
     private var isProtected: Boolean = false
     private var buttonStyle: PowerButtonStyle = PowerButtonStyle.CYBER_RADAR
+    private var buttonSpeed: PowerButtonSpeed = PowerButtonSpeed.NORMAL
+    private var buttonIcon: PowerButtonIcon = PowerButtonIcon.POWER
     private var animPhase: Float = 0f
 
     private var animator: ValueAnimator? = null
@@ -51,20 +53,33 @@ class PowerShieldView @JvmOverloads constructor(
         spec: AppThemeSpec,
         activeColor: Int,
         active: Boolean,
-        styleId: String = buttonStyle.id
+        styleId: String = buttonStyle.id,
+        speedId: String = buttonSpeed.id,
+        iconId: String = buttonIcon.id
     ) {
         theme = spec
         ringColor = activeColor
         isProtected = active
         buttonStyle = PowerButtonStyle.byId(styleId)
-        if (active) startAnim() else stopAnim()
+        val nextSpeed = PowerButtonSpeed.byId(speedId)
+        val speedChanged = nextSpeed != buttonSpeed
+        buttonSpeed = nextSpeed
+        buttonIcon = PowerButtonIcon.byId(iconId)
+        if (active) {
+            if (speedChanged) {
+                stopAnim()
+            }
+            startAnim()
+        } else {
+            stopAnim()
+        }
         invalidate()
     }
 
     private fun startAnim() {
         if (animator?.isRunning == true) return
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 3600L
+            duration = buttonSpeed.durationMs
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.RESTART
             interpolator = LinearInterpolator()
@@ -857,9 +872,60 @@ class PowerShieldView @JvmOverloads constructor(
 
     private fun drawPowerGlyph(c: Canvas, cx: Float, cy: Float, glyphR: Float, dp: Float) {
         iconPaint.color = ringColor
-        iconPaint.strokeWidth = 3.4f * dp
-        arcRect.set(cx - glyphR, cy - glyphR, cx + glyphR, cy + glyphR)
-        c.drawArc(arcRect, -55f, 290f, false, iconPaint)
-        c.drawLine(cx, cy - glyphR * 1.12f, cx, cy - glyphR * 0.12f, iconPaint)
+        iconPaint.strokeWidth = 3.2f * dp
+        iconPaint.strokeJoin = Paint.Join.ROUND
+        when (buttonIcon) {
+            PowerButtonIcon.POWER -> {
+                arcRect.set(cx - glyphR, cy - glyphR, cx + glyphR, cy + glyphR)
+                c.drawArc(arcRect, -55f, 290f, false, iconPaint)
+                c.drawLine(cx, cy - glyphR * 1.12f, cx, cy - glyphR * 0.12f, iconPaint)
+            }
+            PowerButtonIcon.SHIELD -> {
+                workPath.reset()
+                workPath.moveTo(cx, cy - glyphR * 1.08f)
+                workPath.lineTo(cx + glyphR * 0.92f, cy - glyphR * 0.62f)
+                workPath.lineTo(cx + glyphR * 0.78f, cy + glyphR * 0.25f)
+                workPath.quadTo(cx + glyphR * 0.45f, cy + glyphR * 0.85f, cx, cy + glyphR * 1.10f)
+                workPath.quadTo(cx - glyphR * 0.45f, cy + glyphR * 0.85f, cx - glyphR * 0.78f, cy + glyphR * 0.25f)
+                workPath.lineTo(cx - glyphR * 0.92f, cy - glyphR * 0.62f)
+                workPath.close()
+                c.drawPath(workPath, iconPaint)
+                // Inner checkmark
+                c.drawLine(cx - glyphR * 0.34f, cy + glyphR * 0.04f, cx - glyphR * 0.06f, cy + glyphR * 0.32f, iconPaint)
+                c.drawLine(cx - glyphR * 0.06f, cy + glyphR * 0.32f, cx + glyphR * 0.42f, cy - glyphR * 0.24f, iconPaint)
+            }
+            PowerButtonIcon.LOCK -> {
+                // Shackle arch
+                arcRect.set(cx - glyphR * 0.52f, cy - glyphR * 1.04f, cx + glyphR * 0.52f, cy - glyphR * 0.04f)
+                c.drawArc(arcRect, 180f, 180f, false, iconPaint)
+                c.drawLine(cx - glyphR * 0.52f, cy - glyphR * 0.54f, cx - glyphR * 0.52f, cy - glyphR * 0.14f, iconPaint)
+                c.drawLine(cx + glyphR * 0.52f, cy - glyphR * 0.54f, cx + glyphR * 0.52f, cy - glyphR * 0.14f, iconPaint)
+                // Body
+                arcRect.set(cx - glyphR * 0.84f, cy - glyphR * 0.14f, cx + glyphR * 0.84f, cy + glyphR * 0.98f)
+                c.drawRoundRect(arcRect, 4f * dp, 4f * dp, iconPaint)
+                // Keyhole dot
+                dotPaint.color = ringColor
+                c.drawCircle(cx, cy + glyphR * 0.40f, 2.8f * dp, dotPaint)
+            }
+            PowerButtonIcon.BOLT -> {
+                workPath.reset()
+                workPath.moveTo(cx + glyphR * 0.16f, cy - glyphR * 1.12f)
+                workPath.lineTo(cx - glyphR * 0.68f, cy + glyphR * 0.08f)
+                workPath.lineTo(cx - glyphR * 0.02f, cy + glyphR * 0.08f)
+                workPath.lineTo(cx - glyphR * 0.18f, cy + glyphR * 1.12f)
+                workPath.lineTo(cx + glyphR * 0.68f, cy - glyphR * 0.08f)
+                workPath.lineTo(cx + glyphR * 0.04f, cy - glyphR * 0.08f)
+                workPath.close()
+                c.drawPath(workPath, iconPaint)
+            }
+            PowerButtonIcon.NET -> {
+                c.drawCircle(cx, cy, glyphR * 0.96f, iconPaint)
+                arcRect.set(cx - glyphR * 0.46f, cy - glyphR * 0.96f, cx + glyphR * 0.46f, cy + glyphR * 0.96f)
+                c.drawOval(arcRect, iconPaint)
+                c.drawLine(cx - glyphR * 0.94f, cy, cx + glyphR * 0.94f, cy, iconPaint)
+                c.drawLine(cx - glyphR * 0.82f, cy - glyphR * 0.46f, cx + glyphR * 0.82f, cy - glyphR * 0.46f, iconPaint)
+                c.drawLine(cx - glyphR * 0.82f, cy + glyphR * 0.46f, cx + glyphR * 0.82f, cy + glyphR * 0.46f, iconPaint)
+            }
+        }
     }
 }

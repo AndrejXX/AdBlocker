@@ -31,8 +31,9 @@ class ConfigStore(private val context: Context) {
         }
     }
 
-    fun addWhitelist(rawInput: String, includeSubdomains: Boolean): Boolean {
-        val rule = parseUserRule(rawInput, includeSubdomains) ?: return false
+    fun addWhitelist(rawInput: String, includeSubdomains: Boolean, note: String = ""): Boolean {
+        val parsed = parseUserRule(rawInput, includeSubdomains) ?: return false
+        val rule = parsed.copy(note = note.trim())
         update { cfg ->
             val newWhitelist = cfg.userWhitelist.filterNot { it.domain == rule.domain } + rule
             val newBlacklist = cfg.userBlacklist.filterNot { it.domain == rule.domain }
@@ -50,17 +51,47 @@ class ConfigStore(private val context: Context) {
         }
     }
 
-    fun addBlacklist(rawInput: String, includeSubdomains: Boolean): Boolean {
-        val rule = parseUserRule(rawInput, includeSubdomains) ?: return false
+    fun addBlacklist(rawInput: String, includeSubdomains: Boolean, note: String = ""): Boolean {
+        val parsed = parseUserRule(rawInput, includeSubdomains) ?: return false
+        val rule = parsed.copy(note = note.trim())
         update { cfg ->
-            val newBlacklist = cfg.userBlacklist.filterNot { it.domain == rule.domain && it.matchType == rule.matchType } + rule
-            val newWhitelist = cfg.userWhitelist.filterNot { it.domain == rule.domain && it.matchType == rule.matchType }
+            val newBlacklist = cfg.userBlacklist.filterNot { it.domain == rule.domain } + rule
+            val newWhitelist = cfg.userWhitelist.filterNot { it.domain == rule.domain }
             cfg.copy(
                 userBlacklist = newBlacklist.sortedBy { it.domain },
                 userWhitelist = newWhitelist
             )
         }
         return true
+    }
+
+    fun updateRuleNote(domain: String, isWhitelist: Boolean, rawNote: String) {
+        val clean = rawNote.trim().take(120)
+        update { cfg ->
+            if (isWhitelist) {
+                cfg.copy(userWhitelist = cfg.userWhitelist.map {
+                    if (it.domain.equals(domain, ignoreCase = true)) it.copy(note = clean) else it
+                })
+            } else {
+                cfg.copy(userBlacklist = cfg.userBlacklist.map {
+                    if (it.domain.equals(domain, ignoreCase = true)) it.copy(note = clean) else it
+                })
+            }
+        }
+    }
+
+    fun setBlockedTld(rawTld: String, enabled: Boolean): Boolean {
+        val clean = normalizeTld(rawTld) ?: return false
+        update { cfg ->
+            val next = if (enabled) cfg.blockedTlds + clean else cfg.blockedTlds - clean
+            cfg.copy(blockedTlds = next)
+        }
+        return true
+    }
+
+    fun setBlockedTlds(rawTlds: Set<String>) {
+        val cleaned = rawTlds.mapNotNull { normalizeTld(it) }.toSet()
+        update { it.copy(blockedTlds = cleaned) }
     }
 
     fun removeBlacklist(domain: String) {
@@ -269,11 +300,16 @@ class ConfigStore(private val context: Context) {
         return buildString {
             appendLine(header)
             for (rule in rules) {
-                when (rule.matchType) {
-                    RuleMatchType.EXACT -> appendLine(rule.domain)
-                    RuleMatchType.SUBDOMAIN -> appendLine("*.${rule.domain}")
-                    RuleMatchType.WILDCARD -> appendLine(rule.domain)
-                    RuleMatchType.REGEX -> appendLine("/${rule.domain}/")
+                val base = when (rule.matchType) {
+                    RuleMatchType.EXACT -> rule.domain
+                    RuleMatchType.SUBDOMAIN -> "*.${rule.domain}"
+                    RuleMatchType.WILDCARD -> rule.domain
+                    RuleMatchType.REGEX -> "/${rule.domain}/"
+                }
+                if (rule.note.isNotBlank()) {
+                    appendLine("$base # ${rule.note}")
+                } else {
+                    appendLine(base)
                 }
             }
         }
@@ -282,6 +318,7 @@ class ConfigStore(private val context: Context) {
     fun importDomainsTxt(rawText: String, isWhitelist: Boolean): Int {
         val parsed = LinkedHashMap<String, DomainRule>()
         rawText.lineSequence().forEach { line ->
+            val notePart = if (line.contains("#")) line.substringAfter("#").trim().take(120) else ""
             val trimmed = line.substringBefore("#").substringBefore("!").trim()
             if (trimmed.isEmpty()) return@forEach
             val includeSub = trimmed.startsWith("*.") || trimmed.startsWith("||")
@@ -290,7 +327,7 @@ class ConfigStore(private val context: Context) {
             } else {
                 trimmed
             }
-            val rule = parseUserRule(candidate, includeSub) ?: return@forEach
+            val rule = parseUserRule(candidate, includeSub)?.copy(note = notePart) ?: return@forEach
             parsed["${rule.matchType.name}:${rule.domain}"] = rule
         }
         if (parsed.isEmpty()) return 0
@@ -344,6 +381,17 @@ class ConfigStore(private val context: Context) {
         obj.put("profile", cfg.profile.name)
         obj.put("themeId", cfg.themeId)
         obj.put("powerButtonStyleId", cfg.powerButtonStyleId)
+        obj.put("powerButtonSpeed", cfg.powerButtonSpeed)
+        obj.put("powerButtonIcon", cfg.powerButtonIcon)
+        val tldArr = JSONArray()
+        cfg.blockedTlds.sorted().forEach { tldArr.put(it) }
+        obj.put("blockedTlds", tldArr)
+        obj.put("networkProfileAutoEnabled", cfg.networkProfileAutoEnabled)
+        obj.put("wifiProfile", cfg.wifiProfile.name)
+        obj.put("mobileProfile", cfg.mobileProfile.name)
+        obj.put("autoBackupEnabled", cfg.autoBackupEnabled)
+        obj.put("autoBackupUri", cfg.autoBackupUri)
+        obj.put("lastAutoBackupMs", cfg.lastAutoBackupMs)
         obj.put("alwaysOnEnabled", cfg.alwaysOnEnabled)
         obj.put("userDesiredActive", cfg.userDesiredActive)
         obj.put("showNotificationStatus", cfg.showNotificationStatus)
@@ -460,6 +508,7 @@ class ConfigStore(private val context: Context) {
             ro.put("includeSubdomains", r.includeSubdomains)
             ro.put("matchType", r.matchType.name)
             ro.put("addedAtMs", r.addedAtMs)
+            if (r.note.isNotBlank()) ro.put("note", r.note)
             arr.put(ro)
         }
         return arr
@@ -590,6 +639,15 @@ class ConfigStore(private val context: Context) {
             profile = runCatching { FilterProfile.valueOf(obj.optString("profile", "BALANCED")) }.getOrDefault(FilterProfile.BALANCED),
             themeId = obj.optString("themeId", "dark_cyber_hud").ifBlank { "dark_cyber_hud" },
             powerButtonStyleId = obj.optString("powerButtonStyleId", "cyber_radar").ifBlank { "cyber_radar" },
+            powerButtonSpeed = obj.optString("powerButtonSpeed", "normal").ifBlank { "normal" },
+            powerButtonIcon = obj.optString("powerButtonIcon", "power").ifBlank { "power" },
+            blockedTlds = parseStringSet(obj.optJSONArray("blockedTlds")).mapNotNull { normalizeTld(it) }.toSet(),
+            networkProfileAutoEnabled = obj.optBoolean("networkProfileAutoEnabled", false),
+            wifiProfile = runCatching { FilterProfile.valueOf(obj.optString("wifiProfile", FilterProfile.BALANCED.name)) }.getOrDefault(FilterProfile.BALANCED),
+            mobileProfile = runCatching { FilterProfile.valueOf(obj.optString("mobileProfile", FilterProfile.STRICT.name)) }.getOrDefault(FilterProfile.STRICT),
+            autoBackupEnabled = obj.optBoolean("autoBackupEnabled", false),
+            autoBackupUri = obj.optString("autoBackupUri", ""),
+            lastAutoBackupMs = obj.optLong("lastAutoBackupMs", 0L),
             alwaysOnEnabled = obj.optBoolean("alwaysOnEnabled", true),
             userDesiredActive = obj.optBoolean("userDesiredActive", false),
             showNotificationStatus = obj.optBoolean("showNotificationStatus", true),
@@ -664,20 +722,21 @@ class ConfigStore(private val context: Context) {
                 if (incSub) RuleMatchType.SUBDOMAIN else RuleMatchType.EXACT
             }
             val added = ro.optLong("addedAtMs", System.currentTimeMillis())
+            val note = ro.optString("note", "").trim().take(120)
             when (mType) {
                 RuleMatchType.REGEX -> {
                     if (runCatching { Regex(rawDom, RegexOption.IGNORE_CASE) }.isSuccess) {
-                        list.add(DomainRule(rawDom, false, RuleMatchType.REGEX, added))
+                        list.add(DomainRule(rawDom, false, RuleMatchType.REGEX, added, note))
                     }
                 }
                 RuleMatchType.WILDCARD -> {
                     if (rawDom.contains('*') && rawDom.length in 2..253) {
-                        list.add(DomainRule(rawDom.lowercase(Locale.ROOT), false, RuleMatchType.WILDCARD, added))
+                        list.add(DomainRule(rawDom.lowercase(Locale.ROOT), false, RuleMatchType.WILDCARD, added, note))
                     }
                 }
                 RuleMatchType.EXACT, RuleMatchType.SUBDOMAIN -> {
                     val dom = normalizeDomain(rawDom) ?: continue
-                    list.add(DomainRule(dom, mType == RuleMatchType.SUBDOMAIN, mType, added))
+                    list.add(DomainRule(dom, mType == RuleMatchType.SUBDOMAIN, mType, added, note))
                 }
             }
         }
@@ -732,6 +791,14 @@ class ConfigStore(private val context: Context) {
                 includeSubdomains = includeSubdomains,
                 matchType = if (includeSubdomains) RuleMatchType.SUBDOMAIN else RuleMatchType.EXACT
             )
+        }
+
+        fun normalizeTld(raw: String): String? {
+            val s = raw.trim().trimStart('.').trimEnd('.').lowercase(Locale.ROOT)
+            if (s.length !in 2..24) return null
+            if (!s.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }) return null
+            if (s.startsWith('-') || s.endsWith('-')) return null
+            return s
         }
 
         fun normalizeDomain(raw: String): String? {

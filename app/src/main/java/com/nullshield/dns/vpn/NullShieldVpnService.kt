@@ -27,6 +27,7 @@ import com.nullshield.dns.data.BlockMode
 import com.nullshield.dns.data.DnsAction
 import com.nullshield.dns.data.DnsReason
 import com.nullshield.dns.data.UpstreamPresets
+import com.nullshield.dns.data.NetworkTransportType
 import com.nullshield.dns.data.VpnStatus
 import com.nullshield.dns.engine.DnsCodec
 import com.nullshield.dns.engine.DnsUpstreamResolver
@@ -43,6 +44,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.launch
 
 class NullShieldVpnService : VpnService() {
 
@@ -695,7 +697,24 @@ class NullShieldVpnService : VpnService() {
         }
         lastNetworkHandle = handle
         RuntimeState.refreshSystemNetworkFlags(this, caps)
+        applyAutoNetworkProfileIfNeeded()
         updateNotification(force = false)
+    }
+
+    private fun applyAutoNetworkProfileIfNeeded() {
+        val cfg = app.configStore.current
+        if (!cfg.networkProfileAutoEnabled) return
+        val target = when (RuntimeState.current.networkTransport) {
+            NetworkTransportType.WIFI -> cfg.wifiProfile
+            NetworkTransportType.CELLULAR -> cfg.mobileProfile
+            NetworkTransportType.UNKNOWN -> return
+        }
+        if (cfg.profile != target) {
+            app.configStore.applyProfile(target)
+            app.appScope.launch {
+                app.listSyncManager.syncAll(forceRecompile = false)
+            }
+        }
     }
 
     private fun handleNetworkLost() {
@@ -815,6 +834,7 @@ class NullShieldVpnService : VpnService() {
         lastWidgetUpdateMs = now
         try {
             TileService.requestListeningState(this, ComponentName(this, NullShieldTileService::class.java))
+            TileService.requestListeningState(this, ComponentName(this, PauseTileService::class.java))
         } catch (_: Exception) {
         }
         try {

@@ -8,6 +8,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.Settings
 import com.nullshield.dns.NullShieldApp
+import com.nullshield.dns.data.NetworkTransportType
 import com.nullshield.dns.data.VpnStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,7 +20,8 @@ data class RuntimeSnapshot(
     val privateDnsActive: Boolean = false,
     val captivePortalDetected: Boolean = false,
     val currentWifiSsid: String = "",
-    val trustedWifiBypass: Boolean = false
+    val trustedWifiBypass: Boolean = false,
+    val networkTransport: NetworkTransportType = NetworkTransportType.UNKNOWN
 )
 
 object RuntimeState {
@@ -43,12 +45,19 @@ object RuntimeState {
             var privateDns = false
             var captive = false
             var ssid = ""
+            var transport = NetworkTransportType.UNKNOWN
 
             val caps = knownCapabilities ?: activeNet?.let { cm.getNetworkCapabilities(it) }
             if (caps != null) {
                 captive = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
-                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                    ssid = extractSsid(context, caps)
+                when {
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> {
+                        transport = NetworkTransportType.WIFI
+                        ssid = extractSsid(context, caps)
+                    }
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> {
+                        transport = NetworkTransportType.CELLULAR
+                    }
                 }
             }
 
@@ -80,13 +89,15 @@ object RuntimeState {
             if (prev.privateDnsActive != privateDns ||
                 prev.captivePortalDetected != captive ||
                 prev.currentWifiSsid != ssid ||
-                prev.trustedWifiBypass != trustedBypass
+                prev.trustedWifiBypass != trustedBypass ||
+                prev.networkTransport != transport
             ) {
                 _state.value = prev.copy(
                     privateDnsActive = privateDns,
                     captivePortalDetected = captive,
                     currentWifiSsid = ssid,
-                    trustedWifiBypass = trustedBypass
+                    trustedWifiBypass = trustedBypass,
+                    networkTransport = transport
                 )
             }
         } catch (_: Exception) {

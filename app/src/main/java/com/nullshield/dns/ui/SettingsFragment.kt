@@ -49,6 +49,13 @@ import com.nullshield.dns.ui.theme.AppThemeSpec
 import com.nullshield.dns.ui.theme.ThemeGroup
 import com.nullshield.dns.ui.theme.ThemeStyler
 import com.nullshield.dns.ui.widget.PowerButtonStyle
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
+import com.nullshield.dns.ui.widget.PowerButtonSpeed
+import com.nullshield.dns.ui.widget.PowerButtonIcon
+import com.nullshield.dns.data.TldCatalog
+import com.nullshield.dns.data.FilterProfile
 import com.nullshield.dns.update.UpdateChecker
 import com.nullshield.dns.vpn.AutomationReceiver
 import com.nullshield.dns.vpn.NullShieldVpnService
@@ -61,6 +68,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import android.text.format.DateUtils
+import com.nullshield.dns.data.UpstreamPreset
 
 class SettingsFragment : Fragment() {
 
@@ -132,6 +141,27 @@ class SettingsFragment : Fragment() {
             }
         } catch (e: Exception) {
             Toast.makeText(requireContext(), "Import failed: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private val autoBackupCreateLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { requireContext().contentResolver.takePersistableUriPermission(uri, flags) }
+            app.configStore.update {
+                it.copy(autoBackupEnabled = true, autoBackupUri = uri.toString())
+            }
+            val ok = app.runAutoBackupNow()
+            Toast.makeText(
+                requireContext(),
+                if (ok) "Auto JSON Backup enabled & saved" else "Auto Backup enabled (write failed)",
+                Toast.LENGTH_SHORT
+            ).show()
+        } catch (e: Exception) {
+            Toast.makeText(requireContext(), "Auto-backup setup failed: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -218,6 +248,10 @@ class SettingsFragment : Fragment() {
         binding.helpCheckUpdates.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.CHECK_UPDATES_TITLE, HelpDialog.CHECK_UPDATES_MSG) }
         binding.helpAutomation.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.AUTOMATION_TITLE, HelpDialog.AUTOMATION_MSG) }
         binding.helpBackup.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.BACKUP_TITLE, HelpDialog.BACKUP_MSG) }
+        binding.helpDnsBenchmark.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.DNS_BENCHMARK_TITLE, HelpDialog.DNS_BENCHMARK_MSG) }
+        binding.helpTldBlocker.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.TLD_BLOCKER_TITLE, HelpDialog.TLD_BLOCKER_MSG) }
+        binding.helpNetworkAutoProfile.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.NETWORK_PROFILE_TITLE, HelpDialog.NETWORK_PROFILE_MSG) }
+        binding.helpAutoBackup.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.AUTO_BACKUP_TITLE, HelpDialog.AUTO_BACKUP_MSG) }
     }
 
     private fun setupCrashLogButton() {
@@ -246,9 +280,17 @@ class SettingsFragment : Fragment() {
             PowerButtonPickerDialog.show(
                 context = requireContext(),
                 theme = AppThemeCatalog.byId(cfg.themeId),
-                currentStyleId = cfg.powerButtonStyleId
-            ) { style ->
-                app.configStore.update { cur -> cur.copy(powerButtonStyleId = style.id) }
+                currentStyleId = cfg.powerButtonStyleId,
+                currentSpeedId = cfg.powerButtonSpeed,
+                currentIconId = cfg.powerButtonIcon
+            ) { style, speed, icon ->
+                app.configStore.update { cur ->
+                    cur.copy(
+                        powerButtonStyleId = style.id,
+                        powerButtonSpeed = speed.id,
+                        powerButtonIcon = icon.id
+                    )
+                }
             }
         }
         binding.rowCustomizeHome.setOnClickListener { showCustomizeHomeDialog() }
@@ -294,6 +336,10 @@ class SettingsFragment : Fragment() {
 
         binding.rowUpstreamDns.setOnClickListener { showUpstreamSelectorDialog() }
         binding.rowFallbackDns.setOnClickListener { showFallbackSelectorDialog() }
+        binding.rowDnsBenchmark.setOnClickListener { runDnsBenchmark() }
+        binding.rowTldBlocker.setOnClickListener { showTldBlockerDialog() }
+        binding.rowNetworkAutoProfile.setOnClickListener { showNetworkAutoProfileDialog() }
+        binding.rowAutoBackup.setOnClickListener { showAutoBackupDialog() }
         binding.rowBlockMode.setOnClickListener { showBlockModeDialog() }
         binding.rowBypassedApps.setOnClickListener {
             (activity as? MainActivity)?.navigateToRulesApps()
@@ -396,9 +442,11 @@ class SettingsFragment : Fragment() {
         styleDot(binding.previewThemeSurface, theme.surface, theme.outline)
         styleDot(binding.previewThemeAccent, theme.accent, theme.outline)
         val btnStyle = PowerButtonStyle.byId(cfg.powerButtonStyleId)
-        binding.tvCurrentButtonStyleName.text = btnStyle.displayName
+        val btnSpeed = PowerButtonSpeed.byId(cfg.powerButtonSpeed)
+        val btnIcon = PowerButtonIcon.byId(cfg.powerButtonIcon)
+        binding.tvCurrentButtonStyleName.text = "${btnStyle.displayName} · ${btnSpeed.label} · ${btnIcon.label}"
         binding.tvCurrentButtonStyleName.setTextColor(theme.accent)
-        binding.previewPowerButtonStyle.configure(theme, theme.accent, true, btnStyle.id)
+        binding.previewPowerButtonStyle.configure(theme, theme.accent, true, btnStyle.id, btnSpeed.id, btnIcon.id)
 
         val visibleCount = listOf(
             cfg.showHomeBlockRate,
@@ -427,6 +475,31 @@ class SettingsFragment : Fragment() {
             "Enabled · ${cfg.trustedWifiSsids.size} trusted Wi-Fi network(s)"
         } else {
             "Off · Auto-pause on selected Wi-Fi SSIDs"
+        }
+
+        binding.tvTldBlockerSummary.text = if (cfg.blockedTlds.isNotEmpty()) {
+            val preview = cfg.blockedTlds.sorted().take(4).joinToString(", ") { ".$it" }
+            val extra = if (cfg.blockedTlds.size > 4) " +${cfg.blockedTlds.size - 4}" else ""
+            "Active (${cfg.blockedTlds.size}) · $preview$extra"
+        } else {
+            "Off · 0 blocked extensions"
+        }
+
+        binding.tvNetworkAutoProfileSummary.text = if (cfg.networkProfileAutoEnabled) {
+            "Active · Wi-Fi: ${cfg.wifiProfile.name} · Mobile: ${cfg.mobileProfile.name}"
+        } else {
+            "Off · Same profile on Wi-Fi and Mobile"
+        }
+
+        binding.tvAutoBackupSummary.text = if (cfg.autoBackupEnabled && cfg.autoBackupUri.isNotBlank()) {
+            val whenStr = if (cfg.lastAutoBackupMs > 0L) {
+                DateUtils.getRelativeTimeSpanString(cfg.lastAutoBackupMs, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
+            } else {
+                "Ready"
+            }
+            "Enabled · Last saved: $whenStr"
+        } else {
+            "Off · Tap to choose auto-backup JSON file"
         }
 
         binding.tvUpdateRepoSubtitle.text = "GitHub Releases · ${cfg.updateRepo}"
@@ -939,36 +1012,72 @@ class SettingsFragment : Fragment() {
 
     private fun showUpstreamSelectorDialog() {
         val cfg = app.configStore.current
+        val theme = AppThemeCatalog.byId(cfg.themeId)
         val available = UpstreamPresets.allAvailable(cfg)
-        val labels = available.map { it.name }.toMutableList()
-        val addIdx = labels.size
-        labels.add("+ Add Custom DNS Profile…")
-        val manageIdx = if (cfg.customDnsProfiles.isNotEmpty()) {
-            labels.add("Manage Saved Custom Profiles (${cfg.customDnsProfiles.size})…")
-            labels.size - 1
-        } else {
-            -1
+        val options = available.map { preset ->
+            StyledOptionItem(
+                id = preset.id,
+                title = preset.shortName,
+                subtitle = preset.endpoint,
+                topBadge = preset.protocol.name,
+                topBadgeHighlight = preset.id == cfg.upstreamId
+            )
+        }.toMutableList()
+        options.add(
+            StyledOptionItem(
+                id = "__benchmark__",
+                title = "Run Speed Benchmark",
+                description = "Measure real latency of every server on this network",
+                isActionRow = true,
+                actionHint = "(Auto-test)",
+                actionIconRes = R.drawable.ic_dns
+            )
+        )
+        options.add(
+            StyledOptionItem(
+                id = "__add__",
+                title = "Add Custom DNS Profile",
+                description = "Configure custom DoH, DoT, or UDP resolver",
+                isActionRow = true,
+                actionHint = "(+ New)",
+                actionIconRes = R.drawable.ic_nav_settings
+            )
+        )
+        if (cfg.customDnsProfiles.isNotEmpty()) {
+            options.add(
+                StyledOptionItem(
+                    id = "__manage__",
+                    title = "Manage Saved Custom Profiles",
+                    description = "Edit or remove ${cfg.customDnsProfiles.size} custom server(s)",
+                    isActionRow = true,
+                    actionHint = "(${cfg.customDnsProfiles.size})",
+                    actionIconRes = R.drawable.ic_nav_rules
+                )
+            )
         }
 
-        val currentId = cfg.upstreamId
-        val selectedIdx = available.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
-
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle("Primary Upstream DNS")
-            .setSingleChoiceItems(labels.toTypedArray(), selectedIdx) { dialog, which ->
-                dialog.dismiss()
-                when (which) {
-                    addIdx -> showCustomDnsDialog(existing = null)
-                    manageIdx -> showManageCustomProfilesDialog()
-                    else -> {
-                        val chosen = available[which]
-                        app.configStore.update { it.copy(upstreamId = chosen.id) }
-                        app.dnsCache.clear()
-                    }
+        StyledDialogHelper.showSingleChoice(
+            context = requireContext(),
+            theme = theme,
+            title = "Primary Upstream DNS",
+            subtitle = "SELECT ENCRYPTED RESOLVER",
+            headerPill = "${available.size} SERVERS",
+            iconRes = R.drawable.ic_dns,
+            options = options,
+            selectedId = cfg.upstreamId,
+            applyButtonText = "APPLY DNS",
+            onActionRowClick = { item ->
+                when (item.id) {
+                    "__benchmark__" -> runDnsBenchmark()
+                    "__add__" -> showCustomDnsDialog(existing = null)
+                    "__manage__" -> showManageCustomProfilesDialog()
                 }
+            },
+            onApply = { chosen ->
+                app.configStore.update { it.copy(upstreamId = chosen.id) }
+                app.dnsCache.clear()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        )
     }
 
     private fun showManageCustomProfilesDialog() {
@@ -999,26 +1108,44 @@ class SettingsFragment : Fragment() {
 
     private fun showFallbackSelectorDialog() {
         val cfg = app.configStore.current
+        val theme = AppThemeCatalog.byId(cfg.themeId)
         val available = UpstreamPresets.allAvailable(cfg)
-        val labels = arrayOf("Disabled (no fallback)") + available.map { it.name }.toTypedArray()
-        val currentId = cfg.fallbackUpstreamId
-        val selectedIdx = if (currentId == UpstreamPresets.NONE_ID || currentId.isBlank()) {
-            0
-        } else {
-            val idx = available.indexOfFirst { it.id == currentId }
-            if (idx >= 0) idx + 1 else 0
+        val options = mutableListOf(
+            StyledOptionItem(
+                id = UpstreamPresets.NONE_ID,
+                title = "Disabled",
+                description = "No fallback server if primary resolver times out",
+                topBadge = "OFF"
+            )
+        )
+        available.forEach { preset ->
+            options.add(
+                StyledOptionItem(
+                    id = preset.id,
+                    title = preset.shortName,
+                    subtitle = preset.endpoint,
+                    topBadge = preset.protocol.name,
+                    topBadgeHighlight = preset.id == cfg.fallbackUpstreamId
+                )
+            )
         }
+        val selectedId = cfg.fallbackUpstreamId.ifBlank { UpstreamPresets.NONE_ID }
 
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle("Fallback DNS Resolver")
-            .setSingleChoiceItems(labels, selectedIdx) { dialog, which ->
-                dialog.dismiss()
-                val nextId = if (which == 0) UpstreamPresets.NONE_ID else available[which - 1].id
-                app.configStore.update { it.copy(fallbackUpstreamId = nextId) }
+        StyledDialogHelper.showSingleChoice(
+            context = requireContext(),
+            theme = theme,
+            title = "Fallback DNS Resolver",
+            subtitle = "FAILOVER BACKUP SERVER",
+            headerPill = "FAILOVER",
+            iconRes = R.drawable.ic_dns,
+            options = options,
+            selectedId = selectedId,
+            applyButtonText = "APPLY FALLBACK",
+            onApply = { chosen ->
+                app.configStore.update { it.copy(fallbackUpstreamId = chosen.id) }
                 app.dnsCache.clear()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        )
     }
 
     private fun showCustomDnsDialog(existing: CustomDnsProfile?) {
@@ -1079,21 +1206,339 @@ class SettingsFragment : Fragment() {
     }
 
     private fun showBlockModeDialog() {
-        val options = arrayOf(
-            "0.0.0.0 / :: (Zero IP — instant, avoids retry loops)",
-            "NXDOMAIN (Domain does not exist + SOA)"
+        val cfg = app.configStore.current
+        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val options = listOf(
+            StyledOptionItem(
+                id = BlockMode.ZERO_IP.name,
+                title = "0.0.0.0 / :: (Zero IP)",
+                description = "Instant null route — avoids app retry storms & saves battery",
+                topBadge = "RECOMMENDED",
+                topBadgeHighlight = true
+            ),
+            StyledOptionItem(
+                id = BlockMode.NXDOMAIN.name,
+                title = "NXDOMAIN + SOA",
+                description = "RFC-compliant non-existent domain response",
+                topBadge = "RFC STANDARD"
+            )
         )
-        val currentIdx = if (app.configStore.current.blockMode == BlockMode.ZERO_IP) 0 else 1
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle("Blocked Response Mode")
-            .setSingleChoiceItems(options, currentIdx) { dialog, which ->
-                dialog.dismiss()
-                val mode = if (which == 0) BlockMode.ZERO_IP else BlockMode.NXDOMAIN
+        StyledDialogHelper.showSingleChoice(
+            context = requireContext(),
+            theme = theme,
+            title = "Blocked Response Mode",
+            subtitle = "DNS BLOCKING REPLY",
+            headerPill = "2 MODES",
+            iconRes = R.drawable.ic_shield_filled,
+            options = options,
+            selectedId = cfg.blockMode.name,
+            applyButtonText = "APPLY MODE",
+            onApply = { chosen ->
+                val mode = runCatching { BlockMode.valueOf(chosen.id) }.getOrDefault(BlockMode.ZERO_IP)
                 app.configStore.update { it.copy(blockMode = mode) }
                 app.dnsCache.clear()
             }
+        )
+    }
+
+    private fun runDnsBenchmark() {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val servers = UpstreamPresets.allAvailable(cfg)
+        Toast.makeText(ctx, "Benchmarking ${servers.size} DNS servers…", Toast.LENGTH_SHORT).show()
+        binding.tvDnsBenchmarkSummary.text = "Testing ${servers.size} servers in parallel…"
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            val results = withContext(Dispatchers.IO) {
+                val resolver = DnsUpstreamResolver()
+                try {
+                    val query = DnsCodec.buildSimpleQuery("cloudflare.com", 1, txId = 0x5B21)
+                    coroutineScope {
+                        servers.map { preset ->
+                            async {
+                                val startNs = System.nanoTime()
+                                val resp = runCatching { resolver.resolve(query, preset) }.getOrNull()
+                                val ms = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+                                Pair(preset, if (resp != null) ms else -1L)
+                            }
+                        }.awaitAll()
+                    }
+                } finally {
+                    resolver.close()
+                }
+            }
+
+            if (!isAdded || _binding == null) return@launch
+            val sorted = results.sortedWith(compareBy<Pair<UpstreamPreset, Long>> { it.second < 0L }.thenBy { it.second })
+            val fastest = sorted.firstOrNull { it.second > 0L }
+            binding.tvDnsBenchmarkSummary.text = if (fastest != null) {
+                "Fastest: ${fastest.first.shortName} (${fastest.second} ms)"
+            } else {
+                "Benchmark failed — check internet connection"
+            }
+
+            val options = sorted.mapIndexed { idx, (preset, ms) ->
+                val badge = if (ms > 0L) {
+                    if (idx == 0) "${ms} ms · FASTEST" else "$ms ms"
+                } else {
+                    "TIMEOUT"
+                }
+                StyledOptionItem(
+                    id = preset.id,
+                    title = preset.shortName,
+                    subtitle = preset.endpoint,
+                    description = "Protocol: ${preset.protocol.name}" + if (preset.id == cfg.upstreamId) " · Currently active" else "",
+                    topBadge = badge,
+                    topBadgeHighlight = (idx == 0 && ms > 0L)
+                )
+            }
+
+            StyledDialogHelper.showSingleChoice(
+                context = requireContext(),
+                theme = theme,
+                title = "DNS Speed Benchmark",
+                subtitle = "SORTED FASTEST FIRST",
+                headerPill = "${sorted.count { it.second > 0L }}/${sorted.size} OK",
+                iconRes = R.drawable.ic_dns,
+                options = options,
+                selectedId = fastest?.first?.id ?: cfg.upstreamId,
+                applyButtonText = "USE SELECTED",
+                onApply = { chosen ->
+                    app.configStore.update { it.copy(upstreamId = chosen.id) }
+                    app.dnsCache.clear()
+                    Toast.makeText(requireContext(), "Primary DNS set to ${chosen.title}", Toast.LENGTH_SHORT).show()
+                }
+            )
+        }
+    }
+
+    private fun showTldBlockerDialog() {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val presetIds = TldCatalog.PRESETS.map { it.tld }.toSet()
+        val customExtras = cfg.blockedTlds.filterNot { it in presetIds }.sorted()
+
+        val options = TldCatalog.PRESETS.map { p ->
+            StyledOptionItem(
+                id = p.tld,
+                title = ".${p.tld}",
+                description = p.description,
+                topBadge = p.category,
+                topBadgeHighlight = p.tld in cfg.blockedTlds
+            )
+        } + customExtras.map { custom ->
+            StyledOptionItem(
+                id = custom,
+                title = ".$custom",
+                description = "Custom blocked top-level domain",
+                topBadge = "CUSTOM",
+                topBadgeHighlight = true
+            )
+        }
+
+        val addCustomRow = StyledOptionItem(
+            id = "__add_custom_tld__",
+            title = "Add Custom TLD Extension",
+            description = "Block any custom extension (e.g. .ru, .cn, .info)",
+            isActionRow = true,
+            actionHint = "(+ Add)",
+            actionIconRes = R.drawable.ic_nav_rules
+        )
+
+        StyledDialogHelper.showMultiChoice(
+            context = ctx,
+            theme = theme,
+            title = "TLD Extension Blocker",
+            subtitle = "BLOCK ENTIRE TOP-LEVEL DOMAINS",
+            headerPill = "${cfg.blockedTlds.size} ACTIVE",
+            iconRes = R.drawable.ic_shield_filled,
+            options = options,
+            initialSelectedIds = cfg.blockedTlds,
+            applyButtonText = "SAVE TLDS",
+            extraActionRow = addCustomRow,
+            onExtraActionClick = { showAddCustomTldDialog() },
+            onSave = { selected ->
+                app.configStore.setBlockedTlds(selected)
+                Toast.makeText(ctx, "Saved ${selected.size} blocked TLD(s)", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    private fun showAddCustomTldDialog() {
+        val ctx = requireContext()
+        val input = EditText(ctx).apply {
+            hint = "e.g. .zip or mov"
+            setSingleLine(true)
+            setPadding(42, 28, 42, 28)
+        }
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("Add Custom Blocked TLD")
+            .setView(input)
+            .setPositiveButton("Block TLD") { _, _ ->
+                val raw = input.text?.toString() ?: ""
+                if (app.configStore.setBlockedTld(raw, true)) {
+                    Toast.makeText(ctx, "Blocked *.${raw.trim().trimStart('.')}", Toast.LENGTH_SHORT).show()
+                    showTldBlockerDialog()
+                } else {
+                    Toast.makeText(ctx, "Invalid TLD (2-24 letters/digits)", Toast.LENGTH_SHORT).show()
+                }
+            }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun showNetworkAutoProfileDialog() {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val theme = AppThemeCatalog.byId(cfg.themeId)
+
+        val options = listOf(
+            StyledOptionItem(
+                id = "toggle",
+                title = if (cfg.networkProfileAutoEnabled) "Disable Auto-Profile" else "Enable Auto-Profile",
+                description = if (cfg.networkProfileAutoEnabled) "Currently switches automatically on Wi-Fi / Mobile" else "Automatically switch profile when changing network type",
+                topBadge = if (cfg.networkProfileAutoEnabled) "ACTIVE" else "OFF",
+                topBadgeHighlight = cfg.networkProfileAutoEnabled
+            ),
+            StyledOptionItem(
+                id = "wifi",
+                title = "Wi-Fi Profile",
+                subtitle = "Current: ${cfg.wifiProfile.name}",
+                description = "Profile applied automatically when connected to Wi-Fi",
+                isActionRow = true,
+                actionHint = cfg.wifiProfile.name,
+                actionIconRes = R.drawable.ic_shield_filled
+            ),
+            StyledOptionItem(
+                id = "mobile",
+                title = "Mobile Data Profile",
+                subtitle = "Current: ${cfg.mobileProfile.name}",
+                description = "Profile applied automatically on cellular 4G / 5G",
+                isActionRow = true,
+                actionHint = cfg.mobileProfile.name,
+                actionIconRes = R.drawable.ic_dns
+            )
+        )
+
+        StyledDialogHelper.showSingleChoice(
+            context = ctx,
+            theme = theme,
+            title = "Network Auto-Profile",
+            subtitle = "WI-FI VS. MOBILE DATA",
+            headerPill = if (cfg.networkProfileAutoEnabled) "AUTO ON" else "AUTO OFF",
+            iconRes = R.drawable.ic_shield_filled,
+            options = options,
+            selectedId = if (cfg.networkProfileAutoEnabled) "toggle" else "",
+            instantSelect = true,
+            cancelButtonText = "Close",
+            onActionRowClick = { item ->
+                if (item.id == "wifi") {
+                    showPickSingleNetworkProfileDialog(isWifi = true)
+                } else if (item.id == "mobile") {
+                    showPickSingleNetworkProfileDialog(isWifi = false)
+                }
+            },
+            onApply = { chosen ->
+                if (chosen.id == "toggle") {
+                    val next = !cfg.networkProfileAutoEnabled
+                    app.configStore.update { it.copy(networkProfileAutoEnabled = next) }
+                    Toast.makeText(ctx, if (next) "Network Auto-Profile enabled" else "Network Auto-Profile disabled", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
+
+    private fun showPickSingleNetworkProfileDialog(isWifi: Boolean) {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val current = if (isWifi) cfg.wifiProfile else cfg.mobileProfile
+        val options = listOf(
+            StyledOptionItem(FilterProfile.LIGHT.name, "Light", subtitle = "StevenBlack + Peter Lowe", description = "Minimal battery & RAM"),
+            StyledOptionItem(FilterProfile.BALANCED.name, "Balanced", subtitle = "HaGeZi Normal + Threat Intel + Xiaomi", description = "Optimal daily blocking", topBadge = "RECOMMENDED", topBadgeHighlight = true),
+            StyledOptionItem(FilterProfile.STRICT.name, "Strict", subtitle = "HaGeZi Pro + OISD Big + AdGuard", description = "Maximum data savings & defense")
+        )
+        StyledDialogHelper.showSingleChoice(
+            context = ctx,
+            theme = theme,
+            title = if (isWifi) "Wi-Fi Profile" else "Mobile Data Profile",
+            subtitle = if (isWifi) "APPLIED ON WI-FI" else "APPLIED ON CELLULAR",
+            iconRes = R.drawable.ic_shield_filled,
+            options = options,
+            selectedId = current.name,
+            applyButtonText = "SAVE",
+            onApply = { chosen ->
+                val profile = runCatching { FilterProfile.valueOf(chosen.id) }.getOrDefault(FilterProfile.BALANCED)
+                app.configStore.update { cur ->
+                    if (isWifi) cur.copy(wifiProfile = profile, networkProfileAutoEnabled = true)
+                    else cur.copy(mobileProfile = profile, networkProfileAutoEnabled = true)
+                }
+                showNetworkAutoProfileDialog()
+            }
+        )
+    }
+
+    private fun showAutoBackupDialog() {
+        val ctx = requireContext()
+        val cfg = app.configStore.current
+        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val hasTarget = cfg.autoBackupUri.isNotBlank()
+
+        val options = mutableListOf(
+            StyledOptionItem(
+                id = "choose",
+                title = if (hasTarget) "Change Auto-Backup File" else "Choose Auto-Backup File",
+                description = "Pick a JSON file location for automatic saves on every change",
+                topBadge = "SETUP",
+                topBadgeHighlight = true
+            )
+        )
+        if (hasTarget) {
+            options.add(
+                StyledOptionItem(
+                    id = "now",
+                    title = "Backup Now",
+                    description = "Immediately write latest settings & rules to auto-backup file",
+                    topBadge = "SYNC"
+                )
+            )
+            options.add(
+                StyledOptionItem(
+                    id = "disable",
+                    title = "Disable Auto Backup",
+                    description = "Stop automatic background JSON writes",
+                    topBadge = "OFF"
+                )
+            )
+        }
+
+        StyledDialogHelper.showSingleChoice(
+            context = ctx,
+            theme = theme,
+            title = "Auto JSON Backup",
+            subtitle = "AUTOMATIC CONFIG PROTECTION",
+            headerPill = if (cfg.autoBackupEnabled && hasTarget) "ENABLED" else "OFF",
+            iconRes = R.drawable.ic_shield_filled,
+            options = options,
+            selectedId = "",
+            instantSelect = true,
+            cancelButtonText = "Close",
+            onApply = { chosen ->
+                when (chosen.id) {
+                    "choose" -> autoBackupCreateLauncher.launch("nullshield-autobackup.json")
+                    "now" -> {
+                        val ok = app.runAutoBackupNow()
+                        Toast.makeText(ctx, if (ok) "Auto backup updated" else "Backup write failed — re-select file", Toast.LENGTH_SHORT).show()
+                    }
+                    "disable" -> {
+                        app.configStore.update { it.copy(autoBackupEnabled = false) }
+                        Toast.makeText(ctx, "Auto JSON Backup disabled", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        )
     }
 
     override fun onDestroyView() {

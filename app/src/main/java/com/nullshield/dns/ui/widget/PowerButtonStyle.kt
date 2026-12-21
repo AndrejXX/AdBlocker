@@ -115,3 +115,37 @@ enum class PowerButtonStyle(
         }
     }
 }
+
+
+enum class PowerButtonSpeed(
+    val id: String,
+    val label: String,
+    val durationMs: Long
+) {
+    SLOW("slow", "Slow", 6000L),
+    NORMAL("normal", "Normal", 3600L),
+    FAST("fast", "Fast", 1800L);
+
+    companion object {
+        fun byId(id: String?): PowerButtonSpeed {
+            return entries.firstOrNull { it.id == id } ?: NORMAL
+        }
+    }
+}
+
+enum class PowerButtonIcon(
+    val id: String,
+    val label: String
+) {
+    POWER("power", "Power"),
+    SHIELD("shield", "Shield"),
+    LOCK("lock", "Lock"),
+    BOLT("bolt", "Bolt"),
+    NET("net", "Net");
+
+    companion object {
+        fun byId(id: String?): PowerButtonIcon {
+            return entries.firstOrNull { it.id == id } ?: POWER
+        }
+    }
+}
