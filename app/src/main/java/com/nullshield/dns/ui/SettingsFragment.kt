@@ -91,6 +91,7 @@ class SettingsFragment : Fragment() {
     private var suppressUiListeners = false
     private var lastThemeId: String = ""
     private var settingsSearchQuery: String = ""
+    private var lastSettingsLayoutSig: String = ""
     private val detectedOemBrand: OemBrand = OemSetupHelper.detectBrand()
     private var selectedOemBrand: OemBrand = detectedOemBrand
     private var pendingWifiDetectAction: (() -> Unit)? = null
@@ -246,7 +247,7 @@ class SettingsFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         val cfg = app.configStore.current
-        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
         renderBatteryStatus(theme)
         renderOemGuide(cfg, theme)
         updateUptimeRow(cfg)
@@ -340,7 +341,7 @@ class SettingsFragment : Fragment() {
             val cfg = app.configStore.current
             PowerButtonPickerDialog.show(
                 context = requireContext(),
-                theme = AppThemeCatalog.byId(cfg.themeId),
+                theme = AppThemeCatalog.resolveEffective(requireContext(), cfg),
                 currentStyleId = cfg.powerButtonStyleId,
                 currentSpeedId = cfg.powerButtonSpeed,
                 currentIconId = cfg.powerButtonIcon
@@ -403,7 +404,7 @@ class SettingsFragment : Fragment() {
         binding.rowAutoBackup.setOnClickListener { showAutoBackupDialog() }
         binding.btnRefreshSettings.setOnClickListener {
             val cur = app.configStore.current
-            val t = AppThemeCatalog.byId(cur.themeId)
+            val t = AppThemeCatalog.resolveEffective(requireContext(), cur)
             renderConfig(cur, t)
             renderBatteryStatus(t)
             Toast.makeText(requireContext(), "Settings refreshed", Toast.LENGTH_SHORT).show()
@@ -415,7 +416,7 @@ class SettingsFragment : Fragment() {
         binding.rowDnsLeakTest.setOnClickListener { runDnsLeakTest() }
         binding.rowLogCapacityRam.setOnClickListener { showLogCapacityAndRamDialog() }
         binding.rowConfigProfiles.setOnClickListener { showConfigProfilesDialog() }
-        binding.btnQrShare.setOnClickListener { QrTransferHelper.showExportQrDialog(requireContext(), app, AppThemeCatalog.byId(app.configStore.current.themeId)) }
+        binding.btnQrShare.setOnClickListener { QrTransferHelper.showExportQrDialog(requireContext(), app, AppThemeCatalog.resolveEffective(requireContext(), app.configStore.current)) }
         binding.btnQrImport.setOnClickListener { QrTransferHelper.showImportCodeDialog(requireContext(), app) }
         binding.rowAppLanguage.setOnClickListener { showLanguagePickerDialog() }
         binding.rowDayNightTheme.setOnClickListener { showDayNightThemeDialog() }
@@ -669,7 +670,7 @@ class SettingsFragment : Fragment() {
     private fun showThemePickerDialog() {
         val ctx = requireContext()
         val currentId = app.configStore.current.themeId
-        val activeSpec = AppThemeCatalog.byId(currentId)
+        val activeSpec = AppThemeCatalog.resolveEffective(ctx, app.configStore.current)
         val dlgBinding = DialogThemePickerBinding.inflate(layoutInflater)
 
         var selectedGroup = activeSpec.group
@@ -680,7 +681,7 @@ class SettingsFragment : Fragment() {
         }
 
         val dialog = NullShieldDialogBuilder(ctx)
-            .setTitle("Choose Theme (32 Styles)")
+            .setTitle("Choose Theme (33 Styles)")
             .setView(dlgBinding.root)
             .setNegativeButton("Close", null)
             .create()
@@ -774,7 +775,7 @@ class SettingsFragment : Fragment() {
                 dialog.dismiss()
                 selectedOemBrand = brands[which]
                 val cfg = app.configStore.current
-                renderOemGuide(cfg, AppThemeCatalog.byId(cfg.themeId))
+                renderOemGuide(cfg, AppThemeCatalog.resolveEffective(requireContext(), cfg))
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -948,7 +949,7 @@ class SettingsFragment : Fragment() {
         val ctx = requireContext()
         val dlg = DialogTrustedWifiBinding.inflate(layoutInflater)
         val cfg = app.configStore.current
-        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
         dlg.switchTrustedWifiEnabled.isChecked = cfg.trustedWifiEnabled
         ThemeStyler.styleSwitch(dlg.switchTrustedWifiEnabled, theme)
 
@@ -1142,7 +1143,7 @@ class SettingsFragment : Fragment() {
 
     private fun showUpstreamSelectorDialog() {
         val cfg = app.configStore.current
-        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
         val available = UpstreamPresets.allAvailable(cfg)
         val options = available.map { preset ->
             StyledOptionItem(
@@ -1238,7 +1239,7 @@ class SettingsFragment : Fragment() {
 
     private fun showFallbackSelectorDialog() {
         val cfg = app.configStore.current
-        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
         val available = UpstreamPresets.allAvailable(cfg)
         val options = mutableListOf(
             StyledOptionItem(
@@ -1337,7 +1338,7 @@ class SettingsFragment : Fragment() {
 
     private fun showBlockModeDialog() {
         val cfg = app.configStore.current
-        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
         val options = listOf(
             StyledOptionItem(
                 id = BlockMode.ZERO_IP.name,
@@ -1374,7 +1375,7 @@ class SettingsFragment : Fragment() {
     private fun runDnsBenchmark() {
         val ctx = requireContext()
         val cfg = app.configStore.current
-        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
         val servers = UpstreamPresets.allAvailable(cfg)
         Toast.makeText(ctx, "Benchmarking ${servers.size} DNS servers…", Toast.LENGTH_SHORT).show()
         binding.tvDnsBenchmarkSummary.text = "Testing ${servers.size} servers in parallel…"
@@ -1446,7 +1447,7 @@ class SettingsFragment : Fragment() {
     private fun showTldBlockerDialog() {
         val ctx = requireContext()
         val cfg = app.configStore.current
-        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
         val presetIds = TldCatalog.PRESETS.map { it.tld }.toSet()
         val customExtras = cfg.blockedTlds.filterNot { it in presetIds }.sorted()
 
@@ -1522,7 +1523,7 @@ class SettingsFragment : Fragment() {
     private fun showNetworkAutoProfileDialog() {
         val ctx = requireContext()
         val cfg = app.configStore.current
-        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
 
         val options = listOf(
             StyledOptionItem(
@@ -1583,7 +1584,7 @@ class SettingsFragment : Fragment() {
     private fun showPickSingleNetworkProfileDialog(isWifi: Boolean) {
         val ctx = requireContext()
         val cfg = app.configStore.current
-        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
         val current = if (isWifi) cfg.wifiProfile else cfg.mobileProfile
         val options = listOf(
             StyledOptionItem(FilterProfile.LIGHT.name, "Light", subtitle = "StevenBlack + Peter Lowe", description = "Minimal battery & RAM"),
@@ -1613,7 +1614,7 @@ class SettingsFragment : Fragment() {
     private fun showAutoBackupDialog() {
         val ctx = requireContext()
         val cfg = app.configStore.current
-        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
         val hasTarget = cfg.autoBackupUri.isNotBlank()
 
         val options = mutableListOf(
@@ -1681,7 +1682,7 @@ class SettingsFragment : Fragment() {
             StyledOptionItem("60", "60 minutes", description = "Auto re-enable after 1 hour", topBadge = "60M")
         )
         StyledDialogHelper.showSingleChoice(
-            context = requireContext(), theme = AppThemeCatalog.byId(cfg.themeId), title = "Unprotected Auto-Protect", subtitle = "AUTO-RESTART COUNTDOWN ON STOP",
+            context = requireContext(), theme = AppThemeCatalog.resolveEffective(requireContext(), cfg), title = "Unprotected Auto-Protect", subtitle = "AUTO-RESTART COUNTDOWN ON STOP",
             iconRes = R.drawable.ic_shield_filled, options = options, selectedId = cfg.unprotectedAutoProtectMin.toString(), applyButtonText = "SAVE TIMER",
             onApply = { chosen -> app.configStore.update { it.copy(unprotectedAutoProtectMin = chosen.id.toIntOrNull() ?: 0) } }
         )
@@ -1696,7 +1697,7 @@ class SettingsFragment : Fragment() {
             StyledOptionItem(DgaSensitivity.HIGH.name, "High (Aggressive)", description = "Maximum heuristic sensitivity (>=10 chars — may flag CDN hashes)", topBadge = "STRICT")
         )
         StyledDialogHelper.showSingleChoice(
-            context = requireContext(), theme = AppThemeCatalog.byId(cfg.themeId), title = "DGA Malware Heuristic", subtitle = "LOCAL SHANNON-ENTROPY ENGINE",
+            context = requireContext(), theme = AppThemeCatalog.resolveEffective(requireContext(), cfg), title = "DGA Malware Heuristic", subtitle = "LOCAL SHANNON-ENTROPY ENGINE",
             iconRes = R.drawable.ic_shield_filled, options = options, selectedId = cfg.dgaSensitivity.name, applyButtonText = "APPLY LEVEL",
             onApply = { chosen -> app.configStore.update { it.copy(dgaSensitivity = runCatching { DgaSensitivity.valueOf(chosen.id) }.getOrDefault(DgaSensitivity.OFF)) } }
         )
@@ -1729,7 +1730,7 @@ class SettingsFragment : Fragment() {
         cfg.watchlistDomains.sorted().forEach { d -> options.add(StyledOptionItem("dom:$d", d, description = "Pinned domain · Tap to remove", topBadge = "DOMAIN")) }
         cfg.watchlistApps.sorted().forEach { p -> options.add(StyledOptionItem("app:$p", p, description = "Pinned app · Tap to remove", topBadge = "APP")) }
         StyledDialogHelper.showSingleChoice(
-            context = ctx, theme = AppThemeCatalog.byId(cfg.themeId), title = "Watchlist Manager", subtitle = "PINNED DOMAINS & APPS",
+            context = ctx, theme = AppThemeCatalog.resolveEffective(requireContext(), cfg), title = "Watchlist Manager", subtitle = "PINNED DOMAINS & APPS",
             headerPill = "${cfg.watchlistDomains.size + cfg.watchlistApps.size} PINNED", iconRes = R.drawable.ic_warning, options = options, selectedId = "", instantSelect = true, cancelButtonText = "Close",
             onApply = { chosen ->
                 when {
@@ -1792,7 +1793,7 @@ class SettingsFragment : Fragment() {
             StyledOptionItem("5000", "5,000 entries (Power User)", description = "Deep history for long diagnostics (~1.5 MB extra)", topBadge = "5K", topBadgeHighlight = cfg.logCapacity == 5000)
         )
         StyledDialogHelper.showSingleChoice(
-            context = ctx, theme = AppThemeCatalog.byId(cfg.themeId), title = "Log Buffer & RAM Monitor",
+            context = ctx, theme = AppThemeCatalog.resolveEffective(requireContext(), cfg), title = "Log Buffer & RAM Monitor",
             subtitle = "HEAP ${usedMb}/${maxMb}MB · RULES ~${dbKb}KB · CACHE ${app.dnsCache.size()}",
             headerPill = "${cfg.logCapacity} MAX", iconRes = R.drawable.ic_nav_logs, options = options, selectedId = cfg.logCapacity.toString(), applyButtonText = "SET CAPACITY",
             onApply = { chosen ->
@@ -1815,7 +1816,7 @@ class SettingsFragment : Fragment() {
             options.add(StyledOptionItem("__delete_one__", "Delete a Saved Profile", description = "Remove an old snapshot", isActionRow = true, actionHint = "(Manage)", actionIconRes = R.drawable.ic_delete))
         }
         StyledDialogHelper.showSingleChoice(
-            context = ctx, theme = AppThemeCatalog.byId(cfg.themeId), title = "Config Profiles", subtitle = "COMPLETE SETUP SNAPSHOTS",
+            context = ctx, theme = AppThemeCatalog.resolveEffective(requireContext(), cfg), title = "Config Profiles", subtitle = "COMPLETE SETUP SNAPSHOTS",
             headerPill = "${cfg.savedProfiles.size} SAVED", iconRes = R.drawable.ic_shield_filled, options = options, selectedId = cfg.activeNamedProfileId, applyButtonText = "LOAD PROFILE",
             onActionRowClick = { item ->
                 if (item.id == "__save_new__") {
@@ -1851,7 +1852,7 @@ class SettingsFragment : Fragment() {
             StyledOptionItem("hr", "Hrvatski (HR)", description = "Hrvatsko sučelje i oznake", topBadge = "HR", topBadgeHighlight = cfg.appLanguage == "hr")
         )
         StyledDialogHelper.showSingleChoice(
-            context = requireContext(), theme = AppThemeCatalog.byId(cfg.themeId),
+            context = requireContext(), theme = AppThemeCatalog.resolveEffective(requireContext(), cfg),
             title = "App Language", subtitle = "ENGLISH / HRVATSKI", iconRes = R.drawable.ic_nav_settings,
             options = options, selectedId = cfg.appLanguage, instantSelect = true, cancelButtonText = "Close",
             onApply = { chosen ->
@@ -1864,7 +1865,7 @@ class SettingsFragment : Fragment() {
     private fun showDayNightThemeDialog() {
         val ctx = requireContext()
         val cfg = app.configStore.current
-        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
         val options = listOf(
             StyledOptionItem("toggle", if (cfg.autoDayNightThemeEnabled) "Disable Auto Day/Night" else "Enable Auto Day/Night", description = "Follows Android system Light/Dark mode", topBadge = if (cfg.autoDayNightThemeEnabled) "ON" else "OFF", topBadgeHighlight = cfg.autoDayNightThemeEnabled),
             StyledOptionItem("day", "Day Theme (Light)", subtitle = AppThemeCatalog.byId(cfg.dayThemeId).name, isActionRow = true, actionHint = "PICK", actionIconRes = R.drawable.ic_nav_settings),
@@ -1927,7 +1928,7 @@ class SettingsFragment : Fragment() {
             StyledOptionItem("sync", "Blocklist Database", description = if (cfg.compiledRuleCount > 0) "${cfg.compiledRuleCount} active rules" else "Not synced yet — tap to sync now", topBadge = if (cfg.compiledRuleCount > 0) "OK" else "SYNC", topBadgeHighlight = cfg.compiledRuleCount > 0)
         )
         StyledDialogHelper.showSingleChoice(
-            context = ctx, theme = AppThemeCatalog.byId(cfg.themeId),
+            context = ctx, theme = AppThemeCatalog.resolveEffective(requireContext(), cfg),
             title = "Security Health · $score%", subtitle = "TAP ANY 'FIX' ITEM TO RESOLVE",
             headerPill = if (score >= 85) "STRONG" else "ACTION NEEDED", iconRes = R.drawable.ic_shield_filled,
             options = options, selectedId = "", instantSelect = true, cancelButtonText = "Close",
@@ -2027,7 +2028,7 @@ class SettingsFragment : Fragment() {
             bodyView = { binding.bodySecAppearance },
             rowsContainer = { binding.cardAppearanceBody },
             rows = listOf(
-                SettingsRowMeta("app_theme", "App Theme (32 Styles)") { binding.rowAppTheme },
+                SettingsRowMeta("app_theme", "App Theme (33 Styles)") { binding.rowAppTheme },
                 SettingsRowMeta("power_btn", "Power Button Animation") { binding.rowPowerButtonStyle },
                 SettingsRowMeta("app_lang", "App Language (EN / HR)") { binding.rowAppLanguage },
                 SettingsRowMeta("day_night", "Auto Day / Night Theme Pair") { binding.rowDayNightTheme },
@@ -2164,6 +2165,19 @@ class SettingsFragment : Fragment() {
 
     private fun applySettingsLayout(cfg: AppConfig, theme: AppThemeSpec) {
         if (_binding == null) return
+        val sig = buildString {
+            append(theme.id).append('|')
+            append(settingsSearchQuery).append('|')
+            append(cfg.settingsSectionOrder.joinToString(",")).append('|')
+            append(cfg.hiddenSettingsSections.sorted().joinToString(",")).append('|')
+            append(cfg.collapsedSettingsSections.sorted().joinToString(",")).append('|')
+            append(cfg.hiddenSettingsRows.sorted().joinToString(",")).append('|')
+            cfg.settingsRowOrder.entries.sortedBy { it.key }.forEach { (k, v) ->
+                append(k).append('=').append(v.joinToString(",")).append(';')
+            }
+        }
+        if (sig == lastSettingsLayoutSig) return
+        lastSettingsLayoutSig = sig
         val ctx = requireContext()
         val dp = resources.displayMetrics.density
         val catalog = buildSettingsCatalog()

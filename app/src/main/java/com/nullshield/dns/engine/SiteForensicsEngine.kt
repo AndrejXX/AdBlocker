@@ -568,6 +568,16 @@ object SiteForensicsEngine {
         "jsdelivr", "unpkg", "gstatic", "fbcdn", "twimg", "ytimg", "datacamp"
     )
 
+    private val URL_EXTRACT_REGEX = Regex("""https?://[^\s<>"'()]+""", RegexOption.IGNORE_CASE)
+    private val HOST_EXTRACT_REGEX = Regex("""\b([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(/[^\s]*)?""")
+    private val IPV4_LITERAL_REGEX = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
+    private val BASE64_OBF_REGEX = Regex("""[A-Za-z0-9+/]{36,}={0,2}""")
+    private val HTML_TITLE_REGEX = HTML_TITLE_REGEX
+    private val WHITESPACE_REGEX = Regex("""\s+""")
+    private val HTML_PWD_REGEX = Regex("""type\s*=\s*["']?password["']?""")
+    private val HTML_CARD_REGEX = Regex("""(card.?number|cc-number|cvv|cvc|iban|expir|broj.?kartice|sigurnosni.?kod)""")
+    private val HTML_FORM_ACTION_REGEX = HTML_FORM_ACTION_REGEX
+
     private val SUSPICIOUS_PATH_KEYWORDS = listOf(
         "verify", "verifikacija", "paket", "dostava", "carina", "naknada", "placanje", "racun",
         "potvrda", "unlock", "suspend", "wallet", "kyc", "signin", "login", "secure", "update-card",
@@ -576,10 +586,8 @@ object SiteForensicsEngine {
 
     fun extractFirstUrlFromSharedText(sharedText: String): String {
         val trimmed = sharedText.trim()
-        val urlRegex = Regex("""https?://[^\s<>"'()]+""", RegexOption.IGNORE_CASE)
-        urlRegex.find(trimmed)?.let { return it.value.trimEnd('.', ',', ';', '!', '?') }
-        val hostRegex = Regex("""\b([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(/[^\s]*)?""")
-        hostRegex.find(trimmed)?.let { return it.value.trimEnd('.', ',', ';', '!', '?') }
+        URL_EXTRACT_REGEX.find(trimmed)?.let { return it.value.trimEnd('.', ',', ';', '!', '?') }
+        HOST_EXTRACT_REGEX.find(trimmed)?.let { return it.value.trimEnd('.', ',', ';', '!', '?') }
         return trimmed
     }
 
@@ -1057,7 +1065,7 @@ object SiteForensicsEngine {
             if (q.isNotEmpty()) { append('?'); append(q) }
         }
 
-        val isIp = rawHost.matches(Regex("""^\d{1,3}(\.\d{1,3}){3}$""")) || rawHost.contains(':')
+        val isIp = IPV4_LITERAL_REGEX.matches(rawHost) || rawHost.contains(':')
         val normHost = if (isIp) rawHost else (ConfigStore.normalizeDomain(rawHost) ?: rawHost)
         val root = if (isIp) rawHost else DomainEngine.extractRootDomain(normHost).ifBlank { normHost }
         val tld = if (isIp) "" else root.substringAfterLast('.', "")
@@ -1074,7 +1082,7 @@ object SiteForensicsEngine {
 
         val fullLower = "$normHost/$pathAndQuery".lowercase(Locale.ROOT)
         val foundKw = SUSPICIOUS_PATH_KEYWORDS.filter { kw -> fullLower.contains(kw) }.distinct()
-        val hasObf = pathAndQuery.length > 90 || Regex("""[A-Za-z0-9+/]{36,}={0,2}""").containsMatchIn(pathAndQuery)
+        val hasObf = pathAndQuery.length > 90 || BASE64_OBF_REGEX.containsMatchIn(pathAndQuery)
 
         return UrlAnatomy(
             rawInput = trimmed,
@@ -1334,13 +1342,14 @@ object SiteForensicsEngine {
     private data class CrtShResult(val firstCertDate: String, val firstCertAgeDays: Long?, val certCount: Int, val subdomains: List<String>)
 
     private fun fetchCrtShInfo(rootDomain: String): CrtShResult {
+        var conn: HttpURLConnection? = null
         return try {
             val q = URLEncoder.encode("%.$rootDomain", "UTF-8")
-            val conn = (URL("https://crt.sh/?q=$q&output=json").openConnection() as HttpURLConnection).apply {
+            conn = (URL("https://crt.sh/?q=$q&output=json").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 4000
                 readTimeout = 4500
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "NullShield/3.7")
+                setRequestProperty("User-Agent", "NullShield/3.8")
             }
             if (conn.responseCode !in 200..299) return CrtShResult("", null, 0, emptyList())
             val raw = readBoundedText(conn, 200_000)
@@ -1365,6 +1374,8 @@ object SiteForensicsEngine {
             CrtShResult(earliest, age, arr.length(), subs.toList())
         } catch (_: Exception) {
             CrtShResult("", null, 0, emptyList())
+        } finally {
+            runCatching { conn?.disconnect() }
         }
     }
 
@@ -1532,11 +1543,11 @@ object SiteForensicsEngine {
                 if (html.isNotEmpty()) {
                     Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
                         .find(html)?.groupValues?.getOrNull(1)?.let {
-                            htmlTitle = it.replace(Regex("""\s+"""), " ").trim().take(100)
+                            htmlTitle = it.replace(WHITESPACE_REGEX, " ").trim().take(100)
                         }
                     val htmlLower = html.lowercase(Locale.ROOT)
-                    hasPwd = Regex("""type\s*=\s*["']?password["']?""").containsMatchIn(htmlLower)
-                    hasCard = Regex("""(card.?number|cc-number|cvv|cvc|iban|expir|broj.?kartice|sigurnosni.?kod)""").containsMatchIn(htmlLower) &&
+                    hasPwd = HTML_PWD_REGEX.containsMatchIn(htmlLower)
+                    hasCard = HTML_CARD_REGEX.containsMatchIn(htmlLower) &&
                         htmlLower.contains("<input")
 
                     if (htmlLower.contains("api.telegram.org/bot")) exfils.add("Telegram Bot API")
@@ -1595,16 +1606,17 @@ object SiteForensicsEngine {
     }
 
     private fun quickHeadExists(urlStr: String): Boolean? {
+        var conn: HttpURLConnection? = null
         return try {
-            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 2000; readTimeout = 2000; requestMethod = "HEAD"
-                setRequestProperty("User-Agent", "NullShield/3.7")
+                setRequestProperty("User-Agent", "NullShield/3.8")
             }
-            val ok = conn.responseCode in 200..299
-            conn.disconnect()
-            ok
+            conn.responseCode in 200..299
         } catch (_: Exception) {
             null
+        } finally {
+            runCatching { conn?.disconnect() }
         }
     }
 
@@ -1629,19 +1641,22 @@ object SiteForensicsEngine {
     }
 
     private fun fetchJson(urlStr: String, acceptDnsJson: Boolean): JSONObject? {
+        var conn: HttpURLConnection? = null
         return try {
-            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 3500
                 readTimeout = 3500
                 instanceFollowRedirects = true
                 setRequestProperty("Accept", if (acceptDnsJson) "application/dns-json" else "application/json")
-                setRequestProperty("User-Agent", "NullShield/3.7")
+                setRequestProperty("User-Agent", "NullShield/3.8")
             }
             if (conn.responseCode in 200..299) {
                 JSONObject(readBoundedText(conn, 150_000))
             } else null
         } catch (_: Exception) {
             null
+        } finally {
+            runCatching { conn?.disconnect() }
         }
     }
 

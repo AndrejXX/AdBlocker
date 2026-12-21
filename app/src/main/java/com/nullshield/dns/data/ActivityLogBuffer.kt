@@ -195,8 +195,9 @@ class ActivityLogBuffer(
             if (nowMs - lastEmitMs >= 180L || size <= 20) {
                 lastEmitMs = nowMs
                 pruneStormAlertLocked(nowMs)
-                snapshotList = buildOrderedListLocked()
-                statsSnap = buildStatsLocked()
+                val ordered = buildOrderedListLocked()
+                snapshotList = ordered
+                statsSnap = buildStatsLocked(ordered)
             }
 
             if (nowMs - lastPersistMs >= 30_000L) {
@@ -340,7 +341,7 @@ class ActivityLogBuffer(
             }
             pruneStormAlertLocked(nowMs)
             list = buildOrderedListLocked()
-            st = buildStatsLocked()
+            st = buildStatsLocked(list)
         }
         _entries.value = list
         _stats.value = st
@@ -538,7 +539,7 @@ class ActivityLogBuffer(
         return result
     }
 
-    private fun buildStatsLocked(): StatsSnapshot {
+    private fun buildStatsLocked(precomputedOrdered: List<DnsLogEntry>? = null): StatsSnapshot {
         pruneOldDaysLocked()
         val todayDate = LocalDate.now()
         val weekCutoff = todayDate.minusDays(6).toString()
@@ -593,7 +594,7 @@ class ActivityLogBuffer(
             .take(8)
             .map { TopCounterItem(it.key, appLabels[it.key] ?: it.key, it.value) }
 
-        val orderedEntries = buildOrderedListLocked()
+        val orderedEntries = precomputedOrdered ?: buildOrderedListLocked()
         val topScreenOff = appScreenOffBlockCounts.entries
             .sortedByDescending { it.value }
             .take(8)

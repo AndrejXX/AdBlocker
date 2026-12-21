@@ -62,7 +62,7 @@ class NullShieldWidgetProvider : AppWidgetProvider() {
         private fun updateSingleWidget(context: Context, mgr: AppWidgetManager, widgetId: Int) {
             val app = context.applicationContext as? NullShieldApp
             val rt = RuntimeState.current
-            val theme = AppThemeCatalog.byId(app?.configStore?.current?.themeId ?: AppThemeCatalog.DEFAULT_THEME_ID)
+            val theme = app?.let { AppThemeCatalog.resolveEffective(context, it.configStore.current) } ?: AppThemeCatalog.byId(AppThemeCatalog.DEFAULT_THEME_ID)
             val blocked = app?.activityLog?.getBlockedToday() ?: 0L
             val numFmt = NumberFormat.getIntegerInstance(Locale.US)
 

@@ -11,18 +11,29 @@ class SiteAnalysisHistoryStore(context: Context) {
     private val file = File(context.filesDir, "site_analysis_history.json")
     private val lock = Any()
     private val maxItems = 50
+    @Volatile
+    private var cached: List<SiteForensicsReport>? = null
 
-    fun loadAll(): List<SiteForensicsReport> = synchronized(lock) {
-        if (!file.exists()) return emptyList()
-        return try {
-            val arr = JSONArray(file.readText(Charsets.UTF_8))
-            val out = ArrayList<SiteForensicsReport>(arr.length())
-            for (i in 0 until arr.length()) {
-                arr.optJSONObject(i)?.let { out.add(SiteForensicsReport.fromJsonObject(it)) }
+    fun loadAll(): List<SiteForensicsReport> {
+        cached?.let { return it }
+        return synchronized(lock) {
+            cached?.let { return it }
+            val loaded = if (!file.exists()) {
+                emptyList()
+            } else {
+                try {
+                    val arr = JSONArray(file.readText(Charsets.UTF_8))
+                    val out = ArrayList<SiteForensicsReport>(arr.length())
+                    for (i in 0 until arr.length()) {
+                        arr.optJSONObject(i)?.let { out.add(SiteForensicsReport.fromJsonObject(it)) }
+                    }
+                    out
+                } catch (_: Exception) {
+                    emptyList()
+                }
             }
-            out
-        } catch (_: Exception) {
-            emptyList()
+            cached = loaded
+            loaded
         }
     }
 
@@ -34,15 +45,18 @@ class SiteAnalysisHistoryStore(context: Context) {
     fun save(report: SiteForensicsReport) = synchronized(lock) {
         val existing = loadAll().filterNot { it.domain.equals(report.domain, ignoreCase = true) }
         val updated = (listOf(report) + existing).take(maxItems)
+        cached = updated
         persistLocked(updated)
     }
 
     fun remove(domain: String) = synchronized(lock) {
         val updated = loadAll().filterNot { it.domain.equals(domain, ignoreCase = true) }
+        cached = updated
         persistLocked(updated)
     }
 
     fun clear() = synchronized(lock) {
+        cached = emptyList()
         runCatching { file.delete() }
     }
 

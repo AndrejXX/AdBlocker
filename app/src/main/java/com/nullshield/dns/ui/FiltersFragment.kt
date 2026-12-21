@@ -85,7 +85,7 @@ class FiltersFragment : Fragment() {
 
         binding.btnRefreshFilters.setOnClickListener {
             val cur = app.configStore.current
-            val t = AppThemeCatalog.byId(cur.themeId)
+            val t = AppThemeCatalog.resolveEffective(requireContext(), cur)
             renderPrivacyPacks(cur, t)
             renderSourcesList(cur, t)
             Toast.makeText(requireContext(), "Filter list stats refreshed", Toast.LENGTH_SHORT).show()
@@ -143,7 +143,7 @@ class FiltersFragment : Fragment() {
                 else -> SourceFilter.ALL
             }
             val cfg = app.configStore.current
-            renderSourcesList(cfg, AppThemeCatalog.byId(cfg.themeId))
+            renderSourcesList(cfg, AppThemeCatalog.resolveEffective(requireContext(), cfg))
         }
 
         binding.switchSafeSearch.setOnCheckedChangeListener { _, isChecked ->
@@ -197,7 +197,7 @@ class FiltersFragment : Fragment() {
 
     private fun renderConfig(cfg: AppConfig) {
         suppressUiListeners = true
-        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
 
         if (theme.id != lastThemeId) {
             lastThemeId = theme.id
@@ -243,7 +243,7 @@ class FiltersFragment : Fragment() {
     private fun showFocusScheduleDialog() {
         val ctx = requireContext()
         val cfg = app.configStore.current
-        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
         val dlg = DialogScheduleBinding.inflate(layoutInflater)
 
         var startMin = cfg.scheduleStartMinutes
@@ -533,7 +533,7 @@ class FiltersFragment : Fragment() {
             )
         }
         StyledDialogHelper.showSingleChoice(
-            context = ctx, theme = AppThemeCatalog.byId(cfg.themeId),
+            context = ctx, theme = AppThemeCatalog.resolveEffective(requireContext(), cfg),
             title = "Dry-Run Profile Simulator", subtitle = "PREVIEW IMPACT BEFORE SWITCHING",
             iconRes = R.drawable.ic_shield_filled, options = options, selectedId = cfg.profile.name,
             instantSelect = true, cancelButtonText = "Close",
@@ -548,7 +548,7 @@ class FiltersFragment : Fragment() {
     private fun showListOptimizerDialog() {
         val ctx = requireContext()
         val cfg = app.configStore.current
-        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
         val redundant = cfg.sources.filter { s ->
             s.enabled && s.domainCount > 0 && ((s.duplicateCount * 100.0) / s.domainCount) >= 80.0
         }

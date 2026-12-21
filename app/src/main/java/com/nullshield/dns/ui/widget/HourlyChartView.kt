@@ -41,7 +41,11 @@ class HourlyChartView @JvmOverloads constructor(
     private fun applyPalette(spec: AppThemeSpec) {
         theme = spec
         trackPaint.color = spec.surfaceVariant
-        allowedPaint.color = ColorUtils.setAlphaComponent(spec.accentSecondary, if (spec.isLight) 165 else 135)
+        allowedPaint.color = if (spec.isEditorial) {
+            0xFF4A4A4A.toInt()
+        } else {
+            ColorUtils.setAlphaComponent(spec.accentSecondary, if (spec.isLight) 165 else 135)
+        }
         blockedPaint.color = spec.danger
         labelPaint.color = spec.textTertiary
         activeLabelPaint.color = spec.textPrimary

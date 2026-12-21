@@ -1,7 +1,7 @@
 package com.nullshield.dns.ui.theme
 
 enum class ThemeGroup(val label: String) {
-    DARK("Dark (11)"),
+    DARK("Dark (12)"),
     WHITE("White (11)"),
     GRAY("Gray (10)")
 }
@@ -46,7 +46,8 @@ data class AppThemeSpec(
     val heroStyle: HeroStyle,
     val useMonospaceHeaders: Boolean = false,
     val showGridBg: Boolean = false,
-    val isCrossHatch: Boolean = false
+    val isCrossHatch: Boolean = false,
+    val isEditorial: Boolean = false
 )
 
 object AppThemeCatalog {
@@ -345,6 +346,36 @@ object AppThemeCatalog {
             heroStyle = HeroStyle.DOT_MATRIX,
             useMonospaceHeaders = true,
             isCrossHatch = true
+        ),
+        AppThemeSpec(
+            id = "dark_editorial",
+            name = "12. Editorial Dark",
+            subtitle = "Matte charcoal hairline layout with crisp red accents & flat nav",
+            group = ThemeGroup.DARK,
+            isLight = false,
+            bg = 0xFF161616.toInt(),
+            surface = 0xFF1A1A1A.toInt(),
+            surfaceVariant = 0xFF222222.toInt(),
+            capsuleBg = 0xFF161616.toInt(),
+            outline = 0xFF2C2C2C.toInt(),
+            outlineSubtle = 0xFF242424.toInt(),
+            textPrimary = 0xFFF2F2F2.toInt(),
+            textSecondary = 0xFF9A9A9A.toInt(),
+            textTertiary = 0xFF6E6E6E.toInt(),
+            accent = 0xFF00E68A.toInt(),
+            accentSecondary = 0xFFE52D27.toInt(),
+            accentContainer = 0xFF261818.toInt(),
+            danger = 0xFFE52D27.toInt(),
+            warning = 0xFFE52D27.toInt(),
+            info = 0xFF5FB3D4.toInt(),
+            cardCornerDp = 3f,
+            cardStrokeDp = 1f,
+            pillCornerDp = 4f,
+            heroStyle = HeroStyle.OLED_RING,
+            useMonospaceHeaders = false,
+            showGridBg = false,
+            isCrossHatch = false,
+            isEditorial = true
         ),
 
         // ==================== 10 WHITE THEMES ====================

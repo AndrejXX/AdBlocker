@@ -139,7 +139,7 @@ class RulesFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        currentTheme = AppThemeCatalog.byId(app.configStore.current.themeId)
+        currentTheme = AppThemeCatalog.resolveEffective(requireContext(), app.configStore.current)
 
         binding.helpDomainRules.setOnClickListener {
             HelpDialog.show(requireContext(), HelpDialog.DOMAIN_RULES_TITLE, HelpDialog.DOMAIN_RULES_MSG)
@@ -289,7 +289,7 @@ class RulesFragment : Fragment() {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     app.configStore.config.collect { cfg ->
-                        val nextTheme = AppThemeCatalog.byId(cfg.themeId)
+                        val nextTheme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
                         if (nextTheme.id != currentTheme.id) {
                             currentTheme = nextTheme
                             applyTheme(nextTheme)

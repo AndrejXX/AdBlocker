@@ -92,8 +92,15 @@ object ThemeStyler {
         }
     }
 
-    fun capsuleDrawable(context: Context, theme: AppThemeSpec): GradientDrawable {
+    fun capsuleDrawable(context: Context, theme: AppThemeSpec): Drawable {
         val dp = context.resources.displayMetrics.density
+        if (theme.isEditorial) {
+            return EditorialTopBorderDrawable(
+                bgColor = theme.capsuleBg,
+                borderColor = theme.outline,
+                borderHeightPx = (1f * dp).coerceAtLeast(1f)
+            )
+        }
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = theme.pillCornerDp * dp
@@ -141,22 +148,23 @@ object ThemeStyler {
     }
 
     fun styleChip(chip: Chip, theme: AppThemeSpec, activeColor: Int = theme.accent) {
+        val effActive = if (theme.isEditorial) theme.accentSecondary else activeColor
         val states = arrayOf(
             intArrayOf(android.R.attr.state_checked),
             intArrayOf(-android.R.attr.state_checked)
         )
         val bgColors = intArrayOf(
-            ColorUtils.blendARGB(theme.surface, activeColor, if (theme.isLight) 0.16f else 0.22f),
+            if (theme.isEditorial) theme.surfaceVariant else ColorUtils.blendARGB(theme.surface, effActive, if (theme.isLight) 0.16f else 0.22f),
             theme.surface
         )
-        val strokeColors = intArrayOf(activeColor, theme.outline)
+        val strokeColors = intArrayOf(effActive, theme.outline)
         chip.chipBackgroundColor = ColorStateList(states, bgColors)
         chip.chipStrokeColor = ColorStateList(states, strokeColors)
-        chip.checkedIconTint = ColorStateList.valueOf(activeColor)
+        chip.checkedIconTint = ColorStateList.valueOf(effActive)
         chip.setTextColor(
             ColorStateList(
                 states,
-                intArrayOf(activeColor, theme.textPrimary)
+                intArrayOf(if (theme.isEditorial) theme.textPrimary else effActive, if (theme.isEditorial) theme.textSecondary else theme.textPrimary)
             )
         )
     }
@@ -437,6 +445,34 @@ object ThemeStyler {
                 canvas.drawLine(b.left.toFloat(), y, b.right.toFloat(), y, linePaint)
                 y += stepPx * 2.5f
             }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            bgPaint.alpha = alpha
+            linePaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            bgPaint.colorFilter = colorFilter
+            linePaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.OPAQUE
+    }
+
+    private class EditorialTopBorderDrawable(
+        private val bgColor: Int,
+        private val borderColor: Int,
+        private val borderHeightPx: Float
+    ) : Drawable() {
+        private val bgPaint = Paint().apply { color = bgColor; style = Paint.Style.FILL }
+        private val linePaint = Paint().apply { color = borderColor; style = Paint.Style.FILL }
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            canvas.drawRect(b, bgPaint)
+            canvas.drawRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.top + borderHeightPx, linePaint)
         }
 
         override fun setAlpha(alpha: Int) {

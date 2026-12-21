@@ -115,7 +115,7 @@ class HomeFragment : Fragment() {
             val cfg = app.configStore.current
             PowerButtonPickerDialog.show(
                 context = requireContext(),
-                theme = AppThemeCatalog.byId(cfg.themeId),
+                theme = AppThemeCatalog.resolveEffective(requireContext(), cfg),
                 currentStyleId = cfg.powerButtonStyleId,
                 currentSpeedId = cfg.powerButtonSpeed,
                 currentIconId = cfg.powerButtonIcon
@@ -273,7 +273,7 @@ class HomeFragment : Fragment() {
         updateBatterySetupCard()
     }
 
-    private fun activeTheme(): AppThemeSpec = AppThemeCatalog.byId(app.configStore.current.themeId)
+    private fun activeTheme(): AppThemeSpec = AppThemeCatalog.resolveEffective(requireContext(), app.configStore.current)
 
     private fun renderLatencySparkline(st: StatsSnapshot, theme: AppThemeSpec) {
         val hist = st.latencyHistory
@@ -455,7 +455,7 @@ class HomeFragment : Fragment() {
     private fun showQuickProfileDialog() {
         val ctx = requireContext()
         val cfg = app.configStore.current
-        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
         val rulesCount = app.domainEngine.compiledRuleCount.takeIf { it > 0 } ?: cfg.compiledRuleCount
         val balancedRulesLabel = if (cfg.profile == FilterProfile.BALANCED && rulesCount > 0) {
             "• ${numFmt.format(rulesCount)} RULES"
@@ -547,7 +547,7 @@ class HomeFragment : Fragment() {
                 }
                 launch {
                     app.configStore.config.collect { cfg ->
-                        val theme = AppThemeCatalog.byId(cfg.themeId)
+                        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
                         if (theme.id != lastThemeId) {
                             lastThemeId = theme.id
                             applyTheme(theme)
@@ -562,7 +562,7 @@ class HomeFragment : Fragment() {
                 launch {
                     app.activityLog.stats.collect { st ->
                         val cfg = app.configStore.current
-                        val theme = AppThemeCatalog.byId(cfg.themeId)
+                        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
                         binding.tvBlockedToday.text = numFmt.format(st.blockedToday)
                         binding.tvTotalQueries.text = numFmt.format(st.totalQueriesToday)
                         binding.tvBlockedWeek.text = "7d: ${numFmt.format(st.blockedWeek)} (~${formatBytes(st.estimatedDataSavedWeekBytes)})"
@@ -608,7 +608,7 @@ class HomeFragment : Fragment() {
                     while (isActive) {
                         val rt = RuntimeState.current
                         val cfg = app.configStore.current
-                        updateCountdownUi(rt, AppThemeCatalog.byId(cfg.themeId))
+                        updateCountdownUi(rt, AppThemeCatalog.resolveEffective(requireContext(), cfg))
                         updateUptimeLabel(rt, cfg)
                         delay(1000L)
                     }
@@ -628,6 +628,13 @@ class HomeFragment : Fragment() {
         binding.badgeActiveDnsIcon.background = ThemeStyler.pillDrawable(requireContext(), theme, badgeBg, theme.outline)
         binding.ivActiveDnsIcon.setColorFilter(theme.accentSecondary)
         binding.pbBlockRate.progressBackgroundTintList = ColorStateList.valueOf(theme.surfaceVariant)
+        if (theme.isEditorial) {
+            binding.btnWhatBroke.setTextColor(theme.danger)
+            binding.tvBlockedToday.setTextColor(theme.danger)
+            binding.tvCacheHitRate.setTextColor(theme.textPrimary)
+            binding.tvTotalQueries.setTextColor(theme.textPrimary)
+            binding.tvActiveRules.setTextColor(theme.textPrimary)
+        }
 
         val headerTf = if (theme.useMonospaceHeaders) Typeface.MONOSPACE else Typeface.DEFAULT_BOLD
         binding.tvStatusHeader.typeface = headerTf
@@ -644,7 +651,7 @@ class HomeFragment : Fragment() {
         } else {
             "${cfg.profile.name} ▾"
         }
-        binding.tvProfileBadge.setTextColor(theme.accent)
+        binding.tvProfileBadge.setTextColor(if (theme.isEditorial) theme.info else theme.accent)
 
         val rulesCount = app.domainEngine.compiledRuleCount.takeIf { it > 0 } ?: cfg.compiledRuleCount
         binding.tvActiveRules.text = numFmt.format(rulesCount)
@@ -740,7 +747,7 @@ class HomeFragment : Fragment() {
     }
 
     private fun renderHeroAndWarnings(rt: RuntimeSnapshot, cfg: AppConfig) {
-        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
 
         binding.cardPrivateDnsWarning.visibility = if (rt.privateDnsActive) View.VISIBLE else View.GONE
         binding.cardCaptivePortal.visibility = if (rt.captivePortalDetected) View.VISIBLE else View.GONE
@@ -832,8 +839,8 @@ class HomeFragment : Fragment() {
             }
         }
 
-        binding.tvStatusHeader.text = statusText
-        binding.tvStatusHeader.setTextColor(ringColor)
+        binding.tvStatusHeader.text = if (theme.isEditorial && isActiveShield) "$statusText •" else statusText
+        binding.tvStatusHeader.setTextColor(if (theme.isEditorial && isActiveShield) theme.textPrimary else ringColor)
         binding.tvStatusSubtitle.text = subtitleText
 
         binding.tvBentoStatusHeader.text = statusText
@@ -1157,7 +1164,7 @@ class HomeFragment : Fragment() {
     private fun showAppInspectorDialog(pkg: String, fallbackLabel: String) {
         val ctx = requireContext()
         val cfg = app.configStore.current
-        val theme = AppThemeCatalog.byId(cfg.themeId)
+        val theme = AppThemeCatalog.resolveEffective(requireContext(), cfg)
         val stats = app.activityLog.getAppInspectorStats(pkg, fallbackLabel)
         val total = stats.blockedCount + stats.allowedCount
         val pct = if (total > 0L) String.format(Locale.US, "%.1f%%", (stats.blockedCount * 100.0) / total) else "0%"

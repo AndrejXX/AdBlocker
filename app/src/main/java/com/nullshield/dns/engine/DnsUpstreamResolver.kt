@@ -69,9 +69,10 @@ class DnsUpstreamResolver(
     }
 
     private fun resolveDoh(queryPacket: ByteArray, urlStr: String): ByteArray? {
+        var conn: HttpsURLConnection? = null
         return try {
             val url = URL(urlStr)
-            val conn = (url.openConnection() as HttpsURLConnection).apply {
+            conn = (url.openConnection() as HttpsURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 3200
                 readTimeout = 3200
@@ -80,7 +81,7 @@ class DnsUpstreamResolver(
                 setRequestProperty("Content-Type", "application/dns-message")
                 setRequestProperty("Accept", "application/dns-message")
                 setRequestProperty("Connection", "keep-alive")
-                setRequestProperty("User-Agent", "NullShield/2.1")
+                setRequestProperty("User-Agent", "NullShield/3.8")
                 setFixedLengthStreamingMode(queryPacket.size)
             }
             conn.outputStream.use { os ->
@@ -92,9 +93,11 @@ class DnsUpstreamResolver(
                 conn.inputStream.use { it.readBytes() }.takeIf { it.size >= 12 }
             } else {
                 runCatching { conn.errorStream?.use { it.readBytes() } }
+                runCatching { conn.disconnect() }
                 null
             }
         } catch (_: Exception) {
+            runCatching { conn?.disconnect() }
             null
         }
     }

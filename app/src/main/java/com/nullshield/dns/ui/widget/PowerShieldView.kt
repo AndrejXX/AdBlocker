@@ -79,7 +79,11 @@ class PowerShieldView @JvmOverloads constructor(
     }
 
     private fun startAnim() {
-        if (animator?.isRunning == true) return
+        if (!isAttachedToWindow || windowVisibility != View.VISIBLE || !isShown) return
+        if (animator?.isRunning == true) {
+            if (animator?.isPaused == true) animator?.resume()
+            return
+        }
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = buttonSpeed.durationMs
             repeatCount = ValueAnimator.INFINITE
@@ -107,6 +111,41 @@ class PowerShieldView @JvmOverloads constructor(
         animator?.cancel()
         animator = null
         animPhase = 0f
+    }
+
+    private fun syncAnimVisibility() {
+        val visible = isAttachedToWindow && windowVisibility == View.VISIBLE && isShown
+        val anim = animator
+        if (!isProtected) {
+            stopAnim()
+            return
+        }
+        if (visible) {
+            if (anim == null) {
+                startAnim()
+            } else if (anim.isPaused) {
+                anim.resume()
+            }
+        } else {
+            if (anim != null && anim.isRunning && !anim.isPaused) {
+                anim.pause()
+            }
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        syncAnimVisibility()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        syncAnimVisibility()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        syncAnimVisibility()
     }
 
     override fun onDetachedFromWindow() {

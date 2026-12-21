@@ -8,7 +8,9 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
+import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
@@ -128,7 +130,7 @@ class MainActivity : AppCompatActivity() {
             triggerAppLockPrompt()
         }
 
-        currentTheme = AppThemeCatalog.byId(app.configStore.current.themeId)
+        currentTheme = AppThemeCatalog.resolveEffective(this, app.configStore.current)
         applyActivityTheme(currentTheme)
 
         binding.capsuleTabsRow.post {
@@ -139,7 +141,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 app.configStore.config.collect { cfg ->
-                    val nextTheme = AppThemeCatalog.byId(cfg.themeId)
+                    val nextTheme = AppThemeCatalog.resolveEffective(this@MainActivity, cfg)
                     if (nextTheme.id != currentTheme.id) {
                         currentTheme = nextTheme
                         applyActivityTheme(nextTheme)
@@ -181,8 +183,30 @@ class MainActivity : AppCompatActivity() {
 
 
     private fun applyActivityTheme(theme: AppThemeSpec) {
+        val dp = resources.displayMetrics.density
         binding.root.setBackgroundColor(theme.bg)
         binding.floatingCapsuleBar.background = ThemeStyler.capsuleDrawable(this, theme)
+
+        val barLp = binding.floatingCapsuleBar.layoutParams as? FrameLayout.LayoutParams
+        if (barLp != null) {
+            if (theme.isEditorial) {
+                barLp.setMargins(0, 0, 0, 0)
+                barLp.height = (60 * dp).toInt()
+                binding.floatingCapsuleBar.setPadding(0, 0, 0, 0)
+                binding.floatingCapsuleBar.elevation = 0f
+            } else {
+                val mH = (14 * dp).toInt()
+                val mB = (12 * dp).toInt()
+                val pad = (5 * dp).toInt()
+                barLp.setMargins(mH, 0, mH, mB)
+                barLp.height = (64 * dp).toInt()
+                binding.floatingCapsuleBar.setPadding(pad, pad, pad, pad)
+                binding.floatingCapsuleBar.elevation = 12f * dp
+            }
+            binding.floatingCapsuleBar.layoutParams = barLp
+            binding.capsuleTabsRow.post { positionCapsuleIndicator(activeTabIndex, animate = false) }
+        }
+
         binding.lockOverlay.setBackgroundColor(theme.bg)
         ThemeStyler.styleFilledButton(binding.btnUnlockNow, theme, theme.accent)
 
@@ -328,16 +352,34 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateCapsuleColors() {
         val theme = currentTheme
-        val activeColor = theme.accent
+        val dp = resources.displayMetrics.density
+        val activeColor = if (theme.isEditorial) theme.accentSecondary else theme.accent
         val containerColor = theme.accentContainer
         val inactiveColor = theme.textSecondary
 
-        val pillBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = resources.displayMetrics.density * (theme.pillCornerDp - 3f).coerceAtLeast(4f)
-            setColor(containerColor)
+        val indLp = binding.capsuleIndicator.layoutParams as? FrameLayout.LayoutParams
+        if (theme.isEditorial) {
+            if (indLp != null) {
+                indLp.height = (2.5f * dp).toInt().coerceAtLeast(2)
+                indLp.gravity = Gravity.TOP or Gravity.START
+                binding.capsuleIndicator.layoutParams = indLp
+            }
+            binding.capsuleIndicator.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(activeColor)
+            }
+        } else {
+            if (indLp != null) {
+                indLp.height = FrameLayout.LayoutParams.MATCH_PARENT
+                indLp.gravity = Gravity.START
+                binding.capsuleIndicator.layoutParams = indLp
+            }
+            binding.capsuleIndicator.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp * (theme.pillCornerDp - 3f).coerceAtLeast(4f)
+                setColor(containerColor)
+            }
         }
-        binding.capsuleIndicator.background = pillBg
 
         for (i in 0..5) {
             val selected = (i == activeTabIndex)
