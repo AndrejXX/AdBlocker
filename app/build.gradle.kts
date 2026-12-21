@@ -11,15 +11,26 @@ android {
         applicationId = "com.nullshield.dns"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "3.3.1"
+        versionCode = 24
+        versionName = "3.3.2"
+    }
+
+    signingConfigs {
+        create("release") {
+            val envPath = System.getenv("SIGNING_KEYSTORE_PATH")
+            val defaultFile = rootProject.file("signing/nullshield.jks")
+            storeFile = if (!envPath.isNullOrBlank()) file(envPath) else defaultFile
+            storePassword = System.getenv("KEYSTORE_PASSWORD").takeUnless { it.isNullOrBlank() } ?: "NullShield2026!"
+            keyAlias = System.getenv("KEY_ALIAS").takeUnless { it.isNullOrBlank() } ?: "nullshield"
+            keyPassword = System.getenv("KEY_PASSWORD").takeUnless { it.isNullOrBlank() } ?: "NullShield2026!"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

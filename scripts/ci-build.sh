@@ -9,14 +9,22 @@ rm -rf app/src/main/java/com/nullshield/dns/shizuku \
        app/src/main/res/drawable/bg_icon_badge_blue.xml \
        app/src/main/res/drawable/bg_pill_mode.xml \
        app/src/main/res/drawable/bg_sheet_handle.xml \
-       app/src/main/res/drawable/ic_chevron_down.xml \
-       signing
+       app/src/main/res/drawable/ic_chevron_down.xml
 
-VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "3.2.0")
-VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts || echo "21")
+if [ ! -f "signing/nullshield.jks" ]; then
+  echo "ERROR: Missing signing/nullshield.jks in repository!"
+  exit 1
+fi
+
+export SIGNING_KEYSTORE_PATH="$PWD/signing/nullshield.jks"
+echo "=== FIXED SIGNING KEYSTORE VERIFICATION ==="
+keytool -list -v -keystore "$SIGNING_KEYSTORE_PATH" -storepass "NullShield2026!" -alias "nullshield" | grep -iE "alias name|owner|valid from|sha256"
+
+VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "3.3.2")
+VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts || echo "24")
 APK_NAME="NullShield-v${VERSION_NAME}-b${VERSION_CODE}"
 
-echo "Building ${APK_NAME} (no bridge, no secret keystore required)..."
+echo "Building ${APK_NAME} with fixed NullShield release key..."
 gradle assembleRelease --stacktrace --no-daemon
 
 APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
