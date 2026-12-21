@@ -379,7 +379,12 @@ class NullShieldVpnService : VpnService() {
             return
         }
 
-        val decision = app.domainEngine.evaluate(query.domain)
+        val isLightApp = appPkg.isNotBlank() && appPkg in config.lightPackages
+        val decision = if (isLightApp) {
+            app.domainEngine.evaluateLight(query.domain)
+        } else {
+            app.domainEngine.evaluate(query.domain)
+        }
         if (decision.action == DnsAction.BLOCKED) {
             val blockedResp = DnsCodec.buildBlockedResponse(query, packet.dnsPayload, config.blockMode)
             writeBackToTun(packet, blockedResp, activePfd)
@@ -401,7 +406,7 @@ class NullShieldVpnService : VpnService() {
 
         val explicitlyAllowed = decision.reason == DnsReason.USER_WHITELIST || decision.reason == DnsReason.TEMP_ALLOW
 
-        if (config.blockHttpsSvcb && !explicitlyAllowed && (query.qtype == 65 || query.qtype == 64)) {
+        if (config.blockHttpsSvcb && !isLightApp && !explicitlyAllowed && (query.qtype == 65 || query.qtype == 64)) {
             val nodataResp = DnsCodec.buildBlockedResponse(query, packet.dnsPayload, BlockMode.ZERO_IP)
             writeBackToTun(packet, nodataResp, activePfd)
             val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
@@ -418,7 +423,7 @@ class NullShieldVpnService : VpnService() {
             return
         }
 
-        if (!explicitlyAllowed) {
+        if (!isLightApp && !explicitlyAllowed) {
             val safeRewrite = app.domainEngine.lookupSafeSearchRewrite(query.domain)
             if (safeRewrite != null) {
                 val ssResp = DnsCodec.buildRewriteResponse(query, packet.dnsPayload, safeRewrite.second)
@@ -493,7 +498,7 @@ class NullShieldVpnService : VpnService() {
         if (resolution != null) {
             val upstreamResp = resolution.response
 
-            if (config.cnameCloakingEnabled && !explicitlyAllowed) {
+            if (config.cnameCloakingEnabled && !isLightApp && !explicitlyAllowed) {
                 val cnames = DnsCodec.extractCnameTargets(upstreamResp)
                 val cloaked = cnames.any { cname ->
                     app.domainEngine.evaluate(cname).action == DnsAction.BLOCKED

@@ -4,6 +4,7 @@ import android.content.Context
 import com.nullshield.dns.BuildConfig
 import com.nullshield.dns.data.BlocklistSource
 import com.nullshield.dns.data.ConfigStore
+import com.nullshield.dns.data.DefaultSources
 import com.nullshield.dns.data.SourceHealthResult
 import com.nullshield.dns.data.SyncUiState
 import com.nullshield.dns.engine.CompiledDatabase
@@ -78,6 +79,58 @@ class ListSyncManager(
             SourceHealthResult(source.name, source.url, false, -1, ms, e.message ?: "Unreachable")
         } finally {
             conn?.disconnect()
+        }
+    }
+
+    private val lightSyncMutex = Mutex()
+
+    /**
+     * Downloads and compiles HaGeZi Multi Light into the dedicated light_blocklist.nsdb
+     * used exclusively by apps set to AppDnsPolicy.LIGHT.
+     */
+    suspend fun syncLightDatabase(forceDownload: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+        if (!lightSyncMutex.tryLock()) return@withContext false
+        try {
+            val lightSource = configStore.current.sources.firstOrNull { it.id == DefaultSources.ID_HAGEZI_LIGHT }
+                ?: DefaultSources.createDefaultList().first { it.id == DefaultSources.ID_HAGEZI_LIGHT }
+
+            val cachedFile = sourceFile(lightSource.id)
+            val needDownload = forceDownload || !cachedFile.exists() || cachedFile.length() == 0L
+            if (needDownload) {
+                val outcome = downloadSource(lightSource)
+                if (!outcome.usable && (!cachedFile.exists() || cachedFile.length() == 0L)) {
+                    return@withContext false
+                }
+                configStore.update { cfg ->
+                    cfg.copy(sources = cfg.sources.map { if (it.id == lightSource.id) outcome.updatedSource else it })
+                }
+            }
+
+            if (!cachedFile.exists() || cachedFile.length() == 0L) return@withContext false
+
+            val exactBuf = PrimitiveLongList(16384)
+            val wildcardBuf = PrimitiveLongList(65536)
+            val exceptionBuf = PrimitiveLongList(1024)
+            val seenBlocks = MutableLongHashSet(131072)
+
+            ListParser.parseIntoBuffersWithOverlap(cachedFile, exactBuf, wildcardBuf, exceptionBuf, seenBlocks)
+            val compiled = CompiledDatabase(
+                exactBlocked = exactBuf.toCompactSet(),
+                wildcardBlocked = wildcardBuf.toCompactSet(),
+                wildcardExceptions = exceptionBuf.toCompactSet()
+            )
+            if (compiled.totalBlockedRules == 0) return@withContext false
+
+            val ok = domainEngine.saveAndSwapLightAtomically(compiled)
+            if (ok) {
+                dnsCache.clear()
+                configStore.update { it.copy(lightCompiledRuleCount = compiled.totalBlockedRules) }
+            }
+            ok
+        } catch (_: Exception) {
+            false
+        } finally {
+            lightSyncMutex.unlock()
         }
     }
 
@@ -225,6 +278,10 @@ class ListSyncManager(
                 "Synced $totalRules domains ($errorCount source fallback)"
             } else {
                 "Synced $totalRules domains"
+            }
+
+            if (configStore.current.lightPackages.isNotEmpty() || domainEngine.hasLightDatabaseOnDisk()) {
+                syncLightDatabase(forceDownload = true)
             }
 
             _syncState.value = SyncUiState(

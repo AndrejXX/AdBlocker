@@ -3,6 +3,7 @@ package com.nullshield.dns.ui
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -177,18 +178,8 @@ class RulesFragment : Fragment() {
 
         appsAdapter = AppsAdapter(
             themeProvider = { currentTheme },
-            onPolicyChange = { entry, nextPolicy ->
-                val prevPolicy = app.configStore.getAppPolicy(entry.packageName)
-                app.configStore.setAppPolicy(entry.packageName, nextPolicy)
-                if (prevPolicy == AppDnsPolicy.BYPASS || nextPolicy == AppDnsPolicy.BYPASS) {
-                    scheduleDebouncedVpnReload()
-                }
-                val msg = when (nextPolicy) {
-                    AppDnsPolicy.FILTER -> "${entry.label}: normal DNS filtering"
-                    AppDnsPolicy.BYPASS -> "${entry.label}: bypasses VPN filtering"
-                    AppDnsPolicy.BLOCK_ALL -> "${entry.label}: DNS Kill-Switch ON (all blocked)"
-                }
-                Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
+            onAppClick = { entry, currentPolicy ->
+                showAppPolicyPickerDialog(entry, currentPolicy)
             }
         )
         binding.rvApps.layoutManager = LinearLayoutManager(requireContext())
@@ -302,6 +293,75 @@ class RulesFragment : Fragment() {
         }
     }
 
+    private fun showAppPolicyPickerDialog(entry: AppEntry, currentPolicy: AppDnsPolicy) {
+        val ctx = requireContext()
+        val supportsUid = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        val lightLabel = if (supportsUid) {
+            "Light Filtering — HaGeZi Multi Light (ads only) + User Whitelist/Blacklist"
+        } else {
+            "Light Filtering — Requires Android 10+"
+        }
+        val blockLabel = if (supportsUid) {
+            "Block All DNS (Kill-Switch) — No internet access for this app"
+        } else {
+            "Block All DNS (Kill-Switch) — Requires Android 10+"
+        }
+        val options = arrayOf(
+            "Full Filtering (Default) — All active lists, CNAME & Anti-DoH",
+            lightLabel,
+            "Bypass (Full Pass-through) — Exclude app from VPN tunnel",
+            blockLabel
+        )
+        val currentIdx = when (currentPolicy) {
+            AppDnsPolicy.FILTER -> 0
+            AppDnsPolicy.LIGHT -> 1
+            AppDnsPolicy.BYPASS -> 2
+            AppDnsPolicy.BLOCK_ALL -> 3
+        }
+
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle(entry.label)
+            .setSingleChoiceItems(options, currentIdx) { dialog, which ->
+                dialog.dismiss()
+                val nextPolicy = when (which) {
+                    1 -> AppDnsPolicy.LIGHT
+                    2 -> AppDnsPolicy.BYPASS
+                    3 -> AppDnsPolicy.BLOCK_ALL
+                    else -> AppDnsPolicy.FILTER
+                }
+                if (!supportsUid && (nextPolicy == AppDnsPolicy.LIGHT || nextPolicy == AppDnsPolicy.BLOCK_ALL)) {
+                    Toast.makeText(ctx, "Light & Block All modes require Android 10 or newer", Toast.LENGTH_LONG).show()
+                    return@setSingleChoiceItems
+                }
+                applyAppPolicy(entry, nextPolicy)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun applyAppPolicy(entry: AppEntry, nextPolicy: AppDnsPolicy) {
+        val prevPolicy = app.configStore.getAppPolicy(entry.packageName)
+        if (prevPolicy == nextPolicy) return
+        app.configStore.setAppPolicy(entry.packageName, nextPolicy)
+        if (prevPolicy == AppDnsPolicy.BYPASS || nextPolicy == AppDnsPolicy.BYPASS) {
+            scheduleDebouncedVpnReload()
+        }
+        if (nextPolicy == AppDnsPolicy.LIGHT && !app.domainEngine.hasLightDatabaseOnDisk()) {
+            Toast.makeText(requireContext(), "${entry.label}: Light mode ON — downloading HaGeZi Multi Light…", Toast.LENGTH_LONG).show()
+            app.appScope.launch {
+                app.listSyncManager.syncLightDatabase(forceDownload = true)
+            }
+            return
+        }
+        val msg = when (nextPolicy) {
+            AppDnsPolicy.FILTER -> "${entry.label}: Full DNS filtering"
+            AppDnsPolicy.LIGHT -> "${entry.label}: Light ad filtering (HaGeZi Multi Light)"
+            AppDnsPolicy.BYPASS -> "${entry.label}: Full pass-through (Bypass VPN)"
+            AppDnsPolicy.BLOCK_ALL -> "${entry.label}: DNS Kill-Switch ON (all blocked)"
+        }
+        Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
+    }
+
     fun openAppsTab() {
         if (_binding == null) {
             pendingOpenApps = true
@@ -370,7 +430,7 @@ class RulesFragment : Fragment() {
                 binding.tvEmptyRewrites.visibility = if (cfg.dnsRewrites.isEmpty()) View.VISIBLE else View.GONE
             }
             RulesTab.APPS -> {
-                binding.tvExcludedAppsCount.text = "${cfg.excludedPackages.size} bypassed · ${cfg.blockedPackages.size} blocked"
+                binding.tvExcludedAppsCount.text = "${cfg.lightPackages.size} light · ${cfg.excludedPackages.size} bypassed · ${cfg.blockedPackages.size} blocked"
                 renderAppsList()
             }
         }
@@ -409,13 +469,14 @@ class RulesFragment : Fragment() {
         if (!appsLoaded) return
         val cfg = app.configStore.current
         val excluded = cfg.excludedPackages
+        val light = cfg.lightPackages
         val blocked = cfg.blockedPackages
         val tid = currentTheme.id
-        binding.tvExcludedAppsCount.text = "${excluded.size} bypassed · ${blocked.size} blocked"
+        binding.tvExcludedAppsCount.text = "${light.size} light · ${excluded.size} bypassed · ${blocked.size} blocked"
 
         val filtered = installedApps.asSequence()
             .filter { entry ->
-                val hasCustom = entry.packageName in excluded || entry.packageName in blocked
+                val hasCustom = entry.packageName in excluded || entry.packageName in light || entry.packageName in blocked
                 val sysOk = showSystemApps || !entry.isHeadlessSystem || hasCustom
                 val queryOk = appSearchQuery.isEmpty() ||
                     entry.label.lowercase(Locale.ROOT).contains(appSearchQuery) ||
@@ -426,6 +487,7 @@ class RulesFragment : Fragment() {
                 val policy = when {
                     entry.packageName in blocked -> AppDnsPolicy.BLOCK_ALL
                     entry.packageName in excluded -> AppDnsPolicy.BYPASS
+                    entry.packageName in light -> AppDnsPolicy.LIGHT
                     else -> AppDnsPolicy.FILTER
                 }
                 AppRowModel(entry, policy, tid)
@@ -433,8 +495,9 @@ class RulesFragment : Fragment() {
             .sortedWith(
                 compareByDescending<AppRowModel> {
                     when (it.policy) {
-                        AppDnsPolicy.BLOCK_ALL -> 2
-                        AppDnsPolicy.BYPASS -> 1
+                        AppDnsPolicy.BLOCK_ALL -> 3
+                        AppDnsPolicy.BYPASS -> 2
+                        AppDnsPolicy.LIGHT -> 1
                         AppDnsPolicy.FILTER -> 0
                     }
                 }.thenBy { it.entry.label.lowercase(Locale.ROOT) }
@@ -540,7 +603,7 @@ class RulesFragment : Fragment() {
 
     private class AppsAdapter(
         private val themeProvider: () -> AppThemeSpec,
-        private val onPolicyChange: (AppEntry, AppDnsPolicy) -> Unit
+        private val onAppClick: (AppEntry, AppDnsPolicy) -> Unit
     ) : ListAdapter<AppRowModel, AppsAdapter.VH>(DIFF) {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -564,9 +627,15 @@ class RulesFragment : Fragment() {
 
             when (policy) {
                 AppDnsPolicy.FILTER -> {
-                    holder.binding.btnAppPolicy.text = "FILTER"
+                    holder.binding.btnAppPolicy.text = "FULL"
                     holder.binding.btnAppPolicy.background = ThemeStyler.pillDrawable(ctx, theme)
                     holder.binding.btnAppPolicy.setTextColor(theme.textSecondary)
+                }
+                AppDnsPolicy.LIGHT -> {
+                    holder.binding.btnAppPolicy.text = "LIGHT"
+                    val bg = ColorUtils.blendARGB(theme.surface, theme.info, if (theme.isLight) 0.14f else 0.22f)
+                    holder.binding.btnAppPolicy.background = ThemeStyler.pillDrawable(ctx, theme, bg, theme.info)
+                    holder.binding.btnAppPolicy.setTextColor(theme.info)
                 }
                 AppDnsPolicy.BYPASS -> {
                     holder.binding.btnAppPolicy.text = "BYPASS"
@@ -582,16 +651,9 @@ class RulesFragment : Fragment() {
                 }
             }
 
-            val cycleClick = View.OnClickListener {
-                val next = when (policy) {
-                    AppDnsPolicy.FILTER -> AppDnsPolicy.BYPASS
-                    AppDnsPolicy.BYPASS -> AppDnsPolicy.BLOCK_ALL
-                    AppDnsPolicy.BLOCK_ALL -> AppDnsPolicy.FILTER
-                }
-                onPolicyChange(entry, next)
-            }
-            holder.binding.root.setOnClickListener(cycleClick)
-            holder.binding.btnAppPolicy.setOnClickListener(cycleClick)
+            val openPicker = View.OnClickListener { onAppClick(entry, policy) }
+            holder.binding.root.setOnClickListener(openPicker)
+            holder.binding.btnAppPolicy.setOnClickListener(openPicker)
         }
 
         class VH(val binding: ItemAppEntryBinding) : RecyclerView.ViewHolder(binding.root)

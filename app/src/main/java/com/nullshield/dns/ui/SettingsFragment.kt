@@ -3,7 +3,6 @@ package com.nullshield.dns.ui
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -72,6 +71,8 @@ class SettingsFragment : Fragment() {
 
     private var suppressUiListeners = false
     private var lastThemeId: String = ""
+    private val detectedOemBrand: OemBrand = OemSetupHelper.detectBrand()
+    private var selectedOemBrand: OemBrand = detectedOemBrand
     private var pendingWifiDetectAction: (() -> Unit)? = null
 
     private val locationPermLauncher = registerForActivityResult(
@@ -162,6 +163,7 @@ class SettingsFragment : Fragment() {
                         }
                         renderConfig(cfg, theme)
                         renderBatteryStatus(theme)
+                        renderOemGuide(cfg, theme)
                         updateUptimeRow(cfg)
                     }
                 }
@@ -178,7 +180,9 @@ class SettingsFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         val cfg = app.configStore.current
-        renderBatteryStatus(AppThemeCatalog.byId(cfg.themeId))
+        val theme = AppThemeCatalog.byId(cfg.themeId)
+        renderBatteryStatus(theme)
+        renderOemGuide(cfg, theme)
         updateUptimeRow(cfg)
     }
 
@@ -190,6 +194,7 @@ class SettingsFragment : Fragment() {
         binding.helpAutoBoot.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.AUTO_BOOT_TITLE, HelpDialog.AUTO_BOOT_MSG) }
         binding.helpSystemAlwaysOnVpn.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.SYSTEM_ALWAYS_ON_VPN_TITLE, HelpDialog.SYSTEM_ALWAYS_ON_VPN_MSG) }
         binding.helpOemAutostart.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.OEM_AUTOSTART_TITLE, HelpDialog.OEM_AUTOSTART_MSG) }
+        binding.helpOemGuide.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.OEM_GUIDE_TITLE, HelpDialog.OEM_GUIDE_MSG) }
         binding.helpBatteryOpt.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.BATTERY_OPT_TITLE, HelpDialog.BATTERY_OPT_MSG) }
         binding.helpStatusNotif.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.STATUS_NOTIF_TITLE, HelpDialog.STATUS_NOTIF_MSG) }
         binding.helpPrimaryDns.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.PRIMARY_DNS_TITLE, HelpDialog.PRIMARY_DNS_MSG) }
@@ -235,8 +240,13 @@ class SettingsFragment : Fragment() {
     private fun setupEngineControls() {
         binding.rowAppTheme.setOnClickListener { showThemePickerDialog() }
         binding.rowCustomizeHome.setOnClickListener { showCustomizeHomeDialog() }
-        binding.rowSystemAlwaysOnVpn.setOnClickListener { openSystemVpnSettings() }
-        binding.rowOemAutostart.setOnClickListener { openOemAutostartSettings() }
+        binding.rowSystemAlwaysOnVpn.setOnClickListener { OemSetupHelper.openVpnShortcut(requireContext()) }
+        binding.rowOemAutostart.setOnClickListener { OemSetupHelper.openAutostartShortcut(requireContext()) }
+        binding.btnSwitchOemBrand.setOnClickListener { showOemBrandPickerDialog() }
+        binding.btnOemShortcutBattery.setOnClickListener { OemSetupHelper.openBatteryShortcut(requireContext()) }
+        binding.btnOemShortcutVpn.setOnClickListener { OemSetupHelper.openVpnShortcut(requireContext()) }
+        binding.btnOemShortcutAutostart.setOnClickListener { OemSetupHelper.openAutostartShortcut(requireContext()) }
+        binding.btnOemShortcutPrivateDns.setOnClickListener { OemSetupHelper.openPrivateDnsShortcut(requireContext()) }
         binding.rowBatteryOptimization.setOnClickListener { requestNativeBatteryExemption() }
 
         binding.switchAlwaysOn.setOnCheckedChangeListener { _, isChecked ->
@@ -395,7 +405,7 @@ class SettingsFragment : Fragment() {
         binding.switchAppLock.isChecked = cfg.appLockEnabled
 
         binding.tvBypassedAppsSummary.text =
-            "${cfg.excludedPackages.size} bypassed · ${cfg.blockedPackages.size} DNS-blocked"
+            "${cfg.lightPackages.size} light · ${cfg.excludedPackages.size} bypassed · ${cfg.blockedPackages.size} blocked"
 
         binding.tvTrustedWifiSummary.text = if (cfg.trustedWifiEnabled) {
             "Enabled · ${cfg.trustedWifiSsids.size} trusted Wi-Fi network(s)"
@@ -522,50 +532,42 @@ class SettingsFragment : Fragment() {
         dialog.show()
     }
 
-    private fun openSystemVpnSettings() {
-        val ctx = requireContext()
-        try {
-            startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
-        } catch (_: Exception) {
-            try {
-                startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
-            } catch (_: Exception) {
-                startActivity(Intent(Settings.ACTION_SETTINGS))
-            }
-        }
+    private fun renderOemGuide(cfg: AppConfig, theme: AppThemeSpec) {
+        val ctx = context ?: return
+        val b = _binding ?: return
+        val info = OemSetupHelper.buildGuide(selectedOemBrand, isDetectedDevice = (selectedOemBrand == detectedOemBrand))
+        b.tvOemGuideTitle.text = "Device Setup · ${info.detectedLabel}"
+        b.tvOemDeviceMeta.text = info.osVersionLabel
+        b.tvOemDeviceMeta.setTextColor(theme.accent)
+        b.tvOemSteps.text = info.stepsText
+
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val battOk = pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true || cfg.batteryBannerDismissed
+        val dnsWarn = RuntimeState.current.privateDnsActive
+        val battStr = if (battOk) "Battery: OK" else "Battery: SET"
+        val dnsStr = if (dnsWarn) "Private DNS: WARN" else "Private DNS: OK"
+        val aoStr = if (cfg.alwaysOnEnabled) "Always-On: ON" else "Always-On: OFF"
+        b.tvOemChecklistStatus.text = "$battStr · $dnsStr · $aoStr"
+
+        b.btnOemShortcutAutostart.visibility = if (info.hasOemAutostart) View.VISIBLE else View.GONE
     }
 
-    private fun openOemAutostartSettings() {
-        val ctx = requireContext()
-        val candidates = listOf(
-            ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
-            ComponentName("com.letv.android.letvsafe", "com.letv.android.letvsafe.AutobootManageActivity"),
-            ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
-            ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
-            ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"),
-            ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"),
-            ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
-            ComponentName("com.asus.mobilemanager", "com.asus.mobilemanager.autostart.AutoStartActivity")
-        )
-        for (cn in candidates) {
-            try {
-                val intent = Intent().setComponent(cn)
-                if (ctx.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null) {
-                    startActivity(intent)
-                    return
-                }
-            } catch (_: Exception) {
+    private fun showOemBrandPickerDialog() {
+        val brands = OemBrand.values()
+        val labels = brands.map { brand ->
+            if (brand == detectedOemBrand) "${brand.displayName} (This device)" else brand.displayName
+        }.toTypedArray()
+        val currentIdx = brands.indexOf(selectedOemBrand).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("Preview Brand Setup Guide")
+            .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
+                dialog.dismiss()
+                selectedOemBrand = brands[which]
+                val cfg = app.configStore.current
+                renderOemGuide(cfg, AppThemeCatalog.byId(cfg.themeId))
             }
-        }
-        try {
-            startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.parse("package:${ctx.packageName}")
-                }
-            )
-        } catch (_: Exception) {
-            Toast.makeText(ctx, "Open App Info -> Autostart in Android Settings", Toast.LENGTH_LONG).show()
-        }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun showCustomizeHomeDialog() {

@@ -302,7 +302,11 @@ class HomeFragment : Fragment() {
             if (tempAllows.isNotEmpty()) {
                 appendLine("  • Temporary Allows: ${tempAllows.size} active")
             }
-            append("  • Per-App: ${cfg.excludedPackages.size} bypassed · ${cfg.blockedPackages.size} blocked")
+            val lightRules = app.domainEngine.lightCompiledRuleCount.takeIf { it > 0 } ?: cfg.lightCompiledRuleCount
+            if (cfg.lightPackages.isNotEmpty() || lightRules > 0) {
+                appendLine("  • Light Filter DB (HaGeZi Light): ${numFmt.format(lightRules)} rules")
+            }
+            append("  • Per-App: ${cfg.lightPackages.size} light · ${cfg.excludedPackages.size} bypassed · ${cfg.blockedPackages.size} blocked")
         }
 
         MaterialAlertDialogBuilder(ctx)

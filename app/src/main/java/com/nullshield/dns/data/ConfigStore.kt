@@ -113,22 +113,22 @@ class ConfigStore(private val context: Context) {
     fun setAppPolicy(packageName: String, policy: AppDnsPolicy) {
         update { cfg ->
             val nextExcluded = cfg.excludedPackages.toMutableSet()
+            val nextLight = cfg.lightPackages.toMutableSet()
             val nextBlocked = cfg.blockedPackages.toMutableSet()
+            nextExcluded.remove(packageName)
+            nextLight.remove(packageName)
+            nextBlocked.remove(packageName)
             when (policy) {
-                AppDnsPolicy.FILTER -> {
-                    nextExcluded.remove(packageName)
-                    nextBlocked.remove(packageName)
-                }
-                AppDnsPolicy.BYPASS -> {
-                    nextExcluded.add(packageName)
-                    nextBlocked.remove(packageName)
-                }
-                AppDnsPolicy.BLOCK_ALL -> {
-                    nextExcluded.remove(packageName)
-                    nextBlocked.add(packageName)
-                }
+                AppDnsPolicy.FILTER -> Unit
+                AppDnsPolicy.LIGHT -> nextLight.add(packageName)
+                AppDnsPolicy.BYPASS -> nextExcluded.add(packageName)
+                AppDnsPolicy.BLOCK_ALL -> nextBlocked.add(packageName)
             }
-            cfg.copy(excludedPackages = nextExcluded, blockedPackages = nextBlocked)
+            cfg.copy(
+                excludedPackages = nextExcluded,
+                lightPackages = nextLight,
+                blockedPackages = nextBlocked
+            )
         }
     }
 
@@ -137,6 +137,7 @@ class ConfigStore(private val context: Context) {
         return when {
             packageName in cfg.excludedPackages -> AppDnsPolicy.BYPASS
             packageName in cfg.blockedPackages -> AppDnsPolicy.BLOCK_ALL
+            packageName in cfg.lightPackages -> AppDnsPolicy.LIGHT
             else -> AppDnsPolicy.FILTER
         }
     }
@@ -339,7 +340,7 @@ class ConfigStore(private val context: Context) {
 
     private fun toJson(cfg: AppConfig): JSONObject {
         val obj = JSONObject()
-        obj.put("schemaVersion", 8)
+        obj.put("schemaVersion", 9)
         obj.put("profile", cfg.profile.name)
         obj.put("themeId", cfg.themeId)
         obj.put("alwaysOnEnabled", cfg.alwaysOnEnabled)
@@ -375,6 +376,7 @@ class ConfigStore(private val context: Context) {
         obj.put("updateRepo", cfg.updateRepo)
         obj.put("lastGlobalSyncMs", cfg.lastGlobalSyncMs)
         obj.put("compiledRuleCount", cfg.compiledRuleCount)
+        obj.put("lightCompiledRuleCount", cfg.lightCompiledRuleCount)
 
         val schedArr = JSONArray()
         cfg.scheduleServiceIds.sorted().forEach { schedArr.put(it) }
@@ -414,6 +416,10 @@ class ConfigStore(private val context: Context) {
         val excludedArr = JSONArray()
         cfg.excludedPackages.sorted().forEach { excludedArr.put(it) }
         obj.put("excludedPackages", excludedArr)
+
+        val lightArr = JSONArray()
+        cfg.lightPackages.sorted().forEach { lightArr.put(it) }
+        obj.put("lightPackages", lightArr)
 
         val blockedArr = JSONArray()
         cfg.blockedPackages.sorted().forEach { blockedArr.put(it) }
@@ -563,6 +569,7 @@ class ConfigStore(private val context: Context) {
 
         val excluded = readStringSet(obj.optJSONArray("excludedPackages"))
         val blocked = readStringSet(obj.optJSONArray("blockedPackages")) - excluded
+        val light = readStringSet(obj.optJSONArray("lightPackages")) - excluded - blocked
         val trustedSsids = readStringSet(obj.optJSONArray("trustedWifiSsids"))
         val quickBlockIds = readStringSet(obj.optJSONArray("quickBlockIds"))
         val scheduleServiceIds = readStringSet(obj.optJSONArray("scheduleServiceIds"))
@@ -611,6 +618,7 @@ class ConfigStore(private val context: Context) {
             quickBlockIds = quickBlockIds,
             dnsRewrites = rewrites.sortedBy { it.domain },
             excludedPackages = excluded,
+            lightPackages = light,
             blockedPackages = blocked,
             userWhitelist = parseRules(obj.optJSONArray("userWhitelist")),
             userBlacklist = parseRules(obj.optJSONArray("userBlacklist")),
@@ -623,7 +631,8 @@ class ConfigStore(private val context: Context) {
             batteryBannerDismissed = obj.optBoolean("batteryBannerDismissed", false),
             updateRepo = obj.optString("updateRepo", "AndrejXX/AdBlocker").ifBlank { "AndrejXX/AdBlocker" },
             lastGlobalSyncMs = obj.optLong("lastGlobalSyncMs", 0L),
-            compiledRuleCount = obj.optInt("compiledRuleCount", 0)
+            compiledRuleCount = obj.optInt("compiledRuleCount", 0),
+            lightCompiledRuleCount = obj.optInt("lightCompiledRuleCount", 0)
         )
     }
 

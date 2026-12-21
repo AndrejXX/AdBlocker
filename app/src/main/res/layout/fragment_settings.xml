@@ -550,6 +550,190 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- OEM & OS-Aware Device Setup Guide Card -->
+        <LinearLayout
+            android:id="@+id/cardOemSetupGuide"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_ba_card"
+            android:orientation="vertical"
+            android:padding="14dp"
+            android:tag="card">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tvOemGuideTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:tag="primary"
+                        android:text="@string/oem_guide_label"
+                        android:textColor="@color/ba_text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvOemDeviceMeta"
+                        style="@style/BaMonoCounter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:tag="accent"
+                        android:text="Detected device · Android"
+                        android:textColor="@color/ba_green"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/helpOemGuide"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="Device setup guide help"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:src="@drawable/ic_help_circle" />
+
+                <TextView
+                    android:id="@+id/btnSwitchOemBrand"
+                    style="@style/BaMonoCounter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_pill_neutral"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingHorizontal="9dp"
+                    android:paddingVertical="5dp"
+                    android:tag="pill_info"
+                    android:text="BRAND ▾"
+                    android:textColor="@color/ba_blue"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvOemChecklistStatus"
+                style="@style/BaMonoCounter"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:tag="secondary"
+                android:text="Battery: CHECK · Private DNS: OK · Always-On: ON"
+                android:textColor="@color/ba_text_secondary"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/tvOemSteps"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:lineSpacingExtra="3dp"
+                android:tag="secondary"
+                android:text="Loading device-specific setup instructions..."
+                android:textColor="@color/ba_text_secondary"
+                android:textSize="11sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOemShortcutBattery"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="5dp"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:insetBottom="0dp"
+                    android:insetTop="0dp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="4dp"
+                    android:paddingVertical="0dp"
+                    android:text="Battery"
+                    android:textSize="10sp"
+                    app:cornerRadius="8dp"
+                    app:strokeColor="@color/ba_outline" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOemShortcutVpn"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="5dp"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:insetBottom="0dp"
+                    android:insetTop="0dp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="4dp"
+                    android:paddingVertical="0dp"
+                    android:text="VPN"
+                    android:textSize="10sp"
+                    app:cornerRadius="8dp"
+                    app:strokeColor="@color/ba_outline" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOemShortcutAutostart"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="5dp"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:insetBottom="0dp"
+                    android:insetTop="0dp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="4dp"
+                    android:paddingVertical="0dp"
+                    android:text="Autostart"
+                    android:textSize="10sp"
+                    app:cornerRadius="8dp"
+                    app:strokeColor="@color/ba_outline" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOemShortcutPrivateDns"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:insetBottom="0dp"
+                    android:insetTop="0dp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="4dp"
+                    android:paddingVertical="0dp"
+                    android:text="DNS"
+                    android:textSize="10sp"
+                    app:cornerRadius="8dp"
+                    app:strokeColor="@color/ba_outline" />
+            </LinearLayout>
+        </LinearLayout>
+
         <!-- DNS & ENGINE -->
         <TextView
             style="@style/BaSectionHeader"
@@ -1644,7 +1828,7 @@
             android:layout_marginTop="18dp"
             android:gravity="center"
             android:tag="tertiary"
-            android:text="NullShield v3.0.0 (19)"
+            android:text="NullShield v3.1.0 (20)"
             android:textColor="@color/ba_text_tertiary"
             android:textSize="11sp" />
 

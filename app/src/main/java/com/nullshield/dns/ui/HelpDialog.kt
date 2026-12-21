@@ -128,14 +128,21 @@ object HelpDialog {
         "Recommendation: Recommended (ON by default; switch OFF if you prefer a completely clean notification shade).\n" +
         "Why: Turning it ON gives 1-tap Pause/Stop and live blocked count from anywhere; turning it OFF removes the icon and status text while keeping the VPN active."
 
-    const val APP_CONTROL_TITLE = "Per-App Control (Bypass / Kill-Switch)"
+    const val OEM_GUIDE_TITLE = "Device Setup Guide (OEM & OS)"
+    const val OEM_GUIDE_MSG =
+        "Automatically detects your phone manufacturer (Xiaomi/HyperOS, Samsung One UI, Oppo/OnePlus, Huawei/Honor, Vivo, or Pixel/AOSP) and Android version, showing exact menu paths and 1-tap shortcuts to guarantee 99.9% Always-On stability. Use 'Switch Brand' to preview instructions for another phone before sharing the APK.\n\n" +
+        "Recommendation: Strongly Recommended during first-time setup.\n" +
+        "Why: Android OEMs place Battery Unrestricted, Autostart, Always-on VPN, and Private DNS under different menus; completing these 3–4 quick steps prevents the OS from ever pausing NullShield."
+
+    const val APP_CONTROL_TITLE = "Per-App Control (4 Levels)"
     const val APP_CONTROL_MSG =
-        "Sets per-app behavior (tap any app to cycle):\n" +
-        "• FILTER: Normal ad & tracker blocking.\n" +
-        "• BYPASS: Excludes the app completely from the VPN tunnel.\n" +
+        "Tap any app to choose one of 4 filtering modes:\n" +
+        "• FULL (default): All active blocklists + CNAME Cloaking + Anti-DoH + HTTPS/SVCB + Quick Block.\n" +
+        "• LIGHT (Android 10+): Ad-only HaGeZi Multi Light list + your User Whitelist & Blacklist; skips aggressive filters (CNAME, Anti-DoH, HTTPS/SVCB, Quick Block) so sensitive shopping/news/streaming apps never break.\n" +
+        "• BYPASS (Pass-through): Excludes the app completely from the VPN tunnel (0% filtering).\n" +
         "• BLOCK ALL (Android 10+): DNS Kill-Switch blocking all internet lookups for that app.\n\n" +
-        "Recommendation: Optional — use selectively.\n" +
-        "Why: Keep most apps on FILTER; set BYPASS only for banking/casting/LAN apps that dislike VPNs, and BLOCK ALL for offline games or noisy apps you want cut off from the internet."
+        "Recommendation: Recommended — use LIGHT before BYPASS when an app misbehaves.\n" +
+        "Why: LIGHT fixes broken logins or shopping links while still blocking standard banner ads, whereas BYPASS is best reserved for banking, casting, or LAN apps."
 
     const val APP_LOCK_TITLE = "Biometric / PIN App Lock"
     const val APP_LOCK_MSG =

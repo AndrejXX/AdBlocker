@@ -348,6 +348,7 @@ class LogsFragment : Fragment() {
         val hasControllableApp = entry.appPackage.isNotBlank() && entry.appPackage != "android"
         if (hasControllableApp) {
             val label = entry.appLabel.ifBlank { entry.appPackage }
+            items.add("Light filter app ($label)")
             items.add("Bypass app ($label)")
             items.add("Block all DNS for app ($label)")
         }
@@ -394,6 +395,17 @@ class LogsFragment : Fragment() {
                         Toast.makeText(requireContext(), "Copied to clipboard", Toast.LENGTH_SHORT).show()
                     }
                     9 -> if (hasControllableApp) {
+                        app.configStore.setAppPolicy(entry.appPackage, AppDnsPolicy.LIGHT)
+                        if (!app.domainEngine.hasLightDatabaseOnDisk()) {
+                            app.appScope.launch { app.listSyncManager.syncLightDatabase(forceDownload = true) }
+                        }
+                        Toast.makeText(
+                            requireContext(),
+                            "${entry.appLabel.ifBlank { entry.appPackage }}: Light ad filtering enabled",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    10 -> if (hasControllableApp) {
                         app.configStore.setAppPolicy(entry.appPackage, AppDnsPolicy.BYPASS)
                         NullShieldVpnService.reload(requireContext())
                         Toast.makeText(
@@ -402,7 +414,7 @@ class LogsFragment : Fragment() {
                             Toast.LENGTH_SHORT
                         ).show()
                     }
-                    10 -> if (hasControllableApp) {
+                    11 -> if (hasControllableApp) {
                         app.configStore.setAppPolicy(entry.appPackage, AppDnsPolicy.BLOCK_ALL)
                         Toast.makeText(
                             requireContext(),

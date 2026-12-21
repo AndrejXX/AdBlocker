@@ -84,7 +84,9 @@ private data class UserRulesSnapshot(
 class DomainEngine(private val context: Context) {
 
     private val dbFile = File(context.filesDir, "blocklist.nsdb")
+    private val lightDbFile = File(context.filesDir, "light_blocklist.nsdb")
     private val compiledRef = AtomicReference(CompiledDatabase.EMPTY)
+    private val lightCompiledRef = AtomicReference(CompiledDatabase.EMPTY)
     private val userRulesRef = AtomicReference(UserRulesSnapshot())
     private val tempAllows = ConcurrentHashMap<String, Long>()
 
@@ -94,7 +96,12 @@ class DomainEngine(private val context: Context) {
     val compiledRuleCount: Int
         get() = compiledRef.get().totalBlockedRules
 
+    val lightCompiledRuleCount: Int
+        get() = lightCompiledRef.get().totalBlockedRules
+
     fun hasCompiledDatabaseOnDisk(): Boolean = dbFile.exists() && dbFile.length() > 16L
+
+    fun hasLightDatabaseOnDisk(): Boolean = lightDbFile.exists() && lightDbFile.length() > 16L
 
     fun addTemporaryAllow(rawDomain: String, durationMinutes: Int) {
         val domain = rawDomain.trim().trimEnd('.').lowercase(Locale.ROOT)
@@ -232,6 +239,44 @@ class DomainEngine(private val context: Context) {
         }
     }
 
+    fun loadLightDatabaseFromDisk(): Int {
+        if (!lightDbFile.exists()) return 0
+        return try {
+            val db = readDatabaseFile(lightDbFile)
+            lightCompiledRef.set(db)
+            db.totalBlockedRules
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    fun saveAndSwapLightAtomically(db: CompiledDatabase): Boolean {
+        val tmp = File(context.filesDir, "light_blocklist.nsdb.tmp")
+        return try {
+            DataOutputStream(BufferedOutputStream(tmp.outputStream(), 65536)).use { out ->
+                out.writeInt(MAGIC)
+                out.writeInt(FORMAT_VERSION)
+                db.exactBlocked.writeTo(out)
+                db.wildcardBlocked.writeTo(out)
+                db.wildcardExceptions.writeTo(out)
+            }
+            val verified = readDatabaseFile(tmp)
+            if (verified.totalBlockedRules != db.totalBlockedRules) {
+                tmp.delete()
+                return false
+            }
+            if (!tmp.renameTo(lightDbFile)) {
+                tmp.copyTo(lightDbFile, overwrite = true)
+                tmp.delete()
+            }
+            lightCompiledRef.set(verified)
+            true
+        } catch (_: Exception) {
+            tmp.delete()
+            false
+        }
+    }
+
     fun saveAndSwapAtomically(db: CompiledDatabase): Boolean {
         val tmp = File(context.filesDir, "blocklist.nsdb.tmp")
         return try {
@@ -341,6 +386,55 @@ class DomainEngine(private val context: Context) {
 
         if (!db.wildcardBlocked.isEmpty() && matchesSuffixCompact(domain, db.wildcardBlocked) != null) {
             return EvalDecision(DnsAction.BLOCKED, DnsReason.BLOCKLIST)
+        }
+
+        return EvalDecision(DnsAction.ALLOWED, DnsReason.DEFAULT)
+    }
+
+    /**
+     * Per-App LIGHT evaluation (HaGeZi Multi Light):
+     * Respects Temporary Allow, User Whitelist, and User Blacklist,
+     * then checks ONLY the lightweight ad-only index (skipping Anti-DoH, Quick Block, Schedule, and full DB).
+     */
+    fun evaluateLight(rawDomain: String): EvalDecision {
+        val domain = rawDomain.trimEnd('.').lowercase(Locale.ROOT)
+        if (domain.isEmpty()) return EvalDecision(DnsAction.ALLOWED, DnsReason.DEFAULT)
+
+        if (isTemporarilyAllowed(domain)) {
+            return EvalDecision(DnsAction.ALLOWED, DnsReason.TEMP_ALLOW)
+        }
+
+        val user = userRulesRef.get()
+
+        if (domain in user.whitelistExact ||
+            matchesSuffixSet(domain, user.whitelistSubdomain) != null ||
+            matchesPatterns(domain, user.whitelistPatterns) != null
+        ) {
+            return EvalDecision(DnsAction.ALLOWED, DnsReason.USER_WHITELIST)
+        }
+
+        if (domain in user.blacklistExact ||
+            matchesSuffixSet(domain, user.blacklistSubdomain) != null ||
+            matchesPatterns(domain, user.blacklistPatterns) != null
+        ) {
+            return EvalDecision(DnsAction.BLOCKED, DnsReason.USER_BLACKLIST)
+        }
+
+        val lightDb = lightCompiledRef.get()
+        if (lightDb.totalBlockedRules == 0) {
+            return EvalDecision(DnsAction.ALLOWED, DnsReason.DEFAULT)
+        }
+
+        if (!lightDb.wildcardExceptions.isEmpty() && matchesSuffixCompact(domain, lightDb.wildcardExceptions) != null) {
+            return EvalDecision(DnsAction.ALLOWED, DnsReason.LIST_EXCEPTION)
+        }
+
+        if (!lightDb.exactBlocked.isEmpty() && lightDb.exactBlocked.containsSubstring(domain, 0, domain.length)) {
+            return EvalDecision(DnsAction.BLOCKED, DnsReason.LIGHT_BLOCKLIST)
+        }
+
+        if (!lightDb.wildcardBlocked.isEmpty() && matchesSuffixCompact(domain, lightDb.wildcardBlocked) != null) {
+            return EvalDecision(DnsAction.BLOCKED, DnsReason.LIGHT_BLOCKLIST)
         }
 
         return EvalDecision(DnsAction.ALLOWED, DnsReason.DEFAULT)

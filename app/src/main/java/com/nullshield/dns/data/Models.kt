@@ -28,6 +28,7 @@ enum class SourceCategory(val badge: String) {
 
 enum class AppDnsPolicy {
     FILTER,
+    LIGHT,
     BYPASS,
     BLOCK_ALL
 }
@@ -56,6 +57,7 @@ enum class DnsReason {
     SAFESEARCH,
     CNAME_CLOAK,
     DNS_REWRITE,
+    LIGHT_BLOCKLIST,
     BLOCKLIST,
     LIST_EXCEPTION,
     CACHE,
@@ -686,6 +688,7 @@ data class AppConfig(
     val quickBlockIds: Set<String> = emptySet(),
     val dnsRewrites: List<DnsRewriteRule> = emptyList(),
     val excludedPackages: Set<String> = emptySet(),
+    val lightPackages: Set<String> = emptySet(),
     val blockedPackages: Set<String> = emptySet(),
     val userWhitelist: List<DomainRule> = emptyList(),
     val userBlacklist: List<DomainRule> = emptyList(),
@@ -698,7 +701,8 @@ data class AppConfig(
     val batteryBannerDismissed: Boolean = false,
     val updateRepo: String = "AndrejXX/AdBlocker",
     val lastGlobalSyncMs: Long = 0L,
-    val compiledRuleCount: Int = 0
+    val compiledRuleCount: Int = 0,
+    val lightCompiledRuleCount: Int = 0
 )
 
 data class DnsLogEntry(

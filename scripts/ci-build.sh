@@ -21,8 +21,8 @@ else
   export SIGNING_KEYSTORE_PATH="$PWD/signing/nullshield.jks"
 fi
 
-VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "3.0.0")
-VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts || echo "19")
+VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "3.1.0")
+VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts || echo "20")
 APK_NAME="NullShield-v${VERSION_NAME}-b${VERSION_CODE}"
 
 echo "Building ${APK_NAME}..."

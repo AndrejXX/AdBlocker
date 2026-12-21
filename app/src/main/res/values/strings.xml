@@ -104,7 +104,7 @@
     <string name="home_cards_label">Customize Home Cards</string>
     <string name="battery_optimization_label">Battery Optimization</string>
     <string name="status_notification_label">Status Notification</string>
-    <string name="bypassed_apps_label">Per-App Control (Bypass / Kill-Switch)</string>
+    <string name="bypassed_apps_label">Per-App Control (Full / Light / Bypass / Block)</string>
     <string name="app_lock_label">Biometric / PIN App Lock</string>
     <string name="upstream_dns_label">Primary Upstream DNS</string>
     <string name="fallback_dns_label">Fallback DNS Resolver</string>
@@ -131,6 +131,7 @@
     <string name="always_on_label">Always-On Auto-Recovery (99.9%)</string>
     <string name="system_always_on_vpn_label">System Always-On VPN</string>
     <string name="oem_autostart_label">OEM Autostart (Xiaomi / MIUI)</string>
+    <string name="oem_guide_label">Device Setup Guide</string>
     <string name="show_notif_status_label">Show Status in Notification</string>
     <string name="notif_channel_status">NullShield Protection Status</string>
     <string name="notif_channel_silent">NullShield Silent Tunnel</string>

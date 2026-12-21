@@ -436,7 +436,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Tap any app to switch: FILTER -> BYPASS -> BLOCK ALL."
+                android:text="Tap any app to choose: FULL · LIGHT (ads only) · BYPASS · BLOCK ALL."
                 android:textColor="@color/ba_text_secondary"
                 android:textSize="11sp" />
 

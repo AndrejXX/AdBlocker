@@ -64,6 +64,14 @@ class NullShieldApp : Application() {
             } else {
                 listSyncManager.syncAll(forceRecompile = true)
             }
+            val lightLoaded = domainEngine.loadLightDatabaseFromDisk()
+            if (lightLoaded > 0) {
+                if (lightLoaded != configStore.current.lightCompiledRuleCount) {
+                    configStore.update { it.copy(lightCompiledRuleCount = lightLoaded) }
+                }
+            } else if (configStore.current.lightPackages.isNotEmpty()) {
+                listSyncManager.syncLightDatabase(forceDownload = true)
+            }
         }
 
         appScope.launch {
