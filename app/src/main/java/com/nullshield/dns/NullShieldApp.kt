@@ -11,6 +11,7 @@ import com.nullshield.dns.engine.DnsCache
 import com.nullshield.dns.engine.DomainEngine
 import com.nullshield.dns.sync.ListSyncManager
 import com.nullshield.dns.sync.SyncScheduler
+import com.nullshield.dns.vpn.VpnWatchdogScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,7 +44,6 @@ class NullShieldApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        installCrashLogger()
         createNotificationChannels()
 
         configStore = ConfigStore(this)
@@ -52,6 +52,7 @@ class NullShieldApp : Application() {
         activityLog = ActivityLogBuffer(this, capacity = 500)
         listSyncManager = ListSyncManager(this, configStore, domainEngine, dnsCache)
 
+        installCrashLogger()
         domainEngine.updateUserRules(configStore.current)
 
         appScope.launch(Dispatchers.IO) {
@@ -61,7 +62,6 @@ class NullShieldApp : Application() {
                     configStore.update { it.copy(compiledRuleCount = loadedCount) }
                 }
             } else {
-                // First-run out-of-the-box auto-sync for the pre-selected default filters
                 listSyncManager.syncAll(forceRecompile = true)
             }
         }
@@ -122,6 +122,7 @@ class NullShieldApp : Application() {
         }
 
         SyncScheduler.scheduleDaily(this, configStore.current.syncWifiOnly)
+        VpnWatchdogScheduler.ensureScheduled(this)
     }
 
     fun resolveUidToApp(uid: Int): Pair<String, String> {
@@ -165,6 +166,12 @@ class NullShieldApp : Application() {
                     append(sw.toString())
                 }
                 getLastCrashFile().writeText(report, Charsets.UTF_8)
+
+                // Always-On Crash Recovery: automatically schedule VPN revival in 1.5s unless intentionally stopped
+                val cfg = configStore.current
+                if (cfg.alwaysOnEnabled && cfg.userDesiredActive) {
+                    VpnWatchdogScheduler.scheduleImmediateRecovery(this, delayMs = 1500L, reason = "crash")
+                }
             } catch (_: Exception) {
             }
             defaultHandler?.uncaughtException(thread, throwable)
@@ -174,9 +181,22 @@ class NullShieldApp : Application() {
     private fun createNotificationChannels() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_VPN_STATUS) }
-        val statusChannel = NotificationChannel(
-            CHANNEL_VPN_STATUS,
+
+        val visibleChannel = NotificationChannel(
+            CHANNEL_VPN_STATUS_VISIBLE,
             getString(R.string.notif_channel_status),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            setShowBadge(false)
+            enableLights(false)
+            enableVibration(false)
+            setSound(null, null)
+        }
+        nm.createNotificationChannel(visibleChannel)
+
+        val minimalChannel = NotificationChannel(
+            CHANNEL_VPN_STATUS_MIN,
+            getString(R.string.notif_channel_silent),
             NotificationManager.IMPORTANCE_MIN
         ).apply {
             setShowBadge(false)
@@ -185,11 +205,12 @@ class NullShieldApp : Application() {
             setSound(null, null)
             lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET
         }
-        nm.createNotificationChannel(statusChannel)
+        nm.createNotificationChannel(minimalChannel)
     }
 
     companion object {
         private const val LEGACY_CHANNEL_VPN_STATUS = "nullshield_vpn_status"
-        const val CHANNEL_VPN_STATUS = "nullshield_vpn_status_min"
+        const val CHANNEL_VPN_STATUS_VISIBLE = "nullshield_vpn_status_visible"
+        const val CHANNEL_VPN_STATUS_MIN = "nullshield_vpn_status_min"
     }
 }

@@ -1,8 +1,12 @@
 package com.nullshield.dns.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -13,14 +17,17 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
-import com.nullshield.dns.data.AccentColor
 import com.nullshield.dns.databinding.ActivityMainBinding
+import com.nullshield.dns.ui.theme.AppThemeCatalog
+import com.nullshield.dns.ui.theme.AppThemeSpec
+import com.nullshield.dns.ui.theme.ThemeStyler
 import com.nullshield.dns.vpn.NullShieldVpnService
 import com.nullshield.dns.vpn.RuntimeState
 import kotlinx.coroutines.launch
@@ -32,10 +39,11 @@ class MainActivity : AppCompatActivity() {
         get() = application as NullShieldApp
 
     private var activeTabIndex = TAB_HOME
-    private var currentAccent: AccentColor = AccentColor.GREEN
+    private var currentTheme: AppThemeSpec = AppThemeCatalog.byId(AppThemeCatalog.DEFAULT_THEME_ID)
     private var isUnlockedThisSession = false
     private var lastBackgroundMs = 0L
     private var authInProgress = false
+    private var notifPermissionAsked = false
 
     private lateinit var tabContainers: List<View>
     private lateinit var tabIcons: List<ImageView>
@@ -47,6 +55,12 @@ class MainActivity : AppCompatActivity() {
         if (result.resultCode == RESULT_OK) {
             startVpnAndEnsureLists()
         }
+    }
+
+    private val notifPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        launchVpnConsentOrStart()
     }
 
     private val lockCredentialLauncher = registerForActivityResult(
@@ -107,6 +121,9 @@ class MainActivity : AppCompatActivity() {
             triggerAppLockPrompt()
         }
 
+        currentTheme = AppThemeCatalog.byId(app.configStore.current.themeId)
+        applyActivityTheme(currentTheme)
+
         binding.capsuleTabsRow.post {
             positionCapsuleIndicator(activeTabIndex, animate = false)
             updateCapsuleColors()
@@ -115,8 +132,10 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 app.configStore.config.collect { cfg ->
-                    if (cfg.accentColor != currentAccent) {
-                        currentAccent = cfg.accentColor
+                    val nextTheme = AppThemeCatalog.byId(cfg.themeId)
+                    if (nextTheme.id != currentTheme.id) {
+                        currentTheme = nextTheme
+                        applyActivityTheme(nextTheme)
                         updateCapsuleColors()
                     }
                     if (!cfg.appLockEnabled) {
@@ -126,7 +145,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        currentAccent = app.configStore.current.accentColor
         handleIncomingIntent(intent)
     }
 
@@ -150,6 +168,22 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_ACTIVE_TAB, activeTabIndex)
         outState.putBoolean(STATE_UNLOCKED, isUnlockedThisSession)
+    }
+
+    private fun applyActivityTheme(theme: AppThemeSpec) {
+        binding.root.setBackgroundColor(theme.bg)
+        binding.floatingCapsuleBar.background = ThemeStyler.capsuleDrawable(this, theme)
+        binding.lockOverlay.setBackgroundColor(theme.bg)
+        ThemeStyler.styleFilledButton(binding.btnUnlockNow, theme, theme.accent)
+
+        @Suppress("DEPRECATION")
+        runCatching {
+            window.statusBarColor = theme.bg
+            window.navigationBarColor = theme.bg
+        }
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.isAppearanceLightStatusBars = theme.isLight
+        controller.isAppearanceLightNavigationBars = theme.isLight
     }
 
     private fun enforceAppLockIfNeeded() {
@@ -232,6 +266,19 @@ class MainActivity : AppCompatActivity() {
         updateCapsuleColors()
     }
 
+    fun navigateToLogs(blockedOnly: Boolean) {
+        navigateToTab(TAB_LOGS)
+        supportFragmentManager.executePendingTransactions()
+        (supportFragmentManager.findFragmentByTag(tagForIndex(TAB_LOGS)) as? LogsFragment)
+            ?.applyExternalFilter(blockedOnly)
+    }
+
+    fun navigateToRulesApps() {
+        navigateToTab(TAB_RULES)
+        supportFragmentManager.executePendingTransactions()
+        (supportFragmentManager.findFragmentByTag(tagForIndex(TAB_RULES)) as? RulesFragment)?.openAppsTab()
+    }
+
     private fun positionCapsuleIndicator(index: Int, animate: Boolean) {
         val rowWidth = binding.capsuleTabsRow.width
         if (rowWidth <= 0) return
@@ -255,13 +302,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateCapsuleColors() {
-        val activeColor = currentAccent.primaryHex
-        val containerColor = currentAccent.containerHex
-        val inactiveColor = ContextCompat.getColor(this, R.color.ba_text_secondary)
+        val theme = currentTheme
+        val activeColor = theme.accent
+        val containerColor = theme.accentContainer
+        val inactiveColor = theme.textSecondary
 
         val pillBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = resources.displayMetrics.density * 24f
+            cornerRadius = resources.displayMetrics.density * (theme.pillCornerDp - 3f).coerceAtLeast(4f)
             setColor(containerColor)
         }
         binding.capsuleIndicator.background = pillBg
@@ -291,13 +339,21 @@ class MainActivity : AppCompatActivity() {
         else -> "tab_home"
     }
 
-    fun navigateToRulesApps() {
-        navigateToTab(TAB_RULES)
-        supportFragmentManager.executePendingTransactions()
-        (supportFragmentManager.findFragmentByTag(tagForIndex(TAB_RULES)) as? RulesFragment)?.openAppsTab()
-    }
-
     fun requestStartVpn() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            app.configStore.current.showNotificationStatus &&
+            !notifPermissionAsked
+        ) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPermissionAsked = true
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
+            }
+        }
         launchVpnConsentOrStart()
     }
 
@@ -311,7 +367,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startVpnAndEnsureLists() {
-        NullShieldVpnService.start(this)
+        NullShieldVpnService.start(this, isRecovery = false)
         if (!app.domainEngine.hasCompiledDatabaseOnDisk() && !app.listSyncManager.syncState.value.isSyncing) {
             app.appScope.launch {
                 app.listSyncManager.syncAll(forceRecompile = true)

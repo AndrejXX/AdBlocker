@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/homeScrollRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/ba_bg"
@@ -15,6 +16,7 @@
         android:paddingHorizontal="16dp"
         android:paddingTop="14dp">
 
+        <!-- Home App Bar -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -22,9 +24,11 @@
             android:orientation="horizontal">
 
             <TextView
+                android:id="@+id/tvBrandTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:tag="title"
                 android:text="NullShield"
                 android:textColor="@color/ba_text_primary"
                 android:textSize="20sp"
@@ -41,13 +45,14 @@
                 android:foreground="?attr/selectableItemBackgroundBorderless"
                 android:paddingHorizontal="11dp"
                 android:paddingVertical="6dp"
+                android:tag="pill_accent"
                 android:text="BALANCED ▾"
                 android:textColor="@color/ba_text_primary"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Out-of-the-box Battery Optimization Setup Card (auto-hides once Unrestricted) -->
+        <!-- Battery Optimization Setup Card -->
         <LinearLayout
             android:id="@+id/cardBatterySetup"
             android:layout_width="match_parent"
@@ -56,6 +61,7 @@
             android:background="@drawable/bg_ba_card_warning"
             android:orientation="vertical"
             android:padding="14dp"
+            android:tag="card_warning"
             android:visibility="gone">
 
             <LinearLayout
@@ -74,6 +80,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
+                    android:tag="warning"
                     android:text="@string/battery_setup_title"
                     android:textColor="@color/ba_orange"
                     android:textSize="13sp"
@@ -84,6 +91,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
+                android:tag="primary"
                 android:text="@string/battery_setup_desc"
                 android:textColor="@color/ba_text_primary"
                 android:textSize="12sp" />
@@ -133,14 +141,16 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- Private DNS Warning Card -->
         <LinearLayout
             android:id="@+id/cardPrivateDnsWarning"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="10dp"
             android:background="@drawable/bg_ba_card_warning"
             android:orientation="vertical"
             android:padding="14dp"
+            android:tag="card_warning"
             android:visibility="gone">
 
             <LinearLayout
@@ -159,6 +169,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
+                    android:tag="warning"
                     android:text="@string/private_dns_title"
                     android:textColor="@color/ba_orange"
                     android:textSize="13sp"
@@ -169,6 +180,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
+                android:tag="primary"
                 android:text="@string/private_dns_desc"
                 android:textColor="@color/ba_text_primary"
                 android:textSize="12sp" />
@@ -179,20 +191,21 @@
                 android:layout_width="wrap_content"
                 android:layout_height="34dp"
                 android:layout_marginTop="10dp"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:insetBottom="0dp"
+                android:insetTop="0dp"
                 android:minHeight="0dp"
                 android:paddingHorizontal="12dp"
+                android:paddingVertical="0dp"
                 android:text="@string/open_network_settings"
                 android:textColor="@color/ba_orange"
                 android:textSize="11sp"
                 app:cornerRadius="8dp"
-                app:strokeColor="@color/ba_orange"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:paddingVertical="0dp"
-                    android:gravity="center"
-                    android:includeFontPadding="false" />
+                app:strokeColor="@color/ba_orange" />
         </LinearLayout>
 
+        <!-- Retry Storm Detector Card -->
         <LinearLayout
             android:id="@+id/cardRetryStorm"
             android:layout_width="match_parent"
@@ -201,6 +214,7 @@
             android:background="@drawable/bg_ba_card_warning"
             android:orientation="vertical"
             android:padding="14dp"
+            android:tag="card_warning"
             android:visibility="gone">
 
             <LinearLayout
@@ -219,6 +233,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
+                    android:tag="warning"
                     android:text="@string/retry_storm_title"
                     android:textColor="@color/ba_orange"
                     android:textSize="13sp"
@@ -230,6 +245,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
+                android:tag="primary"
                 android:text="An app is sending rapid blocked DNS retries."
                 android:textColor="@color/ba_text_primary"
                 android:textSize="12sp" />
@@ -246,39 +262,40 @@
                     android:layout_width="wrap_content"
                     android:layout_height="34dp"
                     android:layout_marginEnd="8dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:insetBottom="0dp"
+                    android:insetTop="0dp"
                     android:minHeight="0dp"
                     android:paddingHorizontal="12dp"
+                    android:paddingVertical="0dp"
                     android:text="Block App DNS"
                     android:textColor="@color/ba_danger"
                     android:textSize="11sp"
                     app:cornerRadius="8dp"
-                    app:strokeColor="@color/ba_danger"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:paddingVertical="0dp"
-                    android:gravity="center"
-                    android:includeFontPadding="false" />
+                    app:strokeColor="@color/ba_danger" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnStormDismiss"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
                     android:layout_height="34dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:insetBottom="0dp"
+                    android:insetTop="0dp"
                     android:minHeight="0dp"
                     android:paddingHorizontal="12dp"
+                    android:paddingVertical="0dp"
                     android:text="Dismiss 30m"
                     android:textColor="@color/ba_text_secondary"
                     android:textSize="11sp"
                     app:cornerRadius="8dp"
-                    app:strokeColor="@color/ba_outline"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:paddingVertical="0dp"
-                    android:gravity="center"
-                    android:includeFontPadding="false" />
+                    app:strokeColor="@color/ba_outline" />
             </LinearLayout>
         </LinearLayout>
 
+        <!-- Captive Portal Banner -->
         <LinearLayout
             android:id="@+id/cardCaptivePortal"
             android:layout_width="match_parent"
@@ -287,11 +304,13 @@
             android:background="@drawable/bg_ba_card_warning"
             android:orientation="vertical"
             android:padding="14dp"
+            android:tag="card_warning"
             android:visibility="gone">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:tag="warning"
                 android:text="@string/captive_portal_title"
                 android:textColor="@color/ba_orange"
                 android:textSize="13sp"
@@ -301,11 +320,13 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
+                android:tag="primary"
                 android:text="@string/captive_portal_desc"
                 android:textColor="@color/ba_text_primary"
                 android:textSize="12sp" />
         </LinearLayout>
 
+        <!-- Trusted Wi-Fi Banner -->
         <LinearLayout
             android:id="@+id/cardTrustedWifiBanner"
             android:layout_width="match_parent"
@@ -314,11 +335,13 @@
             android:background="@drawable/bg_ba_card"
             android:orientation="vertical"
             android:padding="14dp"
+            android:tag="card"
             android:visibility="gone">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:tag="info"
                 android:text="@string/trusted_wifi_banner_title"
                 android:textColor="@color/ba_blue"
                 android:textSize="13sp"
@@ -329,78 +352,136 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
+                android:tag="secondary"
                 android:text="Auto-paused on trusted Wi-Fi network."
                 android:textColor="@color/ba_text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
 
+        <!-- Compact Bento Hero Mode (shown for Bento themes) -->
         <LinearLayout
+            android:id="@+id/cardHeroBento"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_ba_card"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="16dp"
+            android:tag="card"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvBentoStatusHeader"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/status_unprotected"
+                    android:textColor="@color/ba_danger"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvBentoStatusSubtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:tag="secondary"
+                    android:text="@string/subtitle_inactive"
+                    android:textColor="@color/ba_text_secondary"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/tvBentoUptimeMeta"
+                    style="@style/BaMonoCounter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:tag="tertiary"
+                    android:text="Always-On ready"
+                    android:textColor="@color/ba_text_tertiary"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <com.nullshield.dns.ui.widget.PowerShieldView
+                android:id="@+id/powerShieldBento"
+                android:layout_width="76dp"
+                android:layout_height="76dp"
+                android:clickable="true"
+                android:contentDescription="Toggle Protection"
+                android:focusable="true" />
+        </LinearLayout>
+
+        <!-- Full Central Hero Section (default for non-Bento themes) -->
+        <LinearLayout
+            android:id="@+id/heroCenterContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_horizontal"
             android:orientation="vertical"
-            android:paddingTop="18dp"
-            android:paddingBottom="16dp">
+            android:paddingTop="14dp"
+            android:paddingBottom="10dp">
+
+            <com.nullshield.dns.ui.widget.PowerShieldView
+                android:id="@+id/powerShieldView"
+                android:layout_width="178dp"
+                android:layout_height="178dp"
+                android:clickable="true"
+                android:contentDescription="Toggle Protection"
+                android:focusable="true" />
 
             <TextView
                 android:id="@+id/tvStatusHeader"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
                 android:text="@string/status_unprotected"
                 android:textColor="@color/ba_danger"
-                android:textSize="26sp"
+                android:textSize="25sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvStatusSubtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="3dp"
                 android:gravity="center"
+                android:tag="secondary"
                 android:text="@string/subtitle_inactive"
                 android:textColor="@color/ba_text_secondary"
                 android:textSize="12sp" />
 
-            <FrameLayout
-                android:id="@+id/powerButtonContainer"
-                android:layout_width="168dp"
-                android:layout_height="168dp"
-                android:layout_marginTop="18dp"
-                android:clickable="true"
-                android:contentDescription="Toggle Protection"
-                android:focusable="true">
+            <TextView
+                android:id="@+id/tvUptimeMeta"
+                style="@style/BaMonoCounter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center"
+                android:tag="tertiary"
+                android:text="Always-On ready"
+                android:textColor="@color/ba_text_tertiary"
+                android:textSize="10sp" />
+        </LinearLayout>
 
-                <View
-                    android:id="@+id/viewPowerPulse"
-                    android:layout_width="156dp"
-                    android:layout_height="156dp"
-                    android:layout_gravity="center"
-                    android:alpha="0.2"
-                    android:background="@drawable/bg_power_pulse" />
-
-                <FrameLayout
-                    android:id="@+id/viewPowerCore"
-                    android:layout_width="126dp"
-                    android:layout_height="126dp"
-                    android:layout_gravity="center"
-                    android:background="@drawable/bg_power_core"
-                    android:elevation="8dp">
-
-                    <ImageView
-                        android:id="@+id/ivPowerIcon"
-                        android:layout_width="52dp"
-                        android:layout_height="52dp"
-                        android:layout_gravity="center"
-                        android:contentDescription="Power icon"
-                        android:src="@drawable/ic_power" />
-                </FrameLayout>
-            </FrameLayout>
+        <!-- Quick Pause / Resume Strip (shared by both Hero styles) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingBottom="12dp">
 
             <LinearLayout
                 android:id="@+id/rowPauseControls"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="6dp"
                 android:gravity="center"
                 android:orientation="horizontal"
                 android:visibility="gone">
@@ -409,6 +490,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp"
+                    android:tag="tertiary"
                     android:text="PAUSE"
                     android:textColor="@color/ba_text_tertiary"
                     android:textSize="11sp"
@@ -420,19 +502,19 @@
                     android:layout_width="wrap_content"
                     android:layout_height="36dp"
                     android:layout_marginEnd="6dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:insetBottom="0dp"
+                    android:insetTop="0dp"
                     android:minWidth="52dp"
                     android:minHeight="0dp"
                     android:paddingHorizontal="12dp"
+                    android:paddingVertical="0dp"
                     android:text="@string/pause_5m"
                     android:textColor="@color/ba_text_primary"
                     android:textSize="12sp"
                     app:cornerRadius="10dp"
-                    app:strokeColor="@color/ba_outline"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:paddingVertical="0dp"
-                    android:gravity="center"
-                    android:includeFontPadding="false" />
+                    app:strokeColor="@color/ba_outline" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnPause15"
@@ -440,38 +522,38 @@
                     android:layout_width="wrap_content"
                     android:layout_height="36dp"
                     android:layout_marginEnd="6dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:insetBottom="0dp"
+                    android:insetTop="0dp"
                     android:minWidth="52dp"
                     android:minHeight="0dp"
                     android:paddingHorizontal="12dp"
+                    android:paddingVertical="0dp"
                     android:text="@string/pause_15m"
                     android:textColor="@color/ba_text_primary"
                     android:textSize="12sp"
                     app:cornerRadius="10dp"
-                    app:strokeColor="@color/ba_outline"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:paddingVertical="0dp"
-                    android:gravity="center"
-                    android:includeFontPadding="false" />
+                    app:strokeColor="@color/ba_outline" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnPause60"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
                     android:layout_height="36dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:insetBottom="0dp"
+                    android:insetTop="0dp"
                     android:minWidth="52dp"
                     android:minHeight="0dp"
                     android:paddingHorizontal="12dp"
+                    android:paddingVertical="0dp"
                     android:text="@string/pause_60m"
                     android:textColor="@color/ba_text_primary"
                     android:textSize="12sp"
                     app:cornerRadius="10dp"
-                    app:strokeColor="@color/ba_outline"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:paddingVertical="0dp"
-                    android:gravity="center"
-                    android:includeFontPadding="false" />
+                    app:strokeColor="@color/ba_outline" />
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
@@ -479,30 +561,35 @@
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:insetBottom="0dp"
+                android:insetTop="0dp"
                 android:minHeight="0dp"
                 android:paddingHorizontal="18dp"
+                android:paddingVertical="0dp"
                 android:text="@string/resume_now"
                 android:textColor="@color/ba_green"
                 android:textSize="12sp"
                 android:visibility="gone"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/ba_green"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:paddingVertical="0dp"
-                    android:gravity="center"
-                    android:includeFontPadding="false" />
+                app:strokeColor="@color/ba_green" />
         </LinearLayout>
 
+        <!-- Clickable Card 1: Block Rate -> Logs (Blocked) -->
         <LinearLayout
             android:id="@+id/cardBlockRate"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_ba_card"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
             android:gravity="center_vertical"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="16dp"
+            android:tag="card">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -527,6 +614,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:tag="secondary"
                         android:text="@string/card_block_rate"
                         android:textColor="@color/ba_text_secondary"
                         android:textSize="12sp" />
@@ -537,6 +625,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="1dp"
+                        android:tag="tertiary"
                         android:text="0 rules · ~0 KB saved"
                         android:textColor="@color/ba_text_tertiary"
                         android:textSize="11sp" />
@@ -547,6 +636,7 @@
                     style="@style/BaMonoCounter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:tag="primary"
                     android:text="0.0%"
                     android:textColor="@color/ba_text_primary"
                     android:textSize="24sp"
@@ -565,6 +655,7 @@
                 android:progressTint="@color/ba_green" />
         </LinearLayout>
 
+        <!-- Clickable Cards 2 & 3: Blocked Today -> Logs (Blocked), Total Queries -> Logs (All) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -572,18 +663,24 @@
             android:orientation="horizontal">
 
             <LinearLayout
+                android:id="@+id/cardBlockedToday"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="5dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_ba_card"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="14dp"
+                android:tag="card">
 
                 <TextView
                     style="@style/BaSectionHeader"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:tag="section"
                     android:text="BLOCKED TODAY" />
 
                 <TextView
@@ -592,6 +689,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
+                    android:tag="danger"
                     android:text="0"
                     android:textColor="@color/ba_danger"
                     android:textSize="22sp"
@@ -603,24 +701,31 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
+                    android:tag="tertiary"
                     android:text="7d: 0 (~0 KB)"
                     android:textColor="@color/ba_text_tertiary"
                     android:textSize="10sp" />
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/cardTotalQueries"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="5dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_ba_card"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="14dp"
+                android:tag="card">
 
                 <TextView
                     style="@style/BaSectionHeader"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:tag="section"
                     android:text="TOTAL QUERIES" />
 
                 <TextView
@@ -629,6 +734,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
+                    android:tag="primary"
                     android:text="0"
                     android:textSize="22sp"
                     android:textStyle="bold" />
@@ -639,12 +745,14 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
+                    android:tag="tertiary"
                     android:text="7d: 0"
                     android:textColor="@color/ba_text_tertiary"
                     android:textSize="10sp" />
             </LinearLayout>
         </LinearLayout>
 
+        <!-- Clickable Cards 4 & 5: Cache Hit -> Live RAM Popup, Active Rules -> Active Lists & Rules Popup -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -652,18 +760,24 @@
             android:orientation="horizontal">
 
             <LinearLayout
+                android:id="@+id/cardCacheHit"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="5dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_ba_card"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="14dp"
+                android:tag="card">
 
                 <TextView
                     style="@style/BaSectionHeader"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:tag="section"
                     android:text="CACHE HIT" />
 
                 <TextView
@@ -672,25 +786,43 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
+                    android:tag="info"
                     android:text="0.0%"
                     android:textColor="@color/ba_blue"
                     android:textSize="18sp"
                     android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvCacheEntriesMeta"
+                    style="@style/BaMonoCounter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:tag="tertiary"
+                    android:text="Tap for RAM cache"
+                    android:textColor="@color/ba_text_tertiary"
+                    android:textSize="10sp" />
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/cardActiveRules"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="5dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_ba_card"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="14dp"
+                android:tag="card">
 
                 <TextView
                     style="@style/BaSectionHeader"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:tag="section"
                     android:text="ACTIVE RULES" />
 
                 <TextView
@@ -699,6 +831,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
+                    android:tag="primary"
                     android:text="0"
                     android:textSize="18sp"
                     android:textStyle="bold" />
@@ -708,12 +841,14 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
+                    android:tag="tertiary"
                     android:text="Not synced"
                     android:textColor="@color/ba_text_tertiary"
                     android:textSize="10sp" />
             </LinearLayout>
         </LinearLayout>
 
+        <!-- 24H / 7D Activity Bar Chart Card -->
         <LinearLayout
             android:id="@+id/cardHourlyChart"
             android:layout_width="match_parent"
@@ -721,7 +856,8 @@
             android:layout_marginTop="10dp"
             android:background="@drawable/bg_ba_card"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="14dp"
+            android:tag="card">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -734,6 +870,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:tag="title"
                     android:text="@string/card_activity_24h"
                     android:textColor="@color/ba_text_primary"
                     android:textSize="14sp"
@@ -750,6 +887,7 @@
                     android:focusable="true"
                     android:paddingHorizontal="9dp"
                     android:paddingVertical="4dp"
+                    android:tag="pill"
                     android:text="24H"
                     android:textColor="@color/ba_green"
                     android:textSize="10sp"
@@ -765,6 +903,7 @@
                     android:focusable="true"
                     android:paddingHorizontal="9dp"
                     android:paddingVertical="4dp"
+                    android:tag="pill"
                     android:text="7D"
                     android:textColor="@color/ba_text_secondary"
                     android:textSize="10sp"
@@ -777,6 +916,7 @@
                 android:layout_height="86dp" />
         </LinearLayout>
 
+        <!-- Active DNS Card -->
         <LinearLayout
             android:id="@+id/cardActiveDns"
             android:layout_width="match_parent"
@@ -785,16 +925,20 @@
             android:background="@drawable/bg_ba_card"
             android:clickable="true"
             android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:padding="14dp">
+            android:padding="14dp"
+            android:tag="card">
 
             <FrameLayout
+                android:id="@+id/badgeActiveDnsIcon"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:background="@drawable/bg_icon_badge_purple">
 
                 <ImageView
+                    android:id="@+id/ivActiveDnsIcon"
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:layout_gravity="center"
@@ -813,6 +957,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:tag="secondary"
                     android:text="@string/card_active_dns"
                     android:textColor="@color/ba_text_secondary"
                     android:textSize="11sp" />
@@ -825,6 +970,7 @@
                     android:layout_marginTop="1dp"
                     android:ellipsize="end"
                     android:maxLines="1"
+                    android:tag="primary"
                     android:text="Cloudflare DoH (1.1.1.1)"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -835,6 +981,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="1dp"
+                    android:tag="tertiary"
                     android:text="Block: 0.0.0.0 / ::"
                     android:textColor="@color/ba_text_tertiary"
                     android:textSize="11sp" />
@@ -850,12 +997,14 @@
                 android:focusable="true"
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="6dp"
+                android:tag="pill_text"
                 android:text="SYNC"
                 android:textColor="@color/ba_text_primary"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <!-- Top Insights Card -->
         <LinearLayout
             android:id="@+id/cardTopInsights"
             android:layout_width="match_parent"
@@ -863,7 +1012,8 @@
             android:layout_marginTop="10dp"
             android:background="@drawable/bg_ba_card"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="14dp"
+            android:tag="card">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -876,6 +1026,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:tag="title"
                     android:text="@string/card_insights"
                     android:textColor="@color/ba_text_primary"
                     android:textSize="14sp"
@@ -892,6 +1043,7 @@
                     android:focusable="true"
                     android:paddingHorizontal="9dp"
                     android:paddingVertical="4dp"
+                    android:tag="pill"
                     android:text="DOMAINS"
                     android:textColor="@color/ba_green"
                     android:textSize="10sp"
@@ -907,6 +1059,7 @@
                     android:focusable="true"
                     android:paddingHorizontal="9dp"
                     android:paddingVertical="4dp"
+                    android:tag="pill"
                     android:text="APPS"
                     android:textColor="@color/ba_text_secondary"
                     android:textSize="10sp"
@@ -924,11 +1077,13 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:paddingVertical="8dp"
+                android:tag="tertiary"
                 android:text="Top blocked domains and tracker apps will appear here as traffic flows."
                 android:textColor="@color/ba_text_tertiary"
                 android:textSize="12sp" />
         </LinearLayout>
 
+        <!-- Recent Blocked Card -->
         <LinearLayout
             android:id="@+id/cardRecentBlocked"
             android:layout_width="match_parent"
@@ -936,7 +1091,8 @@
             android:layout_marginTop="10dp"
             android:background="@drawable/bg_ba_card"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="14dp"
+            android:tag="card">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -949,6 +1105,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:tag="title"
                     android:text="@string/card_recent_blocked"
                     android:textColor="@color/ba_text_primary"
                     android:textSize="14sp"
@@ -962,6 +1119,7 @@
                     android:focusable="true"
                     android:paddingHorizontal="6dp"
                     android:paddingVertical="2dp"
+                    android:tag="accent"
                     android:text="@string/view_all"
                     android:textColor="@color/ba_green"
                     android:textSize="12sp"
@@ -979,6 +1137,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:paddingVertical="10dp"
+                android:tag="tertiary"
                 android:text="@string/no_recent_blocked"
                 android:textColor="@color/ba_text_tertiary"
                 android:textSize="12sp" />

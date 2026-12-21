@@ -8,9 +8,18 @@ data class CacheLookupResult(
     val shouldRevalidate: Boolean
 )
 
+data class DnsCacheSnapshotEntry(
+    val domain: String,
+    val qtypeName: String,
+    val remainingTtlSec: Long,
+    val isStale: Boolean
+)
+
 class DnsCache(maxEntries: Int = 2048) {
 
     private data class CacheEntry(
+        val domain: String,
+        val qtype: Int,
         val responseBytes: ByteArray,
         val expiresAtMs: Long,
         val staleUntilMs: Long,
@@ -57,6 +66,31 @@ class DnsCache(maxEntries: Int = 2048) {
         )
     }
 
+    fun snapshotEntries(limit: Int = 150): List<DnsCacheSnapshotEntry> {
+        val now = System.currentTimeMillis()
+        val snap = synchronized(lock) { cache.snapshot() }
+        val result = ArrayList<DnsCacheSnapshotEntry>(minOf(snap.size, limit))
+        // LruCache.snapshot() returns entries from least-recently-used to most-recently-used -> reverse for freshest first
+        val entries = snap.values.toList().asReversed()
+        for (e in entries) {
+            if (e.staleUntilMs <= now) continue
+            val isStale = e.expiresAtMs <= now
+            val remSec = if (isStale) 0L else ((e.expiresAtMs - now) / 1000L).coerceAtLeast(1L)
+            result.add(
+                DnsCacheSnapshotEntry(
+                    domain = e.domain,
+                    qtypeName = qtypeToName(e.qtype),
+                    remainingTtlSec = remSec,
+                    isStale = isStale
+                )
+            )
+            if (result.size >= limit) break
+        }
+        return result
+    }
+
+    fun size(): Int = synchronized(lock) { cache.size() }
+
     fun markRefreshComplete(domain: String, qtype: Int) {
         val key = "$domain|$qtype"
         synchronized(lock) {
@@ -74,7 +108,10 @@ class DnsCache(maxEntries: Int = 2048) {
         val staleUntil = expiresAt + STALE_GRACE_MS
         val key = "$domain|$qtype"
         synchronized(lock) {
-            cache.put(key, CacheEntry(responseBytes.copyOf(), expiresAt, staleUntil, refreshInFlight = false))
+            cache.put(
+                key,
+                CacheEntry(domain, qtype, responseBytes.copyOf(), expiresAt, staleUntil, refreshInFlight = false)
+            )
         }
     }
 
@@ -82,6 +119,18 @@ class DnsCache(maxEntries: Int = 2048) {
         synchronized(lock) {
             cache.evictAll()
         }
+    }
+
+    private fun qtypeToName(qtype: Int): String = when (qtype) {
+        1 -> "A"
+        28 -> "AAAA"
+        65 -> "HTTPS"
+        64 -> "SVCB"
+        5 -> "CNAME"
+        16 -> "TXT"
+        15 -> "MX"
+        33 -> "SRV"
+        else -> "T$qtype"
     }
 
     companion object {

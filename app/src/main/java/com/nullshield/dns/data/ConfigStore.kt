@@ -339,9 +339,15 @@ class ConfigStore(private val context: Context) {
 
     private fun toJson(cfg: AppConfig): JSONObject {
         val obj = JSONObject()
-        obj.put("schemaVersion", 7)
+        obj.put("schemaVersion", 8)
         obj.put("profile", cfg.profile.name)
-        obj.put("accentColor", cfg.accentColor.name)
+        obj.put("themeId", cfg.themeId)
+        obj.put("alwaysOnEnabled", cfg.alwaysOnEnabled)
+        obj.put("userDesiredActive", cfg.userDesiredActive)
+        obj.put("showNotificationStatus", cfg.showNotificationStatus)
+        obj.put("sessionStartedAtMs", cfg.sessionStartedAtMs)
+        obj.put("autoRecoveryCount", cfg.autoRecoveryCount)
+        obj.put("lastRecoveryMs", cfg.lastRecoveryMs)
         obj.put("upstreamId", cfg.upstreamId)
         obj.put("fallbackUpstreamId", cfg.fallbackUpstreamId)
         obj.put("blockMode", cfg.blockMode.name)
@@ -574,7 +580,13 @@ class ConfigStore(private val context: Context) {
 
         return AppConfig(
             profile = runCatching { FilterProfile.valueOf(obj.optString("profile", "BALANCED")) }.getOrDefault(FilterProfile.BALANCED),
-            accentColor = runCatching { AccentColor.valueOf(obj.optString("accentColor", "GREEN")) }.getOrDefault(AccentColor.GREEN),
+            themeId = obj.optString("themeId", "dark_cyber_hud").ifBlank { "dark_cyber_hud" },
+            alwaysOnEnabled = obj.optBoolean("alwaysOnEnabled", true),
+            userDesiredActive = obj.optBoolean("userDesiredActive", false),
+            showNotificationStatus = obj.optBoolean("showNotificationStatus", true),
+            sessionStartedAtMs = obj.optLong("sessionStartedAtMs", 0L),
+            autoRecoveryCount = obj.optInt("autoRecoveryCount", 0).coerceAtLeast(0),
+            lastRecoveryMs = obj.optLong("lastRecoveryMs", 0L),
             upstreamId = upstreamId,
             fallbackUpstreamId = obj.optString("fallbackUpstreamId", "cloudflare_udp"),
             customDnsProfiles = customProfiles.sortedBy { it.name.lowercase(Locale.ROOT) },

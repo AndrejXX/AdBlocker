@@ -126,5 +126,12 @@
     <string name="export_json">Export JSON</string>
     <string name="import_json">Import JSON</string>
 
+    <string name="section_always_on">ALWAYS-ON &amp; RELIABILITY</string>
+    <string name="app_theme_label">App Theme (30 Styles)</string>
+    <string name="always_on_label">Always-On Auto-Recovery (99.9%)</string>
+    <string name="system_always_on_vpn_label">System Always-On VPN</string>
+    <string name="oem_autostart_label">OEM Autostart (Xiaomi / MIUI)</string>
+    <string name="show_notif_status_label">Show Status in Notification</string>
     <string name="notif_channel_status">NullShield Protection Status</string>
+    <string name="notif_channel_silent">NullShield Silent Tunnel</string>
 </resources>

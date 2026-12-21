@@ -1,7 +1,6 @@
 package com.nullshield.dns.ui
 
 import android.app.TimePickerDialog
-import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -9,7 +8,6 @@ import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -27,6 +25,9 @@ import com.nullshield.dns.databinding.FragmentFiltersBinding
 import com.nullshield.dns.databinding.ItemBlocklistSourceBinding
 import com.nullshield.dns.databinding.ItemQuickBlockBinding
 import com.nullshield.dns.sync.SyncScheduler
+import com.nullshield.dns.ui.theme.AppThemeCatalog
+import com.nullshield.dns.ui.theme.AppThemeSpec
+import com.nullshield.dns.ui.theme.ThemeStyler
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
@@ -44,6 +45,7 @@ class FiltersFragment : Fragment() {
     private val numFmt = NumberFormat.getIntegerInstance(Locale.US)
     private var suppressUiListeners = false
     private var selectedSourceFilter = SourceFilter.ALL
+    private var lastThemeId: String = ""
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -103,7 +105,8 @@ class FiltersFragment : Fragment() {
                 R.id.chipCatCustom -> SourceFilter.CUSTOM
                 else -> SourceFilter.ALL
             }
-            renderSourcesList(app.configStore.current)
+            val cfg = app.configStore.current
+            renderSourcesList(cfg, AppThemeCatalog.byId(cfg.themeId))
         }
 
         binding.switchSafeSearch.setOnCheckedChangeListener { _, isChecked ->
@@ -157,6 +160,12 @@ class FiltersFragment : Fragment() {
 
     private fun renderConfig(cfg: AppConfig) {
         suppressUiListeners = true
+        val theme = AppThemeCatalog.byId(cfg.themeId)
+
+        if (theme.id != lastThemeId) {
+            lastThemeId = theme.id
+            ThemeStyler.applyToHierarchy(binding.root, theme, applyRootBackground = true)
+        }
 
         val chipId = when (cfg.profile) {
             FilterProfile.LIGHT -> R.id.chipProfileLight
@@ -184,20 +193,19 @@ class FiltersFragment : Fragment() {
             "Off · Auto-block services on schedule"
         }
 
-        binding.btnSyncNow.backgroundTintList = ColorStateList.valueOf(cfg.accentColor.primaryHex)
-
         val ruleCount = app.domainEngine.compiledRuleCount.takeIf { it > 0 } ?: cfg.compiledRuleCount
         binding.tvSyncSummary.text = "${numFmt.format(ruleCount)} compiled domains"
         binding.switchWifiOnly.isChecked = cfg.syncWifiOnly
 
-        renderQuickBlockServices(cfg)
-        renderSourcesList(cfg)
+        renderQuickBlockServices(cfg, theme)
+        renderSourcesList(cfg, theme)
         suppressUiListeners = false
     }
 
     private fun showFocusScheduleDialog() {
         val ctx = requireContext()
         val cfg = app.configStore.current
+        val theme = AppThemeCatalog.byId(cfg.themeId)
         val dlg = DialogScheduleBinding.inflate(layoutInflater)
 
         var startMin = cfg.scheduleStartMinutes
@@ -205,6 +213,7 @@ class FiltersFragment : Fragment() {
         val selectedIds = cfg.scheduleServiceIds.toMutableSet()
 
         dlg.switchScheduleEnabled.isChecked = cfg.scheduleEnabled
+        ThemeStyler.styleSwitch(dlg.switchScheduleEnabled, theme)
         dlg.btnScheduleStart.text = formatMinutes(startMin)
         dlg.btnScheduleEnd.text = formatMinutes(endMin)
 
@@ -227,7 +236,6 @@ class FiltersFragment : Fragment() {
             val cb = CheckBox(ctx).apply {
                 text = svc.name
                 isChecked = svc.id in selectedIds
-                setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_primary))
                 setOnCheckedChangeListener { _, isChecked ->
                     if (isChecked) selectedIds.add(svc.id) else selectedIds.remove(svc.id)
                 }
@@ -277,13 +285,16 @@ class FiltersFragment : Fragment() {
         }
     }
 
-    private fun renderQuickBlockServices(cfg: AppConfig) {
+    private fun renderQuickBlockServices(cfg: AppConfig, theme: AppThemeSpec) {
         binding.containerQuickBlock.removeAllViews()
         val inflater = LayoutInflater.from(requireContext())
         for (svc in QuickBlockCatalog.ALL) {
             val row = ItemQuickBlockBinding.inflate(inflater, binding.containerQuickBlock, false)
             row.tvQuickBlockName.text = svc.name
+            row.tvQuickBlockName.setTextColor(theme.textPrimary)
             row.tvQuickBlockSub.text = "${svc.subtitle} (${svc.domains.size} domains)"
+            row.tvQuickBlockSub.setTextColor(theme.textSecondary)
+            ThemeStyler.styleSwitch(row.switchQuickBlock, theme)
             row.switchQuickBlock.setOnCheckedChangeListener(null)
             row.switchQuickBlock.isChecked = svc.id in cfg.quickBlockIds
             row.switchQuickBlock.setOnCheckedChangeListener { _, isChecked ->
@@ -293,7 +304,7 @@ class FiltersFragment : Fragment() {
         }
     }
 
-    private fun renderSourcesList(cfg: AppConfig) {
+    private fun renderSourcesList(cfg: AppConfig, theme: AppThemeSpec) {
         val ctx = requireContext()
         binding.containerSources.removeAllViews()
 
@@ -316,7 +327,7 @@ class FiltersFragment : Fragment() {
                     SourceFilter.CUSTOM -> "No custom URLs added yet. Tap 'Add URL' above to add your own list."
                     else -> "No filter lists in this category."
                 }
-                setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_tertiary))
+                setTextColor(theme.textTertiary)
                 textSize = 12f
                 val p = (16 * resources.displayMetrics.density).toInt()
                 setPadding(p, p, p, p)
@@ -328,19 +339,23 @@ class FiltersFragment : Fragment() {
         val inflater = LayoutInflater.from(ctx)
         for (source in filtered) {
             val itemBinding = ItemBlocklistSourceBinding.inflate(inflater, binding.containerSources, false)
+            itemBinding.root.background = ThemeStyler.cardDrawable(ctx, theme)
             itemBinding.tvSourceName.text = source.name
+            itemBinding.tvSourceName.setTextColor(theme.textPrimary)
             itemBinding.tvSourceCategory.text = source.category.badge
+            itemBinding.tvSourceCategory.background = ThemeStyler.pillDrawable(ctx, theme)
             val catColor = when (source.category) {
-                SourceCategory.ADS -> ContextCompat.getColor(ctx, R.color.ba_blue)
-                SourceCategory.SECURITY -> ContextCompat.getColor(ctx, R.color.ba_danger)
-                SourceCategory.TELEMETRY -> ContextCompat.getColor(ctx, R.color.ba_orange)
-                SourceCategory.SPECIALTY -> ContextCompat.getColor(ctx, R.color.ba_purple)
-                SourceCategory.CUSTOM -> ContextCompat.getColor(ctx, R.color.ba_green)
+                SourceCategory.ADS -> theme.info
+                SourceCategory.SECURITY -> theme.danger
+                SourceCategory.TELEMETRY -> theme.warning
+                SourceCategory.SPECIALTY -> theme.accentSecondary
+                SourceCategory.CUSTOM -> theme.accent
             }
             itemBinding.tvSourceCategory.setTextColor(catColor)
 
             if (source.description.isNotBlank()) {
                 itemBinding.tvSourceDesc.text = source.description
+                itemBinding.tvSourceDesc.setTextColor(theme.textSecondary)
                 itemBinding.tvSourceDesc.visibility = View.VISIBLE
             } else {
                 itemBinding.tvSourceDesc.visibility = View.GONE
@@ -358,7 +373,9 @@ class FiltersFragment : Fragment() {
             } else {
                 "$countStr$overlapStr"
             }
+            itemBinding.tvSourceMeta.setTextColor(theme.textTertiary)
 
+            ThemeStyler.styleSwitch(itemBinding.switchSourceEnabled, theme)
             itemBinding.switchSourceEnabled.setOnCheckedChangeListener(null)
             itemBinding.switchSourceEnabled.isChecked = source.enabled
             itemBinding.switchSourceEnabled.setOnCheckedChangeListener { _, isChecked ->
@@ -367,6 +384,7 @@ class FiltersFragment : Fragment() {
 
             if (!source.isBuiltIn) {
                 itemBinding.btnDeleteSource.visibility = View.VISIBLE
+                itemBinding.btnDeleteSource.setColorFilter(theme.textSecondary)
                 itemBinding.btnDeleteSource.setOnClickListener {
                     app.configStore.removeCustomSource(source.id)
                 }
@@ -437,6 +455,7 @@ class FiltersFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        lastThemeId = ""
         super.onDestroyView()
         _binding = null
     }

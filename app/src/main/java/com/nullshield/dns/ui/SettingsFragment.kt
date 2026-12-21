@@ -1,14 +1,15 @@
 package com.nullshield.dns.ui
 
 import android.Manifest
-import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
@@ -20,7 +21,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
@@ -30,25 +30,34 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.nullshield.dns.BuildConfig
 import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
-import com.nullshield.dns.data.AccentColor
 import com.nullshield.dns.data.AppConfig
 import com.nullshield.dns.data.BlockMode
 import com.nullshield.dns.data.CustomDnsProfile
 import com.nullshield.dns.data.DnsAction
 import com.nullshield.dns.data.DnsProtocol
 import com.nullshield.dns.data.UpstreamPresets
+import com.nullshield.dns.data.VpnStatus
 import com.nullshield.dns.databinding.DialogCustomDnsBinding
+import com.nullshield.dns.databinding.DialogThemePickerBinding
 import com.nullshield.dns.databinding.DialogTrustedWifiBinding
 import com.nullshield.dns.databinding.FragmentSettingsBinding
+import com.nullshield.dns.databinding.ItemThemeOptionBinding
 import com.nullshield.dns.engine.DnsCodec
 import com.nullshield.dns.engine.DnsUpstreamResolver
 import com.nullshield.dns.sync.SyncScheduler
+import com.nullshield.dns.ui.theme.AppThemeCatalog
+import com.nullshield.dns.ui.theme.AppThemeSpec
+import com.nullshield.dns.ui.theme.ThemeGroup
+import com.nullshield.dns.ui.theme.ThemeStyler
 import com.nullshield.dns.update.UpdateChecker
 import com.nullshield.dns.vpn.AutomationReceiver
 import com.nullshield.dns.vpn.NullShieldVpnService
 import com.nullshield.dns.vpn.RuntimeState
+import com.nullshield.dns.vpn.VpnWatchdogScheduler
 import com.nullshield.dns.widget.NullShieldWidgetProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -62,6 +71,7 @@ class SettingsFragment : Fragment() {
         get() = requireActivity().application as NullShieldApp
 
     private var suppressUiListeners = false
+    private var lastThemeId: String = ""
     private var pendingWifiDetectAction: (() -> Unit)? = null
 
     private val locationPermLauncher = registerForActivityResult(
@@ -73,6 +83,18 @@ class SettingsFragment : Fragment() {
             Toast.makeText(requireContext(), "Location permission is needed to auto-detect Wi-Fi SSID (you can still type it manually)", Toast.LENGTH_LONG).show()
         }
         pendingWifiDetectAction = null
+    }
+
+    private val notifPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            app.configStore.update { it.copy(showNotificationStatus = true) }
+            NullShieldVpnService.refreshNotification(requireContext())
+            Toast.makeText(requireContext(), "Status notification enabled", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(requireContext(), "Notification permission denied — enable it in Android Settings if needed", Toast.LENGTH_LONG).show()
+        }
     }
 
     private val exportJsonLauncher = registerForActivityResult(
@@ -127,15 +149,27 @@ class SettingsFragment : Fragment() {
 
         setupHelpButtons()
         setupCrashLogButton()
-        setupAccentSwatches()
         setupEngineControls()
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                app.configStore.config.collect { cfg ->
-                    renderConfig(cfg)
-                    renderBatteryStatus(cfg.accentColor)
-                    renderNotificationStatus(cfg.accentColor)
+                launch {
+                    app.configStore.config.collect { cfg ->
+                        val theme = AppThemeCatalog.byId(cfg.themeId)
+                        if (theme.id != lastThemeId) {
+                            lastThemeId = theme.id
+                            ThemeStyler.applyToHierarchy(binding.settingsScrollRoot, theme, applyRootBackground = true)
+                        }
+                        renderConfig(cfg, theme)
+                        renderBatteryStatus(theme)
+                        updateUptimeRow(cfg)
+                    }
+                }
+                launch {
+                    while (isActive) {
+                        updateUptimeRow(app.configStore.current)
+                        delay(1000L)
+                    }
                 }
             }
         }
@@ -143,20 +177,24 @@ class SettingsFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        val accent = app.configStore.current.accentColor
-        renderBatteryStatus(accent)
-        renderNotificationStatus(accent)
+        val cfg = app.configStore.current
+        renderBatteryStatus(AppThemeCatalog.byId(cfg.themeId))
+        updateUptimeRow(cfg)
     }
 
     private fun setupHelpButtons() {
         val ctx = { requireContext() }
-        binding.helpAccentColor.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.ACCENT_COLOR_TITLE, HelpDialog.ACCENT_COLOR_MSG) }
+        binding.helpAppTheme.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.APP_THEME_TITLE, HelpDialog.APP_THEME_MSG) }
         binding.helpHomeCards.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.HOME_CARDS_TITLE, HelpDialog.HOME_CARDS_MSG) }
+        binding.helpAlwaysOn.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.ALWAYS_ON_TITLE, HelpDialog.ALWAYS_ON_MSG) }
+        binding.helpAutoBoot.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.AUTO_BOOT_TITLE, HelpDialog.AUTO_BOOT_MSG) }
+        binding.helpSystemAlwaysOnVpn.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.SYSTEM_ALWAYS_ON_VPN_TITLE, HelpDialog.SYSTEM_ALWAYS_ON_VPN_MSG) }
+        binding.helpOemAutostart.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.OEM_AUTOSTART_TITLE, HelpDialog.OEM_AUTOSTART_MSG) }
+        binding.helpBatteryOpt.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.BATTERY_OPT_TITLE, HelpDialog.BATTERY_OPT_MSG) }
+        binding.helpStatusNotif.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.STATUS_NOTIF_TITLE, HelpDialog.STATUS_NOTIF_MSG) }
         binding.helpPrimaryDns.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.PRIMARY_DNS_TITLE, HelpDialog.PRIMARY_DNS_MSG) }
         binding.helpFallbackDns.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.FALLBACK_DNS_TITLE, HelpDialog.FALLBACK_DNS_MSG) }
         binding.helpBlockMode.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.BLOCK_MODE_TITLE, HelpDialog.BLOCK_MODE_MSG) }
-        binding.helpBatteryOpt.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.BATTERY_OPT_TITLE, HelpDialog.BATTERY_OPT_MSG) }
-        binding.helpStatusNotif.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.STATUS_NOTIF_TITLE, HelpDialog.STATUS_NOTIF_MSG) }
         binding.helpAppControl.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.APP_CONTROL_TITLE, HelpDialog.APP_CONTROL_MSG) }
         binding.helpTrustedWifi.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.TRUSTED_WIFI_TITLE, HelpDialog.TRUSTED_WIFI_MSG) }
         binding.helpSwrCache.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.SWR_CACHE_TITLE, HelpDialog.SWR_CACHE_MSG) }
@@ -164,7 +202,6 @@ class SettingsFragment : Fragment() {
         binding.helpCnameCloaking.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.CNAME_CLOAKING_TITLE, HelpDialog.CNAME_CLOAKING_MSG) }
         binding.helpAntiDohBypass.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.ANTI_DOH_TITLE, HelpDialog.ANTI_DOH_MSG) }
         binding.helpIpv6.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.IPV6_TITLE, HelpDialog.IPV6_MSG) }
-        binding.helpAutoBoot.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.AUTO_BOOT_TITLE, HelpDialog.AUTO_BOOT_MSG) }
         binding.helpAutoCaptive.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.CAPTIVE_PORTAL_TITLE, HelpDialog.CAPTIVE_PORTAL_MSG) }
         binding.helpAppLock.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.APP_LOCK_TITLE, HelpDialog.APP_LOCK_MSG) }
         binding.helpSelfTest.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.SELF_TEST_TITLE, HelpDialog.SELF_TEST_MSG) }
@@ -195,38 +232,47 @@ class SettingsFragment : Fragment() {
         }
     }
 
-    private fun setupAccentSwatches() {
-        val dp = resources.displayMetrics.density
-        val borderColor = ContextCompat.getColor(requireContext(), R.color.ba_outline)
-        val pairs = listOf(
-            binding.swatchGreen to AccentColor.GREEN,
-            binding.swatchBlue to AccentColor.BLUE,
-            binding.swatchPurple to AccentColor.PURPLE,
-            binding.swatchOrange to AccentColor.ORANGE,
-            binding.swatchPink to AccentColor.PINK,
-            binding.swatchTeal to AccentColor.TEAL,
-            binding.swatchGrey to AccentColor.GREY
-        )
-        for ((swatchView, accent) in pairs) {
-            swatchView.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(accent.primaryHex)
-                setStroke((2f * dp).toInt(), borderColor)
-            }
-            swatchView.setOnClickListener {
-                app.configStore.update { it.copy(accentColor = accent) }
-                NullShieldWidgetProvider.refreshAll(requireContext())
-            }
-        }
-    }
-
     private fun setupEngineControls() {
+        binding.rowAppTheme.setOnClickListener { showThemePickerDialog() }
         binding.rowCustomizeHome.setOnClickListener { showCustomizeHomeDialog() }
+        binding.rowSystemAlwaysOnVpn.setOnClickListener { openSystemVpnSettings() }
+        binding.rowOemAutostart.setOnClickListener { openOemAutostartSettings() }
+        binding.rowBatteryOptimization.setOnClickListener { requestNativeBatteryExemption() }
+
+        binding.switchAlwaysOn.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressUiListeners) return@setOnCheckedChangeListener
+            app.configStore.update { it.copy(alwaysOnEnabled = isChecked) }
+            if (isChecked) {
+                VpnWatchdogScheduler.ensureScheduled(requireContext())
+            }
+            NullShieldVpnService.refreshNotification(requireContext())
+        }
+
+        binding.switchAutoBoot.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressUiListeners) return@setOnCheckedChangeListener
+            app.configStore.update { it.copy(autoStartOnBoot = isChecked) }
+        }
+
+        binding.switchShowNotifStatus.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressUiListeners) return@setOnCheckedChangeListener
+            if (isChecked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    requireContext(),
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) {
+                    app.configStore.update { it.copy(showNotificationStatus = true) }
+                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    return@setOnCheckedChangeListener
+                }
+            }
+            app.configStore.update { it.copy(showNotificationStatus = isChecked) }
+            NullShieldVpnService.refreshNotification(requireContext())
+        }
+
         binding.rowUpstreamDns.setOnClickListener { showUpstreamSelectorDialog() }
         binding.rowFallbackDns.setOnClickListener { showFallbackSelectorDialog() }
         binding.rowBlockMode.setOnClickListener { showBlockModeDialog() }
-        binding.rowBatteryOptimization.setOnClickListener { requestNativeBatteryExemption() }
-        binding.rowStatusNotification.setOnClickListener { openAppNotificationSettings() }
         binding.rowBypassedApps.setOnClickListener {
             (activity as? MainActivity)?.navigateToRulesApps()
         }
@@ -286,11 +332,6 @@ class SettingsFragment : Fragment() {
             NullShieldVpnService.reload(requireContext())
         }
 
-        binding.switchAutoBoot.setOnCheckedChangeListener { _, isChecked ->
-            if (suppressUiListeners) return@setOnCheckedChangeListener
-            app.configStore.update { it.copy(autoStartOnBoot = isChecked) }
-        }
-
         binding.switchAutoCaptive.setOnCheckedChangeListener { _, isChecked ->
             if (suppressUiListeners) return@setOnCheckedChangeListener
             app.configStore.update { it.copy(autoPauseCaptivePortal = isChecked) }
@@ -324,18 +365,14 @@ class SettingsFragment : Fragment() {
         }
     }
 
-    private fun renderConfig(cfg: AppConfig) {
+    private fun renderConfig(cfg: AppConfig, theme: AppThemeSpec) {
         suppressUiListeners = true
 
-        binding.tvAccentColorName.text = cfg.accentColor.displayName.uppercase(Locale.US)
-        binding.tvAccentColorName.setTextColor(cfg.accentColor.primaryHex)
-        binding.checkGreen.visibility = if (cfg.accentColor == AccentColor.GREEN) View.VISIBLE else View.GONE
-        binding.checkBlue.visibility = if (cfg.accentColor == AccentColor.BLUE) View.VISIBLE else View.GONE
-        binding.checkPurple.visibility = if (cfg.accentColor == AccentColor.PURPLE) View.VISIBLE else View.GONE
-        binding.checkOrange.visibility = if (cfg.accentColor == AccentColor.ORANGE) View.VISIBLE else View.GONE
-        binding.checkPink.visibility = if (cfg.accentColor == AccentColor.PINK) View.VISIBLE else View.GONE
-        binding.checkTeal.visibility = if (cfg.accentColor == AccentColor.TEAL) View.VISIBLE else View.GONE
-        binding.checkGrey.visibility = if (cfg.accentColor == AccentColor.GREY) View.VISIBLE else View.GONE
+        binding.tvCurrentThemeName.text = "${theme.name} · ${theme.group.name}"
+        binding.tvCurrentThemeName.setTextColor(theme.accent)
+        styleDot(binding.previewThemeBg, theme.bg, theme.outline)
+        styleDot(binding.previewThemeSurface, theme.surface, theme.outline)
+        styleDot(binding.previewThemeAccent, theme.accent, theme.outline)
 
         val visibleCount = listOf(
             cfg.showHomeBlockRate,
@@ -346,12 +383,14 @@ class SettingsFragment : Fragment() {
         ).count { it }
         binding.tvHomeCardsSummary.text = "$visibleCount / 5 cards visible on Home"
 
+        binding.switchAlwaysOn.isChecked = cfg.alwaysOnEnabled
+        binding.switchAutoBoot.isChecked = cfg.autoStartOnBoot
+        binding.switchShowNotifStatus.isChecked = cfg.showNotificationStatus
         binding.switchSwrCache.isChecked = cfg.swrCacheEnabled
         binding.switchBlockHttpsSvcb.isChecked = cfg.blockHttpsSvcb
         binding.switchCnameCloaking.isChecked = cfg.cnameCloakingEnabled
         binding.switchAntiDohBypass.isChecked = cfg.antiDohBypassEnabled
         binding.switchIpv6.isChecked = cfg.ipv6Enabled
-        binding.switchAutoBoot.isChecked = cfg.autoStartOnBoot
         binding.switchAutoCaptive.isChecked = cfg.autoPauseCaptivePortal
         binding.switchAppLock.isChecked = cfg.appLockEnabled
 
@@ -379,6 +418,154 @@ class SettingsFragment : Fragment() {
         }
 
         suppressUiListeners = false
+    }
+
+    private fun updateUptimeRow(cfg: AppConfig) {
+        val b = _binding ?: return
+        val rt = RuntimeState.current
+        val uptimeStr = if (rt.vpnStatus == VpnStatus.ACTIVE && cfg.sessionStartedAtMs > 0L) {
+            val sec = ((System.currentTimeMillis() - cfg.sessionStartedAtMs) / 1000L).coerceAtLeast(0L)
+            val d = sec / 86400L
+            val h = (sec % 86400L) / 3600L
+            val m = (sec % 3600L) / 60L
+            val s = sec % 60L
+            if (d > 0L) String.format(Locale.US, "%dd %02d:%02d:%02d", d, h, m, s)
+            else String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+        } else {
+            "Off"
+        }
+        b.tvUptimeAndRecoveries.text = "Uptime: $uptimeStr · Auto-recoveries: ${cfg.autoRecoveryCount}"
+    }
+
+    private fun styleDot(view: View, fillColor: Int, strokeColor: Int) {
+        val dp = resources.displayMetrics.density
+        view.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(fillColor)
+            setStroke((1f * dp).toInt().coerceAtLeast(1), strokeColor)
+        }
+    }
+
+    private fun showThemePickerDialog() {
+        val ctx = requireContext()
+        val currentId = app.configStore.current.themeId
+        val activeSpec = AppThemeCatalog.byId(currentId)
+        val dlgBinding = DialogThemePickerBinding.inflate(layoutInflater)
+
+        var selectedGroup = activeSpec.group
+        when (selectedGroup) {
+            ThemeGroup.WHITE -> dlgBinding.chipThemeWhite.isChecked = true
+            ThemeGroup.GRAY -> dlgBinding.chipThemeGray.isChecked = true
+            ThemeGroup.DARK -> dlgBinding.chipThemeDark.isChecked = true
+        }
+
+        val dialog = MaterialAlertDialogBuilder(ctx)
+            .setTitle("Choose Theme (30 Styles)")
+            .setView(dlgBinding.root)
+            .setNegativeButton("Close", null)
+            .create()
+
+        fun populateList(group: ThemeGroup) {
+            dlgBinding.containerThemeOptions.removeAllViews()
+            val items = AppThemeCatalog.byGroup(group)
+            val inflater = LayoutInflater.from(ctx)
+            val curId = app.configStore.current.themeId
+
+            for (spec in items) {
+                val row = ItemThemeOptionBinding.inflate(inflater, dlgBinding.containerThemeOptions, false)
+                val isSelected = spec.id == curId
+
+                val dp = resources.displayMetrics.density
+                row.root.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = spec.cardCornerDp.coerceIn(6f, 16f) * dp
+                    setColor(spec.bg)
+                    setStroke(((if (isSelected) 2f else 1f) * dp).toInt().coerceAtLeast(1), if (isSelected) spec.accent else spec.outline)
+                }
+
+                styleDot(row.swatchBg, spec.bg, spec.outline)
+                styleDot(row.swatchSurface, spec.surface, spec.outline)
+                styleDot(row.swatchAccent, spec.accent, spec.outline)
+
+                row.tvThemeItemName.text = spec.name
+                row.tvThemeItemName.setTextColor(spec.textPrimary)
+                row.tvThemeItemSub.text = spec.subtitle
+                row.tvThemeItemSub.setTextColor(spec.textSecondary)
+
+                if (isSelected) {
+                    row.tvThemeActiveTag.visibility = View.VISIBLE
+                    row.tvThemeActiveTag.background = ThemeStyler.pillDrawable(ctx, spec, spec.accentContainer, spec.accent)
+                    row.tvThemeActiveTag.setTextColor(spec.accent)
+                } else {
+                    row.tvThemeActiveTag.visibility = View.GONE
+                }
+
+                row.root.setOnClickListener {
+                    app.configStore.update { it.copy(themeId = spec.id) }
+                    NullShieldWidgetProvider.refreshAll(ctx)
+                    dialog.dismiss()
+                }
+                dlgBinding.containerThemeOptions.addView(row.root)
+            }
+        }
+
+        dlgBinding.chipGroupThemeCategory.setOnCheckedStateChangeListener { _, checkedIds ->
+            selectedGroup = when (checkedIds.firstOrNull()) {
+                R.id.chipThemeWhite -> ThemeGroup.WHITE
+                R.id.chipThemeGray -> ThemeGroup.GRAY
+                else -> ThemeGroup.DARK
+            }
+            populateList(selectedGroup)
+        }
+
+        populateList(selectedGroup)
+        dialog.show()
+    }
+
+    private fun openSystemVpnSettings() {
+        val ctx = requireContext()
+        try {
+            startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+            } catch (_: Exception) {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
+        }
+    }
+
+    private fun openOemAutostartSettings() {
+        val ctx = requireContext()
+        val candidates = listOf(
+            ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+            ComponentName("com.letv.android.letvsafe", "com.letv.android.letvsafe.AutobootManageActivity"),
+            ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+            ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
+            ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"),
+            ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"),
+            ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
+            ComponentName("com.asus.mobilemanager", "com.asus.mobilemanager.autostart.AutoStartActivity")
+        )
+        for (cn in candidates) {
+            try {
+                val intent = Intent().setComponent(cn)
+                if (ctx.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null) {
+                    startActivity(intent)
+                    return
+                }
+            } catch (_: Exception) {
+            }
+        }
+        try {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:${ctx.packageName}")
+                }
+            )
+        } catch (_: Exception) {
+            Toast.makeText(ctx, "Open App Info -> Autostart in Android Settings", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun showCustomizeHomeDialog() {
@@ -495,7 +682,6 @@ class SettingsFragment : Fragment() {
             setText(app.configStore.current.updateRepo)
             hint = "owner/repo"
             setPadding(48, 32, 48, 32)
-            setTextColor(ContextCompat.getColor(requireContext(), R.color.ba_text_primary))
         }
         MaterialAlertDialogBuilder(requireContext())
             .setTitle("GitHub Releases Repository")
@@ -541,7 +727,9 @@ class SettingsFragment : Fragment() {
         val ctx = requireContext()
         val dlg = DialogTrustedWifiBinding.inflate(layoutInflater)
         val cfg = app.configStore.current
+        val theme = AppThemeCatalog.byId(cfg.themeId)
         dlg.switchTrustedWifiEnabled.isChecked = cfg.trustedWifiEnabled
+        ThemeStyler.styleSwitch(dlg.switchTrustedWifiEnabled, theme)
 
         fun rebuildSsidRows() {
             dlg.containerTrustedSsids.removeAllViews()
@@ -549,7 +737,7 @@ class SettingsFragment : Fragment() {
             if (ssids.isEmpty()) {
                 val tv = TextView(ctx).apply {
                     text = "No trusted Wi-Fi networks added yet."
-                    setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_tertiary))
+                    setTextColor(theme.textTertiary)
                     textSize = 12f
                 }
                 dlg.containerTrustedSsids.addView(tv)
@@ -559,8 +747,8 @@ class SettingsFragment : Fragment() {
             for (ssid in ssids) {
                 val chip = TextView(ctx).apply {
                     text = "$ssid   ×"
-                    setBackgroundResource(R.drawable.bg_pill_neutral)
-                    setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_primary))
+                    background = ThemeStyler.pillDrawable(ctx, theme)
+                    setTextColor(theme.textPrimary)
                     textSize = 12f
                     setPadding((12 * dp).toInt(), (7 * dp).toInt(), (12 * dp).toInt(), (7 * dp).toInt())
                     layoutParams = LinearLayout.LayoutParams(
@@ -656,8 +844,9 @@ class SettingsFragment : Fragment() {
 
                 buildString {
                     appendLine("VPN Tunnel: ${rt.vpnStatus.name}")
+                    appendLine("Always-On Auto-Recovery: ${if (cfg.alwaysOnEnabled) "ON (${cfg.autoRecoveryCount} recoveries)" else "OFF"}")
                     appendLine("Private DNS Conflict: ${if (rt.privateDnsActive) "WARNING (Active)" else "OK (Off)"}")
-                    appendLine("SWR Cache: ${if (cfg.swrCacheEnabled) "Enabled" else "Disabled"}")
+                    appendLine("SWR Cache: ${if (cfg.swrCacheEnabled) "Enabled (${app.dnsCache.size()} live)" else "Disabled"}")
                     appendLine("Block HTTPS/SVCB: ${if (cfg.blockHttpsSvcb) "Enabled" else "Disabled"}")
                     appendLine("CNAME Cloaking: ${if (cfg.cnameCloakingEnabled) "Enabled" else "Disabled"}")
                     appendLine("Anti-DoH Bypass: ${if (cfg.antiDohBypassEnabled) "Enabled" else "Disabled"}")
@@ -678,7 +867,7 @@ class SettingsFragment : Fragment() {
         }
     }
 
-    private fun renderBatteryStatus(accent: AccentColor) {
+    private fun renderBatteryStatus(theme: AppThemeSpec) {
         val ctx = context ?: return
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val unrestricted = pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true
@@ -687,54 +876,17 @@ class SettingsFragment : Fragment() {
             unrestricted -> {
                 binding.tvBatteryStatusDesc.text = "Unrestricted · Exempted from Android Doze"
                 binding.tvBatteryStatusBadge.text = "ACTIVE"
-                binding.tvBatteryStatusBadge.setTextColor(accent.primaryHex)
+                binding.tvBatteryStatusBadge.setTextColor(theme.accent)
             }
             confirmed -> {
                 binding.tvBatteryStatusDesc.text = "Confirmed (OEM No restrictions) · Tap to open settings"
                 binding.tvBatteryStatusBadge.text = "OK"
-                binding.tvBatteryStatusBadge.setTextColor(accent.primaryHex)
+                binding.tvBatteryStatusBadge.setTextColor(theme.accent)
             }
             else -> {
                 binding.tvBatteryStatusDesc.text = "Tap to set Unrestricted in Android settings"
                 binding.tvBatteryStatusBadge.text = "SET"
-                binding.tvBatteryStatusBadge.setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_primary))
-            }
-        }
-    }
-
-    private fun renderNotificationStatus(accent: AccentColor) {
-        val ctx = context ?: return
-        val appEnabled = NotificationManagerCompat.from(ctx).areNotificationsEnabled()
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        val ch = nm?.getNotificationChannel(NullShieldApp.CHANNEL_VPN_STATUS)
-        val chEnabled = ch == null || ch.importance != NotificationManager.IMPORTANCE_NONE
-
-        if (!appEnabled || !chEnabled) {
-            binding.tvNotifStatusDesc.text = "Completely hidden (no icon, no status) · VPN stays active"
-            binding.tvNotifStatusBadge.text = "HIDDEN"
-            binding.tvNotifStatusBadge.setTextColor(accent.primaryHex)
-        } else {
-            binding.tvNotifStatusDesc.text = "Icon & status stripped · Tap to disable OS notification stub"
-            binding.tvNotifStatusBadge.text = "HIDE"
-            binding.tvNotifStatusBadge.setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_primary))
-        }
-    }
-
-    private fun openAppNotificationSettings() {
-        val ctx = requireContext()
-        try {
-            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
-            }
-            startActivity(intent)
-        } catch (_: Exception) {
-            try {
-                startActivity(
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.parse("package:${ctx.packageName}")
-                    }
-                )
-            } catch (_: Exception) {
+                binding.tvBatteryStatusBadge.setTextColor(theme.textPrimary)
             }
         }
     }
@@ -927,6 +1079,7 @@ class SettingsFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        lastThemeId = ""
         super.onDestroyView()
         _binding = null
     }

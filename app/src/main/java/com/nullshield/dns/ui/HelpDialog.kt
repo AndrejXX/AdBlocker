@@ -14,11 +14,29 @@ object HelpDialog {
     }
 
     // --- SETTINGS: APPEARANCE ---
-    const val ACCENT_COLOR_TITLE = "Accent Color"
-    const val ACCENT_COLOR_MSG =
-        "Changes the primary highlight color across the entire app, including the Power button glow, active Floating Capsule tab indicator, Block Rate progress bar, and the Home Screen widget.\n\n" +
-        "Recommendation: Optional (personal preference).\n" +
-        "Why: Purely visual — zero impact on battery, speed, or ad blocking."
+    const val APP_THEME_TITLE = "App Theme (30 Styles)"
+    const val APP_THEME_MSG =
+        "Switches the entire app's visual layout, power shield design, card geometry, typography, bottom capsule, and Home Screen widget across 30 curated styles (10 Dark, 10 White, and 10 Gray). Each theme uses strictly its own cohesive palette.\n\n" +
+        "Recommendation: Optional (Cyber Tactical HUD is default; Obsidian OLED saves the most battery on AMOLED displays).\n" +
+        "Why: Lets you tailor NullShield for daylight readability, low-glare studio gray, or pure OLED night use with zero filtering overhead."
+
+    const val ALWAYS_ON_TITLE = "Always-On Auto-Recovery (99.9%)"
+    const val ALWAYS_ON_MSG =
+        "Keeps NullShield active continuously unless you explicitly tap Power to turn it off. Combines a 15-minute WorkManager watchdog, task-removal hook, and automatic crash recovery (~1.5s restart with anti-loop protection) while tracking live Uptime and total recoveries.\n\n" +
+        "Recommendation: Strongly Recommended (ON).\n" +
+        "Why: Guarantees near-99.9% availability even if the OS kills background apps or an unexpected error occurs, while still letting you stop protection with one tap whenever you want."
+
+    const val SYSTEM_ALWAYS_ON_VPN_TITLE = "System Always-On VPN"
+    const val SYSTEM_ALWAYS_ON_VPN_MSG =
+        "Opens Android's native VPN settings where you can tap the gear icon next to NullShield and enable 'Always-on VPN'.\n\n" +
+        "Recommendation: Strongly Recommended (ON).\n" +
+        "Why: This is Android's highest-priority OS mechanism — the kernel itself immediately restarts NullShield's VPN service if the process is ever reclaimed under memory pressure."
+
+    const val OEM_AUTOSTART_TITLE = "OEM Autostart (Xiaomi / HyperOS / MIUI)"
+    const val OEM_AUTOSTART_MSG =
+        "Opens your device manufacturer's background Autostart permission screen (with automatic fallback to App Details).\n\n" +
+        "Recommendation: Strongly Recommended on Xiaomi, Redmi, POCO, Oppo, and Vivo phones.\n" +
+        "Why: OEM ROMs block BOOT_COMPLETED and background restarts by default until Autostart is explicitly granted for NullShield."
 
     const val HOME_CARDS_TITLE = "Customize Home Cards"
     const val HOME_CARDS_MSG =
@@ -104,11 +122,11 @@ object HelpDialog {
         "Recommendation: Strongly Recommended (Unrestricted).\n" +
         "Why: Prevents the OS from freezing the local VPN tunnel in the background, which would otherwise cause sudden DNS stalls or lost internet."
 
-    const val STATUS_NOTIF_TITLE = "Status Notification"
+    const val STATUS_NOTIF_TITLE = "Show Status in Notification"
     const val STATUS_NOTIF_MSG =
-        "NullShield strips all notification icons, status text, and action buttons and does not request notification permission on Android 13+, keeping the notification shade completely clean while the VPN stays active.\n\n" +
-        "Recommendation: Recommended (Keep HIDDEN).\n" +
-        "Why: Your protection runs identically in the background without cluttering the status bar or notification shade. Use this shortcut only if an older Android version still displays an empty system card."
+        "Controls whether NullShield displays a live status notification with your protection state, today's blocked count, and quick Pause/Stop buttons, or switches to an invisible silent tunnel stub with no icon or text.\n\n" +
+        "Recommendation: Recommended (ON by default; switch OFF if you prefer a completely clean notification shade).\n" +
+        "Why: Turning it ON gives 1-tap Pause/Stop and live blocked count from anywhere; turning it OFF removes the icon and status text while keeping the VPN active."
 
     const val APP_CONTROL_TITLE = "Per-App Control (Bypass / Kill-Switch)"
     const val APP_CONTROL_MSG =

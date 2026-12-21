@@ -1,6 +1,8 @@
 package com.nullshield.dns.vpn
 
 import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -30,6 +32,7 @@ import com.nullshield.dns.engine.DnsCodec
 import com.nullshield.dns.engine.DnsUpstreamResolver
 import com.nullshield.dns.engine.IpPacketCodec
 import com.nullshield.dns.engine.ParsedUdpDnsPacket
+import com.nullshield.dns.ui.MainActivity
 import com.nullshield.dns.widget.NullShieldWidgetProvider
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -68,6 +71,8 @@ class NullShieldVpnService : VpnService() {
     @Volatile
     private var pauseUntilMs: Long = 0L
 
+    @Volatile
+    private var lastNotifUpdateMs: Long = 0L
 
     @Volatile
     private var lastWidgetUpdateMs: Long = 0L
@@ -82,6 +87,7 @@ class NullShieldVpnService : VpnService() {
         if (running.get()) {
             pauseUntilMs = 0L
             RuntimeState.setVpnStatus(VpnStatus.ACTIVE, 0L)
+            updateNotification(force = true)
             refreshTileAndWidget(force = true)
         }
     }
@@ -93,9 +99,21 @@ class NullShieldVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        // System restarted a sticky service with null intent -> treat as automatic recovery
+        if (intent == null) {
+            val cfg = app.configStore.current
+            if (cfg.alwaysOnEnabled && cfg.userDesiredActive) {
+                startOrRestartTunnel(isRecovery = true)
+                return START_STICKY
+            } else {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
+
+        when (intent.action) {
             ACTION_STOP -> {
-                stopVpnInternal()
+                stopVpnInternal(userInitiated = true)
                 return START_NOT_STICKY
             }
             ACTION_PAUSE -> {
@@ -107,6 +125,7 @@ class NullShieldVpnService : VpnService() {
                     mainHandler.postDelayed(resumeRunnable, mins * 60_000L)
                     RuntimeState.setVpnStatus(VpnStatus.PAUSED, until)
                     app.activityLog.persistStatsAsync()
+                    updateNotification(force = true)
                     refreshTileAndWidget(force = true)
                 }
                 return START_STICKY
@@ -116,24 +135,32 @@ class NullShieldVpnService : VpnService() {
                     mainHandler.removeCallbacks(resumeRunnable)
                     pauseUntilMs = 0L
                     RuntimeState.setVpnStatus(VpnStatus.ACTIVE, 0L)
+                    updateNotification(force = true)
                     refreshTileAndWidget(force = true)
+                }
+                return START_STICKY
+            }
+            ACTION_REFRESH_NOTIFICATION -> {
+                if (running.get()) {
+                    updateNotification(force = true)
                 }
                 return START_STICKY
             }
             ACTION_RELOAD -> {
                 if (running.get()) {
-                    startOrRestartTunnel()
+                    startOrRestartTunnel(isRecovery = false)
                 }
                 return START_STICKY
             }
             else -> {
-                startOrRestartTunnel()
+                val isRecovery = intent.getBooleanExtra(EXTRA_IS_RECOVERY, false)
+                startOrRestartTunnel(isRecovery = isRecovery)
                 return START_STICKY
             }
         }
     }
 
-    private fun startOrRestartTunnel() {
+    private fun startOrRestartTunnel(isRecovery: Boolean) {
         if (prepare(this) != null) {
             RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L)
             refreshTileAndWidget(force = true)
@@ -214,6 +241,20 @@ class NullShieldVpnService : VpnService() {
         running.set(true)
 
         val now = System.currentTimeMillis()
+        app.configStore.update { cfg ->
+            val startedAt = if (cfg.sessionStartedAtMs > 0L && (isRecovery || cfg.userDesiredActive)) {
+                cfg.sessionStartedAtMs
+            } else {
+                now
+            }
+            cfg.copy(
+                userDesiredActive = true,
+                sessionStartedAtMs = startedAt,
+                autoRecoveryCount = if (isRecovery) cfg.autoRecoveryCount + 1 else cfg.autoRecoveryCount,
+                lastRecoveryMs = if (isRecovery) now else cfg.lastRecoveryMs
+            )
+        }
+
         if (pauseUntilMs > now) {
             RuntimeState.setVpnStatus(VpnStatus.PAUSED, pauseUntilMs)
         } else {
@@ -222,6 +263,8 @@ class NullShieldVpnService : VpnService() {
         }
 
         RuntimeState.refreshSystemNetworkFlags(this)
+        VpnWatchdogScheduler.ensureScheduled(this)
+        updateNotification(force = true)
         refreshTileAndWidget(force = true)
 
         val reader = Thread({ runTunLoop(pfd) }, "NullShield-TUN-Reader")
@@ -247,6 +290,14 @@ class NullShieldVpnService : VpnService() {
             try {
                 pool.execute { handleDnsPacket(parsed, pfd) }
             } catch (_: Exception) {
+            }
+        }
+
+        // Self-healing: if the TUN loop aborted unexpectedly while protection is still desired, trigger recovery
+        if (running.get() && vpnInterface === pfd) {
+            val cfg = app.configStore.current
+            if (cfg.alwaysOnEnabled && cfg.userDesiredActive) {
+                VpnWatchdogScheduler.scheduleImmediateRecovery(this, delayMs = 1500L, reason = "tun_eof")
             }
         }
     }
@@ -305,6 +356,7 @@ class NullShieldVpnService : VpnService() {
                 appPackage = appPkg,
                 appLabel = appLabel
             )
+            updateNotification(force = false)
             refreshTileAndWidget(force = false)
             return
         }
@@ -342,6 +394,7 @@ class NullShieldVpnService : VpnService() {
                 appPackage = appPkg,
                 appLabel = appLabel
             )
+            updateNotification(force = false)
             refreshTileAndWidget(force = false)
             return
         }
@@ -458,6 +511,7 @@ class NullShieldVpnService : VpnService() {
                         appPackage = appPkg,
                         appLabel = appLabel
                     )
+                    updateNotification(force = false)
                     refreshTileAndWidget(force = false)
                     return
                 }
@@ -528,10 +582,15 @@ class NullShieldVpnService : VpnService() {
         }
     }
 
-    private fun stopVpnInternal() {
+    private fun stopVpnInternal(userInitiated: Boolean) {
         mainHandler.removeCallbacks(resumeRunnable)
         pauseUntilMs = 0L
         closeTunnelResources()
+        if (userInitiated) {
+            app.configStore.update {
+                it.copy(userDesiredActive = false, sessionStartedAtMs = 0L)
+            }
+        }
         app.activityLog.persistStatsAsync()
         RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L)
         refreshTileAndWidget(force = true)
@@ -565,18 +624,32 @@ class NullShieldVpnService : VpnService() {
         readerThread = null
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val cfg = app.configStore.current
+        if (cfg.alwaysOnEnabled && cfg.userDesiredActive) {
+            VpnWatchdogScheduler.scheduleImmediateRecovery(this, delayMs = 1000L, reason = "task_removed")
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onRevoke() {
-        stopVpnInternal()
+        // Another VPN or OS VPN disconnect revoked our tunnel; respect revocation without fighting another VPN
+        stopVpnInternal(userInitiated = true)
         super.onRevoke()
     }
 
     override fun onDestroy() {
         unregisterNetworkMonitor()
         mainHandler.removeCallbacks(resumeRunnable)
+        val cfg = app.configStore.current
+        val shouldRecover = cfg.alwaysOnEnabled && cfg.userDesiredActive
         closeTunnelResources()
         app.activityLog.persistStatsAsync()
         RuntimeState.setVpnStatus(VpnStatus.INACTIVE, 0L)
         refreshTileAndWidget(force = true)
+        if (shouldRecover) {
+            VpnWatchdogScheduler.scheduleImmediateRecovery(this, delayMs = 1500L, reason = "service_destroyed")
+        }
         super.onDestroy()
     }
 
@@ -617,11 +690,13 @@ class NullShieldVpnService : VpnService() {
         }
         lastNetworkHandle = handle
         RuntimeState.refreshSystemNetworkFlags(this, caps)
+        updateNotification(force = false)
     }
 
     private fun handleNetworkLost() {
         upstreamResolver?.resetConnections()
         RuntimeState.refreshSystemNetworkFlags(this)
+        updateNotification(force = false)
     }
 
     private fun unregisterNetworkMonitor() {
@@ -633,22 +708,100 @@ class NullShieldVpnService : VpnService() {
         }
     }
 
+    private fun updateNotification(force: Boolean) {
+        val showStatus = app.configStore.current.showNotificationStatus
+        if (!force && !showStatus) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastNotifUpdateMs < 10_000L) return
+        lastNotifUpdateMs = now
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        nm.notify(NOTIF_ID, buildNotification())
+    }
+
     private fun buildNotification(): Notification {
-        // Minimal silent foreground stub with transparent icon and no status text or actions.
-        // On Android 13+, omitting POST_NOTIFICATIONS suppresses the card completely while keeping VPN alive.
-        return NotificationCompat.Builder(this, NullShieldApp.CHANNEL_VPN_STATUS)
-            .setSmallIcon(R.drawable.ic_notif_transparent)
-            .setContentTitle("")
-            .setContentText("")
+        val cfg = app.configStore.current
+        if (!cfg.showNotificationStatus) {
+            return NotificationCompat.Builder(this, NullShieldApp.CHANNEL_VPN_STATUS_MIN)
+                .setSmallIcon(R.drawable.ic_notif_transparent)
+                .setContentTitle("")
+                .setContentText("")
+                .setOngoing(true)
+                .setSilent(true)
+                .setShowWhen(false)
+                .setLocalOnly(true)
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .build()
+        }
+
+        val blocked = app.activityLog.getBlockedToday()
+        val runtime = RuntimeState.current
+        val isPaused = pauseUntilMs > System.currentTimeMillis()
+
+        val title = when {
+            runtime.captivePortalDetected && cfg.autoPauseCaptivePortal ->
+                "NullShield · Captive Portal Bypass"
+            runtime.trustedWifiBypass && cfg.trustedWifiEnabled ->
+                "NullShield · Trusted Wi-Fi (${runtime.currentWifiSsid})"
+            isPaused -> {
+                val minsLeft = ((pauseUntilMs - System.currentTimeMillis()) / 60_000L) + 1
+                "NullShield · Paused (${minsLeft}m left)"
+            }
+            cfg.alwaysOnEnabled -> "NullShield · Always-On Protected"
+            else -> "NullShield · Protected"
+        }
+
+        val text = "$blocked blocked today"
+
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val builder = NotificationCompat.Builder(this, NullShieldApp.CHANNEL_VPN_STATUS_VISIBLE)
+            .setSmallIcon(R.drawable.ic_tile_shield)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(openIntent)
             .setOngoing(true)
             .setSilent(true)
             .setShowWhen(false)
-            .setLocalOnly(true)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .build()
+
+        if (isPaused) {
+            val resumePi = PendingIntent.getService(
+                this,
+                1,
+                Intent(this, NullShieldVpnService::class.java).setAction(ACTION_RESUME),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            builder.addAction(0, "Resume", resumePi)
+        } else {
+            val pausePi = PendingIntent.getService(
+                this,
+                2,
+                Intent(this, NullShieldVpnService::class.java)
+                    .setAction(ACTION_PAUSE)
+                    .putExtra(EXTRA_PAUSE_MINUTES, 15),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            builder.addAction(0, "Pause 15m", pausePi)
+        }
+
+        val stopPi = PendingIntent.getService(
+            this,
+            3,
+            Intent(this, NullShieldVpnService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        builder.addAction(0, "Stop", stopPi)
+
+        return builder.build()
     }
 
     private fun refreshTileAndWidget(force: Boolean) {
@@ -678,10 +831,14 @@ class NullShieldVpnService : VpnService() {
         const val ACTION_RELOAD = "com.nullshield.dns.ACTION_RELOAD"
         const val ACTION_PAUSE = "com.nullshield.dns.ACTION_PAUSE"
         const val ACTION_RESUME = "com.nullshield.dns.ACTION_RESUME"
+        const val ACTION_REFRESH_NOTIFICATION = "com.nullshield.dns.ACTION_REFRESH_NOTIFICATION"
         const val EXTRA_PAUSE_MINUTES = "extra_pause_minutes"
+        const val EXTRA_IS_RECOVERY = "extra_is_recovery"
 
-        fun start(context: Context) {
-            val intent = Intent(context, NullShieldVpnService::class.java).setAction(ACTION_START)
+        fun start(context: Context, isRecovery: Boolean = false) {
+            val intent = Intent(context, NullShieldVpnService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_IS_RECOVERY, isRecovery)
             ContextCompat.startForegroundService(context, intent)
         }
 
@@ -693,6 +850,13 @@ class NullShieldVpnService : VpnService() {
         fun reload(context: Context) {
             if (RuntimeState.current.vpnStatus != VpnStatus.INACTIVE) {
                 val intent = Intent(context, NullShieldVpnService::class.java).setAction(ACTION_RELOAD)
+                ContextCompat.startForegroundService(context, intent)
+            }
+        }
+
+        fun refreshNotification(context: Context) {
+            if (RuntimeState.current.vpnStatus != VpnStatus.INACTIVE) {
+                val intent = Intent(context, NullShieldVpnService::class.java).setAction(ACTION_REFRESH_NOTIFICATION)
                 ContextCompat.startForegroundService(context, intent)
             }
         }

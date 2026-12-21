@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/settingsScrollRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/ba_bg"
@@ -17,17 +18,19 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:tag="title"
             android:text="Settings"
             android:textColor="@color/ba_text_primary"
             android:textSize="20sp"
             android:textStyle="bold" />
 
-        <!-- Appearance -->
+        <!-- APPEARANCE & 30-THEME SWITCHER -->
         <TextView
             style="@style/BaSectionHeader"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
+            android:tag="section"
             android:text="@string/section_appearance" />
 
         <LinearLayout
@@ -36,188 +39,99 @@
             android:layout_marginTop="6dp"
             android:background="@drawable/bg_ba_card"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="14dp"
+            android:tag="card">
 
             <LinearLayout
+                android:id="@+id/rowAppTheme"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingVertical="4dp">
 
-                <TextView
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Accent Color"
-                    android:textColor="@color/ba_text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
+                    android:layout_marginEnd="10dp"
+                    android:orientation="horizontal">
+
+                    <View
+                        android:id="@+id/previewThemeBg"
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:layout_marginEnd="3dp" />
+
+                    <View
+                        android:id="@+id/previewThemeSurface"
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:layout_marginEnd="3dp" />
+
+                    <View
+                        android:id="@+id/previewThemeAccent"
+                        android:layout_width="16dp"
+                        android:layout_height="16dp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:tag="primary"
+                        android:text="@string/app_theme_label"
+                        android:textColor="@color/ba_text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvCurrentThemeName"
+                        style="@style/BaMonoCounter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:tag="accent"
+                        android:text="2. Cyber Tactical HUD · DARK"
+                        android:textColor="@color/ba_green"
+                        android:textSize="11sp" />
+                </LinearLayout>
 
                 <ImageView
-                    android:id="@+id/helpAccentColor"
+                    android:id="@+id/helpAppTheme"
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:layout_marginStart="4dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
-                    android:contentDescription="Accent color help"
+                    android:contentDescription="App theme help"
                     android:focusable="true"
                     android:padding="5dp"
                     android:src="@drawable/ic_help_circle" />
 
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
-
                 <TextView
-                    android:id="@+id/tvAccentColorName"
-                    style="@style/BaMonoCounter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="GREEN"
-                    android:textColor="@color/ba_green"
+                    android:layout_marginStart="6dp"
+                    android:tag="secondary"
+                    android:text="CHOOSE"
+                    android:textColor="@color/ba_text_secondary"
                     android:textSize="11sp"
                     android:textStyle="bold" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/rowAccentSwatches"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <FrameLayout
-                    android:id="@+id/swatchGreen"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_swatch_circle"
-                    android:clickable="true"
-                    android:focusable="true">
-                    <ImageView
-                        android:id="@+id/checkGreen"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:layout_gravity="center"
-                        android:contentDescription="Green selected"
-                        android:src="@drawable/ic_check" />
-                </FrameLayout>
-
-                <FrameLayout
-                    android:id="@+id/swatchBlue"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_swatch_circle"
-                    android:clickable="true"
-                    android:focusable="true">
-                    <ImageView
-                        android:id="@+id/checkBlue"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:layout_gravity="center"
-                        android:contentDescription="Blue selected"
-                        android:src="@drawable/ic_check"
-                        android:visibility="gone" />
-                </FrameLayout>
-
-                <FrameLayout
-                    android:id="@+id/swatchPurple"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_swatch_circle"
-                    android:clickable="true"
-                    android:focusable="true">
-                    <ImageView
-                        android:id="@+id/checkPurple"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:layout_gravity="center"
-                        android:contentDescription="Purple selected"
-                        android:src="@drawable/ic_check"
-                        android:visibility="gone" />
-                </FrameLayout>
-
-                <FrameLayout
-                    android:id="@+id/swatchOrange"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_swatch_circle"
-                    android:clickable="true"
-                    android:focusable="true">
-                    <ImageView
-                        android:id="@+id/checkOrange"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:layout_gravity="center"
-                        android:contentDescription="Orange selected"
-                        android:src="@drawable/ic_check"
-                        android:visibility="gone" />
-                </FrameLayout>
-
-                <FrameLayout
-                    android:id="@+id/swatchPink"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_swatch_circle"
-                    android:clickable="true"
-                    android:focusable="true">
-                    <ImageView
-                        android:id="@+id/checkPink"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:layout_gravity="center"
-                        android:contentDescription="Pink selected"
-                        android:src="@drawable/ic_check"
-                        android:visibility="gone" />
-                </FrameLayout>
-
-                <FrameLayout
-                    android:id="@+id/swatchTeal"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_swatch_circle"
-                    android:clickable="true"
-                    android:focusable="true">
-                    <ImageView
-                        android:id="@+id/checkTeal"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:layout_gravity="center"
-                        android:contentDescription="Teal selected"
-                        android:src="@drawable/ic_check"
-                        android:visibility="gone" />
-                </FrameLayout>
-
-                <FrameLayout
-                    android:id="@+id/swatchGrey"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:background="@drawable/bg_swatch_circle"
-                    android:clickable="true"
-                    android:focusable="true">
-                    <ImageView
-                        android:id="@+id/checkGrey"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:layout_gravity="center"
-                        android:contentDescription="Grey selected"
-                        android:src="@drawable/ic_check"
-                        android:visibility="gone" />
-                </FrameLayout>
             </LinearLayout>
 
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:layout_marginVertical="10dp"
-                android:background="@color/ba_outline_subtle" />
+                android:layout_marginVertical="8dp"
+                android:background="@color/ba_outline_subtle"
+                android:tag="divider" />
 
             <LinearLayout
                 android:id="@+id/rowCustomizeHome"
@@ -238,6 +152,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:tag="primary"
                         android:text="@string/home_cards_label"
                         android:textColor="@color/ba_text_primary"
                         android:textSize="13sp" />
@@ -247,6 +162,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
+                        android:tag="secondary"
                         android:text="5 / 5 cards visible on Home"
                         android:textColor="@color/ba_text_secondary"
                         android:textSize="11sp" />
@@ -268,6 +184,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
+                    android:tag="secondary"
                     android:text="EDIT"
                     android:textColor="@color/ba_text_secondary"
                     android:textSize="11sp"
@@ -275,13 +192,14 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- DNS & Engine -->
+        <!-- ALWAYS-ON & RELIABILITY (99.9%) -->
         <TextView
             style="@style/BaSectionHeader"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="@string/section_dns" />
+            android:tag="section"
+            android:text="@string/section_always_on" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -289,10 +207,108 @@
             android:layout_marginTop="6dp"
             android:background="@drawable/bg_ba_card"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="14dp"
+            android:tag="card">
+
+            
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="2dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:tag="primary"
+                    android:text="@string/always_on_label"
+                    android:textColor="@color/ba_text_primary"
+                    android:textSize="13sp" />
+
+                <ImageView
+                    android:id="@+id/helpAlwaysOn"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="Help"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:src="@drawable/ic_help_circle" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchAlwaysOn"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvUptimeAndRecoveries"
+                style="@style/BaMonoCounter"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:tag="secondary"
+                android:text="Uptime: Off · Auto-recoveries: 0"
+                android:textColor="@color/ba_text_secondary"
+                android:textSize="11sp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="8dp"
+                android:background="@color/ba_outline_subtle"
+                android:tag="divider" />
+
+            
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="2dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:tag="primary"
+                    android:text="@string/auto_start_boot_label"
+                    android:textColor="@color/ba_text_primary"
+                    android:textSize="13sp" />
+
+                <ImageView
+                    android:id="@+id/helpAutoBoot"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="Help"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:src="@drawable/ic_help_circle" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchAutoBoot"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="8dp"
+                android:background="@color/ba_outline_subtle"
+                android:tag="divider" />
 
             <LinearLayout
-                android:id="@+id/rowUpstreamDns"
+                android:id="@+id/rowSystemAlwaysOnVpn"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:clickable="true"
@@ -310,40 +326,45 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/upstream_dns_label"
+                        android:tag="primary"
+                        android:text="@string/system_always_on_vpn_label"
                         android:textColor="@color/ba_text_primary"
                         android:textSize="13sp" />
 
                     <TextView
-                        android:id="@+id/tvCurrentUpstream"
-                        style="@style/BaMonoCounter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Cloudflare DoH (1.1.1.1)"
-                        android:textColor="@color/ba_purple"
-                        android:textSize="12sp" />
+                        android:tag="secondary"
+                        android:text="Enable OS-level Always-on VPN in Android settings"
+                        android:textColor="@color/ba_text_secondary"
+                        android:textSize="11sp" />
                 </LinearLayout>
 
                 <ImageView
-                    android:id="@+id/helpPrimaryDns"
+                    android:id="@+id/helpSystemAlwaysOnVpn"
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:layout_marginStart="4dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
-                    android:contentDescription="Primary DNS help"
+                    android:contentDescription="System Always-on VPN help"
                     android:focusable="true"
                     android:padding="5dp"
                     android:src="@drawable/ic_help_circle" />
 
                 <TextView
+                    style="@style/BaMonoCounter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
-                    android:text="CHANGE"
-                    android:textColor="@color/ba_text_secondary"
-                    android:textSize="11sp"
+                    android:background="@drawable/bg_pill_neutral"
+                    android:paddingHorizontal="9dp"
+                    android:paddingVertical="4dp"
+                    android:tag="pill_accent"
+                    android:text="OPEN"
+                    android:textColor="@color/ba_green"
+                    android:textSize="10sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -351,10 +372,11 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginVertical="8dp"
-                android:background="@color/ba_outline_subtle" />
+                android:background="@color/ba_outline_subtle"
+                android:tag="divider" />
 
             <LinearLayout
-                android:id="@+id/rowFallbackDns"
+                android:id="@+id/rowOemAutostart"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:clickable="true"
@@ -372,40 +394,45 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/fallback_dns_label"
+                        android:tag="primary"
+                        android:text="@string/oem_autostart_label"
                         android:textColor="@color/ba_text_primary"
                         android:textSize="13sp" />
 
                     <TextView
-                        android:id="@+id/tvCurrentFallbackDns"
-                        style="@style/BaMonoCounter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Cloudflare UDP (1.1.1.1:53)"
-                        android:textColor="@color/ba_blue"
-                        android:textSize="12sp" />
+                        android:tag="secondary"
+                        android:text="Allow background autostart on HyperOS / MIUI / OEMs"
+                        android:textColor="@color/ba_text_secondary"
+                        android:textSize="11sp" />
                 </LinearLayout>
 
                 <ImageView
-                    android:id="@+id/helpFallbackDns"
+                    android:id="@+id/helpOemAutostart"
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:layout_marginStart="4dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
-                    android:contentDescription="Fallback DNS help"
+                    android:contentDescription="OEM autostart help"
                     android:focusable="true"
                     android:padding="5dp"
                     android:src="@drawable/ic_help_circle" />
 
                 <TextView
+                    style="@style/BaMonoCounter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
-                    android:text="CHANGE"
-                    android:textColor="@color/ba_text_secondary"
-                    android:textSize="11sp"
+                    android:background="@drawable/bg_pill_neutral"
+                    android:paddingHorizontal="9dp"
+                    android:paddingVertical="4dp"
+                    android:tag="pill_info"
+                    android:text="OPEN"
+                    android:textColor="@color/ba_blue"
+                    android:textSize="10sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -413,69 +440,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginVertical="8dp"
-                android:background="@color/ba_outline_subtle" />
-
-            <LinearLayout
-                android:id="@+id/rowBlockMode"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingVertical="6dp">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/block_response_label"
-                        android:textColor="@color/ba_text_primary"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/tvCurrentBlockMode"
-                        style="@style/BaMonoCounter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="0.0.0.0 / :: (Zero IP)"
-                        android:textColor="@color/ba_green"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <ImageView
-                    android:id="@+id/helpBlockMode"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:layout_marginStart="4dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:clickable="true"
-                    android:contentDescription="Block mode help"
-                    android:focusable="true"
-                    android:padding="5dp"
-                    android:src="@drawable/ic_help_circle" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:text="SWITCH"
-                    android:textColor="@color/ba_text_secondary"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginVertical="8dp"
-                android:background="@color/ba_outline_subtle" />
+                android:background="@color/ba_outline_subtle"
+                android:tag="divider" />
 
             <LinearLayout
                 android:id="@+id/rowBatteryOptimization"
@@ -496,6 +462,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:tag="primary"
                         android:text="@string/battery_optimization_label"
                         android:textColor="@color/ba_text_primary"
                         android:textSize="13sp" />
@@ -505,6 +472,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
+                        android:tag="secondary"
                         android:text="Unrestricted background operation"
                         android:textColor="@color/ba_text_secondary"
                         android:textSize="11sp" />
@@ -531,6 +499,7 @@
                     android:background="@drawable/bg_pill_neutral"
                     android:paddingHorizontal="9dp"
                     android:paddingVertical="4dp"
+                    android:tag="pill_text"
                     android:text="SET"
                     android:textColor="@color/ba_text_primary"
                     android:textSize="10sp"
@@ -541,10 +510,66 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginVertical="8dp"
-                android:background="@color/ba_outline_subtle" />
+                android:background="@color/ba_outline_subtle"
+                android:tag="divider" />
+
+            
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="2dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:tag="primary"
+                    android:text="@string/show_notif_status_label"
+                    android:textColor="@color/ba_text_primary"
+                    android:textSize="13sp" />
+
+                <ImageView
+                    android:id="@+id/helpStatusNotif"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="Help"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:src="@drawable/ic_help_circle" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchShowNotifStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- DNS & ENGINE -->
+        <TextView
+            style="@style/BaSectionHeader"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:tag="section"
+            android:text="@string/section_dns" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_ba_card"
+            android:orientation="vertical"
+            android:padding="14dp"
+            android:tag="card">
 
             <LinearLayout
-                android:id="@+id/rowStatusNotification"
+                android:id="@+id/rowUpstreamDns"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:clickable="true"
@@ -562,44 +587,43 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/status_notification_label"
+                        android:tag="primary"
+                        android:text="@string/upstream_dns_label"
                         android:textColor="@color/ba_text_primary"
                         android:textSize="13sp" />
 
                     <TextView
-                        android:id="@+id/tvNotifStatusDesc"
+                        android:id="@+id/tvCurrentUpstream"
+                        style="@style/BaMonoCounter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Tap to hide NullShield notification completely"
-                        android:textColor="@color/ba_text_secondary"
-                        android:textSize="11sp" />
+                        android:tag="accent"
+                        android:text="Cloudflare DoH (1.1.1.1)"
+                        android:textColor="@color/ba_purple"
+                        android:textSize="12sp" />
                 </LinearLayout>
 
                 <ImageView
-                    android:id="@+id/helpStatusNotif"
+                    android:id="@+id/helpPrimaryDns"
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:layout_marginStart="4dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
-                    android:contentDescription="Status notification help"
+                    android:contentDescription="Primary DNS help"
                     android:focusable="true"
                     android:padding="5dp"
                     android:src="@drawable/ic_help_circle" />
 
                 <TextView
-                    android:id="@+id/tvNotifStatusBadge"
-                    style="@style/BaMonoCounter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
-                    android:background="@drawable/bg_pill_neutral"
-                    android:paddingHorizontal="9dp"
-                    android:paddingVertical="4dp"
-                    android:text="HIDE"
-                    android:textColor="@color/ba_text_primary"
-                    android:textSize="10sp"
+                    android:tag="secondary"
+                    android:text="CHANGE"
+                    android:textColor="@color/ba_text_secondary"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -607,7 +631,140 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginVertical="8dp"
-                android:background="@color/ba_outline_subtle" />
+                android:background="@color/ba_outline_subtle"
+                android:tag="divider" />
+
+            <LinearLayout
+                android:id="@+id/rowFallbackDns"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="6dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:tag="primary"
+                        android:text="@string/fallback_dns_label"
+                        android:textColor="@color/ba_text_primary"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/tvCurrentFallbackDns"
+                        style="@style/BaMonoCounter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:tag="info"
+                        android:text="Cloudflare UDP (1.1.1.1:53)"
+                        android:textColor="@color/ba_blue"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/helpFallbackDns"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="Fallback DNS help"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:src="@drawable/ic_help_circle" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:tag="secondary"
+                    android:text="CHANGE"
+                    android:textColor="@color/ba_text_secondary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="8dp"
+                android:background="@color/ba_outline_subtle"
+                android:tag="divider" />
+
+            <LinearLayout
+                android:id="@+id/rowBlockMode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="6dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:tag="primary"
+                        android:text="@string/block_response_label"
+                        android:textColor="@color/ba_text_primary"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/tvCurrentBlockMode"
+                        style="@style/BaMonoCounter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:tag="accent"
+                        android:text="0.0.0.0 / :: (Zero IP)"
+                        android:textColor="@color/ba_green"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/helpBlockMode"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="Block mode help"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:src="@drawable/ic_help_circle" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:tag="secondary"
+                    android:text="SWITCH"
+                    android:textColor="@color/ba_text_secondary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="8dp"
+                android:background="@color/ba_outline_subtle"
+                android:tag="divider" />
 
             <LinearLayout
                 android:id="@+id/rowBypassedApps"
@@ -628,6 +785,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:tag="primary"
                         android:text="@string/bypassed_apps_label"
                         android:textColor="@color/ba_text_primary"
                         android:textSize="13sp" />
@@ -637,6 +795,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
+                        android:tag="secondary"
                         android:text="0 bypassed · 0 DNS-blocked"
                         android:textColor="@color/ba_text_secondary"
                         android:textSize="11sp" />
@@ -658,6 +817,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
+                    android:tag="secondary"
                     android:text="MANAGE"
                     android:textColor="@color/ba_text_secondary"
                     android:textSize="11sp"
@@ -668,7 +828,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginVertical="8dp"
-                android:background="@color/ba_outline_subtle" />
+                android:background="@color/ba_outline_subtle"
+                android:tag="divider" />
 
             <LinearLayout
                 android:id="@+id/rowTrustedWifi"
@@ -689,6 +850,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:tag="primary"
                         android:text="@string/trusted_wifi_label"
                         android:textColor="@color/ba_text_primary"
                         android:textSize="13sp" />
@@ -698,6 +860,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
+                        android:tag="secondary"
                         android:text="Off · Auto-pause on selected Wi-Fi SSIDs"
                         android:textColor="@color/ba_text_secondary"
                         android:textSize="11sp" />
@@ -719,6 +882,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
+                    android:tag="secondary"
                     android:text="MANAGE"
                     android:textColor="@color/ba_text_secondary"
                     android:textSize="11sp"
@@ -729,7 +893,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginVertical="8dp"
-                android:background="@color/ba_outline_subtle" />
+                android:background="@color/ba_outline_subtle"
+                android:tag="divider" />
 
             
             <LinearLayout
@@ -743,6 +908,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:tag="primary"
                     android:text="@string/swr_cache_label"
                     android:textColor="@color/ba_text_primary"
                     android:textSize="13sp" />
@@ -777,6 +943,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:tag="primary"
                     android:text="@string/block_https_svcb_label"
                     android:textColor="@color/ba_text_primary"
                     android:textSize="13sp" />
@@ -811,6 +978,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:tag="primary"
                     android:text="@string/cname_cloaking_label"
                     android:textColor="@color/ba_text_primary"
                     android:textSize="13sp" />
@@ -845,6 +1013,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:tag="primary"
                     android:text="@string/anti_doh_bypass_label"
                     android:textColor="@color/ba_text_primary"
                     android:textSize="13sp" />
@@ -879,6 +1048,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:tag="primary"
                     android:text="@string/ipv6_filtering_label"
                     android:textColor="@color/ba_text_primary"
                     android:textSize="13sp" />
@@ -913,40 +1083,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="@string/auto_start_boot_label"
-                    android:textColor="@color/ba_text_primary"
-                    android:textSize="13sp" />
-
-                <ImageView
-                    android:id="@+id/helpAutoBoot"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:layout_marginStart="4dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:clickable="true"
-                    android:contentDescription="Help"
-                    android:focusable="true"
-                    android:padding="5dp"
-                    android:src="@drawable/ic_help_circle" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/switchAutoBoot"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp" />
-            </LinearLayout>
-            
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingVertical="2dp">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
+                    android:tag="primary"
                     android:text="@string/auto_pause_captive_label"
                     android:textColor="@color/ba_text_primary"
                     android:textSize="13sp" />
@@ -981,6 +1118,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:tag="primary"
                     android:text="@string/app_lock_label"
                     android:textColor="@color/ba_text_primary"
                     android:textSize="13sp" />
@@ -1005,12 +1143,13 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Diagnostics & Tools -->
+        <!-- DIAGNOSTICS & TOOLS -->
         <TextView
             style="@style/BaSectionHeader"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
+            android:tag="section"
             android:text="@string/section_diagnostics" />
 
         <LinearLayout
@@ -1019,7 +1158,8 @@
             android:layout_marginTop="6dp"
             android:background="@drawable/bg_ba_card"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="14dp"
+            android:tag="card">
 
             <LinearLayout
                 android:id="@+id/rowSelfTest"
@@ -1040,6 +1180,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:tag="primary"
                         android:text="@string/self_test_label"
                         android:textColor="@color/ba_text_primary"
                         android:textSize="13sp" />
@@ -1048,6 +1189,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
+                        android:tag="secondary"
                         android:text="Measure DNS latency, fallback &amp; ad-blocking status"
                         android:textColor="@color/ba_text_secondary"
                         android:textSize="11sp" />
@@ -1073,6 +1215,7 @@
                     android:background="@drawable/bg_pill_neutral"
                     android:paddingHorizontal="9dp"
                     android:paddingVertical="4dp"
+                    android:tag="pill_accent"
                     android:text="RUN"
                     android:textColor="@color/ba_green"
                     android:textSize="10sp"
@@ -1083,7 +1226,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginVertical="8dp"
-                android:background="@color/ba_outline_subtle" />
+                android:background="@color/ba_outline_subtle"
+                android:tag="divider" />
 
             <LinearLayout
                 android:id="@+id/rowDomainTester"
@@ -1104,6 +1248,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:tag="primary"
                         android:text="@string/rule_tester_label"
                         android:textColor="@color/ba_text_primary"
                         android:textSize="13sp" />
@@ -1112,6 +1257,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
+                        android:tag="secondary"
                         android:text="Check why any domain is blocked, allowed, or rewritten"
                         android:textColor="@color/ba_text_secondary"
                         android:textSize="11sp" />
@@ -1137,6 +1283,7 @@
                     android:background="@drawable/bg_pill_neutral"
                     android:paddingHorizontal="9dp"
                     android:paddingVertical="4dp"
+                    android:tag="pill_info"
                     android:text="TEST"
                     android:textColor="@color/ba_blue"
                     android:textSize="10sp"
@@ -1147,7 +1294,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginVertical="8dp"
-                android:background="@color/ba_outline_subtle" />
+                android:background="@color/ba_outline_subtle"
+                android:tag="divider" />
 
             <LinearLayout
                 android:id="@+id/rowClearCache"
@@ -1168,6 +1316,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:tag="primary"
                         android:text="@string/clear_cache_label"
                         android:textColor="@color/ba_text_primary"
                         android:textSize="13sp" />
@@ -1176,6 +1325,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
+                        android:tag="secondary"
                         android:text="Flush local LRU DNS cache immediately"
                         android:textColor="@color/ba_text_secondary"
                         android:textSize="11sp" />
@@ -1201,6 +1351,7 @@
                     android:background="@drawable/bg_pill_neutral"
                     android:paddingHorizontal="9dp"
                     android:paddingVertical="4dp"
+                    android:tag="pill_text"
                     android:text="FLUSH"
                     android:textColor="@color/ba_text_primary"
                     android:textSize="10sp"
@@ -1211,7 +1362,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginVertical="8dp"
-                android:background="@color/ba_outline_subtle" />
+                android:background="@color/ba_outline_subtle"
+                android:tag="divider" />
 
             <LinearLayout
                 android:id="@+id/rowResetStats"
@@ -1232,6 +1384,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:tag="primary"
                         android:text="@string/reset_stats_label"
                         android:textColor="@color/ba_text_primary"
                         android:textSize="13sp" />
@@ -1240,6 +1393,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
+                        android:tag="secondary"
                         android:text="Reset daily, 7-day, hourly &amp; top counters"
                         android:textColor="@color/ba_text_secondary"
                         android:textSize="11sp" />
@@ -1265,6 +1419,7 @@
                     android:background="@drawable/bg_pill_neutral"
                     android:paddingHorizontal="9dp"
                     android:paddingVertical="4dp"
+                    android:tag="pill_danger"
                     android:text="RESET"
                     android:textColor="@color/ba_danger"
                     android:textSize="10sp"
@@ -1275,7 +1430,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginVertical="8dp"
-                android:background="@color/ba_outline_subtle" />
+                android:background="@color/ba_outline_subtle"
+                android:tag="divider" />
 
             <LinearLayout
                 android:id="@+id/rowCheckUpdates"
@@ -1296,6 +1452,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:tag="primary"
                         android:text="@string/check_updates_label"
                         android:textColor="@color/ba_text_primary"
                         android:textSize="13sp" />
@@ -1305,6 +1462,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
+                        android:tag="secondary"
                         android:text="GitHub Releases · AndrejXX/AdBlocker"
                         android:textColor="@color/ba_text_secondary"
                         android:textSize="11sp" />
@@ -1330,6 +1488,7 @@
                     android:background="@drawable/bg_pill_neutral"
                     android:paddingHorizontal="9dp"
                     android:paddingVertical="4dp"
+                    android:tag="pill_accent"
                     android:text="CHECK"
                     android:textColor="@color/ba_green"
                     android:textSize="10sp"
@@ -1340,7 +1499,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginVertical="8dp"
-                android:background="@color/ba_outline_subtle" />
+                android:background="@color/ba_outline_subtle"
+                android:tag="divider" />
 
             <LinearLayout
                 android:id="@+id/rowAutomationIntents"
@@ -1361,6 +1521,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:tag="primary"
                         android:text="@string/automation_intents_label"
                         android:textColor="@color/ba_text_primary"
                         android:textSize="13sp" />
@@ -1369,6 +1530,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
+                        android:tag="secondary"
                         android:text="View &amp; copy public broadcast actions"
                         android:textColor="@color/ba_text_secondary"
                         android:textSize="11sp" />
@@ -1394,6 +1556,7 @@
                     android:background="@drawable/bg_pill_neutral"
                     android:paddingHorizontal="9dp"
                     android:paddingVertical="4dp"
+                    android:tag="pill_text"
                     android:text="VIEW"
                     android:textColor="@color/ba_text_secondary"
                     android:textSize="10sp"
@@ -1401,7 +1564,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Backup & Restore -->
+        <!-- BACKUP & RESTORE -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -1413,6 +1576,7 @@
                 style="@style/BaSectionHeader"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:tag="section"
                 android:text="@string/section_backup" />
 
             <ImageView
@@ -1441,16 +1605,16 @@
                 android:layout_height="40dp"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:insetBottom="0dp"
+                android:insetTop="0dp"
+                android:paddingVertical="0dp"
                 android:text="@string/export_json"
                 android:textColor="@color/ba_text_primary"
                 android:textSize="12sp"
                 app:cornerRadius="12dp"
-                app:strokeColor="@color/ba_outline"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:paddingVertical="0dp"
-                    android:gravity="center"
-                    android:includeFontPadding="false" />
+                app:strokeColor="@color/ba_outline" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnImportJson"
@@ -1459,16 +1623,16 @@
                 android:layout_height="40dp"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:insetBottom="0dp"
+                android:insetTop="0dp"
+                android:paddingVertical="0dp"
                 android:text="@string/import_json"
                 android:textColor="@color/ba_text_primary"
                 android:textSize="12sp"
                 app:cornerRadius="12dp"
-                app:strokeColor="@color/ba_outline"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:paddingVertical="0dp"
-                    android:gravity="center"
-                    android:includeFontPadding="false" />
+                app:strokeColor="@color/ba_outline" />
         </LinearLayout>
 
         <!-- Version Footer -->
@@ -1479,7 +1643,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:gravity="center"
-            android:text="NullShield v2.2.1 (18)"
+            android:tag="tertiary"
+            android:text="NullShield v3.0.0 (19)"
             android:textColor="@color/ba_text_tertiary"
             android:textSize="11sp" />
 

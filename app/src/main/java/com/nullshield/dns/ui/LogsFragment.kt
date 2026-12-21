@@ -11,7 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
@@ -29,6 +29,9 @@ import com.nullshield.dns.data.DnsAction
 import com.nullshield.dns.data.DnsLogEntry
 import com.nullshield.dns.databinding.FragmentLogsBinding
 import com.nullshield.dns.databinding.ItemLogEntryBinding
+import com.nullshield.dns.ui.theme.AppThemeCatalog
+import com.nullshield.dns.ui.theme.AppThemeSpec
+import com.nullshield.dns.ui.theme.ThemeStyler
 import com.nullshield.dns.vpn.NullShieldVpnService
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -43,7 +46,8 @@ class LogsFragment : Fragment() {
         val key: String,
         val entry: DnsLogEntry,
         val groupCount: Int,
-        val isGrouped: Boolean
+        val isGrouped: Boolean,
+        val themeId: String
     )
 
     private var _binding: FragmentLogsBinding? = null
@@ -53,12 +57,14 @@ class LogsFragment : Fragment() {
         get() = requireActivity().application as NullShieldApp
 
     private var currentFilter = LogFilter.ALL
+    private var pendingExternalFilter: LogFilter? = null
     private var groupedMode = false
     private var exportAsCsv = true
     private var selectedAppPkg: String = ""
     private var searchQuery = ""
     private var allEntries: List<DnsLogEntry> = emptyList()
     private var lastFilteredRaw: List<DnsLogEntry> = emptyList()
+    private var currentTheme: AppThemeSpec = AppThemeCatalog.byId(AppThemeCatalog.DEFAULT_THEME_ID)
 
     private val iconCache = LruCache<String, Drawable>(64)
     private lateinit var adapter: LogAdapter
@@ -91,7 +97,10 @@ class LogsFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        currentTheme = AppThemeCatalog.byId(app.configStore.current.themeId)
+
         adapter = LogAdapter(
+            themeProvider = { currentTheme },
             iconResolver = { pkg -> resolveIcon(pkg) },
             onQuickAction = { entry ->
                 if (entry.action == DnsAction.BLOCKED) {
@@ -126,10 +135,8 @@ class LogsFragment : Fragment() {
 
         binding.btnToggleGrouped.setOnClickListener {
             groupedMode = !groupedMode
-            val accent = app.configStore.current.accentColor.primaryHex
-            val muted = ContextCompat.getColor(requireContext(), R.color.ba_text_primary)
             binding.btnToggleGrouped.text = if (groupedMode) "GROUPED" else "LIVE"
-            binding.btnToggleGrouped.setTextColor(if (groupedMode) accent else muted)
+            binding.btnToggleGrouped.setTextColor(if (groupedMode) currentTheme.accent else currentTheme.textPrimary)
             applyFilter()
         }
 
@@ -156,15 +163,60 @@ class LogsFragment : Fragment() {
             app.activityLog.clearLog()
         }
 
+        applyTheme(currentTheme)
+
+        pendingExternalFilter?.let { ext ->
+            pendingExternalFilter = null
+            applyExternalFilter(ext == LogFilter.BLOCKED)
+        }
+
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                app.activityLog.entries.collect { entries ->
-                    allEntries = entries
-                    binding.tvLogCount.text = "${entries.size} / 500"
-                    applyFilter()
+                launch {
+                    app.configStore.config.collect { cfg ->
+                        val nextTheme = AppThemeCatalog.byId(cfg.themeId)
+                        if (nextTheme.id != currentTheme.id) {
+                            currentTheme = nextTheme
+                            applyTheme(nextTheme)
+                            applyFilter()
+                        }
+                    }
+                }
+                launch {
+                    app.activityLog.entries.collect { entries ->
+                        allEntries = entries
+                        binding.tvLogCount.text = "${entries.size} / 500"
+                        applyFilter()
+                    }
                 }
             }
         }
+    }
+
+    fun applyExternalFilter(blockedOnly: Boolean) {
+        val target = if (blockedOnly) LogFilter.BLOCKED else LogFilter.ALL
+        if (_binding == null) {
+            pendingExternalFilter = target
+            return
+        }
+        selectedAppPkg = ""
+        binding.btnFilterApp.text = "APP: ALL"
+        val chipId = if (blockedOnly) R.id.chipFilterBlocked else R.id.chipFilterAll
+        binding.chipGroupFilter.check(chipId)
+        currentFilter = target
+        applyFilter()
+    }
+
+    private fun applyTheme(theme: AppThemeSpec) {
+        ThemeStyler.applyToHierarchy(binding.root, theme, applyRootBackground = true)
+        binding.btnToggleGrouped.background = ThemeStyler.pillDrawable(requireContext(), theme)
+        binding.btnToggleGrouped.setTextColor(if (groupedMode) theme.accent else theme.textPrimary)
+        binding.btnExportLogs.background = ThemeStyler.pillDrawable(requireContext(), theme)
+        binding.btnExportLogs.setTextColor(theme.info)
+        binding.btnFilterApp.background = ThemeStyler.pillDrawable(requireContext(), theme)
+        binding.btnFilterApp.setTextColor(theme.info)
+        binding.tvLogCount.setTextColor(theme.textSecondary)
+        binding.tvEmptyActivity.setTextColor(theme.textSecondary)
     }
 
     override fun onResume() {
@@ -236,9 +288,10 @@ class LogsFragment : Fragment() {
             matchesTab && matchesApp && matchesQuery
         }
         lastFilteredRaw = filtered
+        val tid = currentTheme.id
 
         val rows: List<DisplayRow> = if (!groupedMode) {
-            filtered.map { DisplayRow(key = "live:${it.id}", entry = it, groupCount = 1, isGrouped = false) }
+            filtered.map { DisplayRow(key = "live:${it.id}", entry = it, groupCount = 1, isGrouped = false, themeId = tid) }
         } else {
             val map = LinkedHashMap<String, Pair<DnsLogEntry, Int>>()
             for (e in filtered) {
@@ -252,7 +305,7 @@ class LogsFragment : Fragment() {
             }
             map.entries
                 .sortedByDescending { it.value.second }
-                .map { DisplayRow(key = "grp:${it.key}", entry = it.value.first, groupCount = it.value.second, isGrouped = true) }
+                .map { DisplayRow(key = "grp:${it.key}", entry = it.value.first, groupCount = it.value.second, isGrouped = true, themeId = tid) }
         }
 
         adapter.submitList(rows)
@@ -368,6 +421,7 @@ class LogsFragment : Fragment() {
     }
 
     private class LogAdapter(
+        private val themeProvider: () -> AppThemeSpec,
         private val iconResolver: (String) -> Drawable?,
         private val onQuickAction: (DnsLogEntry) -> Unit,
         private val onRowClick: (DnsLogEntry) -> Unit
@@ -384,13 +438,21 @@ class LogsFragment : Fragment() {
             val row = getItem(position)
             val entry = row.entry
             val ctx = holder.binding.root.context
+            val theme = themeProvider()
+
+            holder.binding.root.background = ThemeStyler.cardDrawable(ctx, theme)
             holder.binding.tvLogDomain.text = entry.domain
+            holder.binding.tvLogDomain.setTextColor(theme.textPrimary)
+
             val ts = timeFmt.format(Date(entry.timestampMs))
             val appPart = if (entry.appLabel.isNotBlank()) " · ${entry.appLabel}" else ""
             holder.binding.tvLogMeta.text = "$ts$appPart · ${entry.queryType} · ${entry.latencyMs}ms · ${entry.reason.name}"
+            holder.binding.tvLogMeta.setTextColor(theme.textSecondary)
 
             if (row.isGrouped && row.groupCount > 1) {
                 holder.binding.tvLogGroupCount.text = "×${row.groupCount}"
+                holder.binding.tvLogGroupCount.background = ThemeStyler.pillDrawable(ctx, theme)
+                holder.binding.tvLogGroupCount.setTextColor(theme.textPrimary)
                 holder.binding.tvLogGroupCount.visibility = View.VISIBLE
             } else {
                 holder.binding.tvLogGroupCount.visibility = View.GONE
@@ -405,15 +467,17 @@ class LogsFragment : Fragment() {
             }
 
             if (entry.action == DnsAction.BLOCKED) {
-                holder.binding.viewStatusIndicator.setBackgroundColor(ContextCompat.getColor(ctx, R.color.ba_danger))
+                holder.binding.viewStatusIndicator.setBackgroundColor(theme.danger)
                 holder.binding.btnQuickAction.text = "ALLOW"
-                holder.binding.btnQuickAction.setBackgroundResource(R.drawable.bg_pill_allow)
-                holder.binding.btnQuickAction.setTextColor(ContextCompat.getColor(ctx, R.color.ba_green))
+                val allowBg = ColorUtils.blendARGB(theme.surface, theme.accent, if (theme.isLight) 0.14f else 0.20f)
+                holder.binding.btnQuickAction.background = ThemeStyler.pillDrawable(ctx, theme, allowBg, theme.accent)
+                holder.binding.btnQuickAction.setTextColor(theme.accent)
             } else {
-                holder.binding.viewStatusIndicator.setBackgroundColor(ContextCompat.getColor(ctx, R.color.ba_green))
+                holder.binding.viewStatusIndicator.setBackgroundColor(theme.accent)
                 holder.binding.btnQuickAction.text = "BLOCK"
-                holder.binding.btnQuickAction.setBackgroundResource(R.drawable.bg_pill_block)
-                holder.binding.btnQuickAction.setTextColor(ContextCompat.getColor(ctx, R.color.ba_danger))
+                val blockBg = ColorUtils.blendARGB(theme.surface, theme.danger, if (theme.isLight) 0.14f else 0.20f)
+                holder.binding.btnQuickAction.background = ThemeStyler.pillDrawable(ctx, theme, blockBg, theme.danger)
+                holder.binding.btnQuickAction.setTextColor(theme.danger)
             }
 
             holder.binding.btnQuickAction.setOnClickListener { onQuickAction(entry) }

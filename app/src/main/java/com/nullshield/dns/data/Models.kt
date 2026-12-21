@@ -39,21 +39,6 @@ enum class RuleMatchType {
     REGEX
 }
 
-enum class AccentColor(
-    val displayName: String,
-    val primaryHex: Int,
-    val dimHex: Int,
-    val containerHex: Int
-) {
-    GREEN("Green", 0xFF39D353.toInt(), 0xFF238636.toInt(), 0xFF163822.toInt()),
-    BLUE("Blue", 0xFF4285F4.toInt(), 0xFF1A73E8.toInt(), 0xFF172B4D.toInt()),
-    PURPLE("Purple", 0xFFA855F7.toInt(), 0xFF7C3AED.toInt(), 0xFF2A1842.toInt()),
-    ORANGE("Orange", 0xFFF97316.toInt(), 0xFFEA580C.toInt(), 0xFF3A1F0B.toInt()),
-    PINK("Pink", 0xFFEC4899.toInt(), 0xFFDB2777.toInt(), 0xFF3B152A.toInt()),
-    TEAL("Teal", 0xFF14B8A6.toInt(), 0xFF0D9488.toInt(), 0xFF103431.toInt()),
-    GREY("Grey", 0xFFBDBDBD.toInt(), 0xFF9E9E9E.toInt(), 0xFF2A2F36.toInt())
-}
-
 enum class DnsAction {
     BLOCKED,
     ALLOWED
@@ -670,7 +655,13 @@ data class DnsRewriteRule(
 
 data class AppConfig(
     val profile: FilterProfile = FilterProfile.BALANCED,
-    val accentColor: AccentColor = AccentColor.GREEN,
+    val themeId: String = "dark_cyber_hud",
+    val alwaysOnEnabled: Boolean = true,
+    val userDesiredActive: Boolean = false,
+    val showNotificationStatus: Boolean = true,
+    val sessionStartedAtMs: Long = 0L,
+    val autoRecoveryCount: Int = 0,
+    val lastRecoveryMs: Long = 0L,
     val upstreamId: String = "cloudflare_doh",
     val fallbackUpstreamId: String = "cloudflare_udp",
     val customDnsProfiles: List<CustomDnsProfile> = emptyList(),

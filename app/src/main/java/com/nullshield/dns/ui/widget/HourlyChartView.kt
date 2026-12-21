@@ -6,9 +6,10 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
-import androidx.core.content.ContextCompat
-import com.nullshield.dns.R
+import androidx.core.graphics.ColorUtils
 import com.nullshield.dns.data.DailyTrendPoint
+import com.nullshield.dns.ui.theme.AppThemeCatalog
+import com.nullshield.dns.ui.theme.AppThemeSpec
 import java.time.LocalTime
 import kotlin.math.max
 
@@ -18,49 +19,44 @@ class HourlyChartView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
+    private var theme: AppThemeSpec = AppThemeCatalog.byId(AppThemeCatalog.DEFAULT_THEME_ID)
     private var showSevenDayMode = false
     private var blockedData: List<Long> = List(24) { 0L }
     private var allowedData: List<Long> = List(24) { 0L }
     private var dailyPoints: List<DailyTrendPoint> = emptyList()
-    private var accentColor: Int = ContextCompat.getColor(context, R.color.ba_green)
 
-    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.ba_surface_variant)
-        style = Paint.Style.FILL
-    }
-    private val allowedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.ba_blue)
-        alpha = 115
-        style = Paint.Style.FILL
-    }
-    private val blockedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.ba_danger)
-        style = Paint.Style.FILL
-    }
-    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.ba_text_tertiary)
-        textAlign = Paint.Align.CENTER
-    }
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val allowedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val blockedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val activeLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.ba_text_primary)
         textAlign = Paint.Align.CENTER
         isFakeBoldText = true
     }
 
     private val rect = RectF()
 
-    fun setData(blocked: List<Long>, allowed: List<Long>, accent: Int) {
+    private fun applyPalette(spec: AppThemeSpec) {
+        theme = spec
+        trackPaint.color = spec.surfaceVariant
+        allowedPaint.color = ColorUtils.setAlphaComponent(spec.accentSecondary, if (spec.isLight) 165 else 135)
+        blockedPaint.color = spec.danger
+        labelPaint.color = spec.textTertiary
+        activeLabelPaint.color = spec.textPrimary
+    }
+
+    fun setData(blocked: List<Long>, allowed: List<Long>, spec: AppThemeSpec) {
+        applyPalette(spec)
         showSevenDayMode = false
         blockedData = if (blocked.size == 24) blocked else List(24) { 0L }
         allowedData = if (allowed.size == 24) allowed else List(24) { 0L }
-        accentColor = accent
         invalidate()
     }
 
-    fun setDailyData(points: List<DailyTrendPoint>, accent: Int) {
+    fun setDailyData(points: List<DailyTrendPoint>, spec: AppThemeSpec) {
+        applyPalette(spec)
         showSevenDayMode = true
         dailyPoints = points
-        accentColor = accent
         invalidate()
     }
 
@@ -85,14 +81,7 @@ class HourlyChartView @JvmOverloads constructor(
         }
     }
 
-    private fun drawHourlyBars(
-        canvas: Canvas,
-        w: Float,
-        h: Float,
-        dp: Float,
-        topPad: Float,
-        chartHeight: Float
-    ) {
+    private fun drawHourlyBars(canvas: Canvas, w: Float, h: Float, dp: Float, topPad: Float, chartHeight: Float) {
         var maxTotal = 1L
         for (i in 0 until 24) {
             val sum = blockedData[i] + allowedData[i]
@@ -102,7 +91,7 @@ class HourlyChartView @JvmOverloads constructor(
         val slotW = w / 24f
         val barGap = max(2f * dp, slotW * 0.28f)
         val barW = (slotW - barGap).coerceAtLeast(2f * dp)
-        val radius = barW / 2f
+        val radius = if (theme.cardCornerDp <= 8f) 2f * dp else barW / 2f
         val currentHour = LocalTime.now().hour
 
         for (i in 0 until 24) {
@@ -137,14 +126,7 @@ class HourlyChartView @JvmOverloads constructor(
         }
     }
 
-    private fun drawSevenDayBars(
-        canvas: Canvas,
-        w: Float,
-        h: Float,
-        dp: Float,
-        topPad: Float,
-        chartHeight: Float
-    ) {
+    private fun drawSevenDayBars(canvas: Canvas, w: Float, h: Float, dp: Float, topPad: Float, chartHeight: Float) {
         val points = if (dailyPoints.size == 7) dailyPoints else List(7) { DailyTrendPoint("-", 0L, 0L) }
         var maxTotal = 1L
         for (p in points) {
@@ -154,7 +136,7 @@ class HourlyChartView @JvmOverloads constructor(
 
         val slotW = w / 7f
         val barW = (slotW * 0.42f).coerceIn(10f * dp, 22f * dp)
-        val radius = 5f * dp
+        val radius = if (theme.cardCornerDp <= 8f) 2f * dp else 5f * dp
 
         points.forEachIndexed { idx, p ->
             val left = idx * slotW + (slotW - barW) / 2f

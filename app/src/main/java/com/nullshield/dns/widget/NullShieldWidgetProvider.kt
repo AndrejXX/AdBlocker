@@ -8,11 +8,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import android.widget.RemoteViews
-import androidx.core.content.ContextCompat
 import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.R
 import com.nullshield.dns.data.VpnStatus
 import com.nullshield.dns.ui.MainActivity
+import com.nullshield.dns.ui.theme.AppThemeCatalog
 import com.nullshield.dns.vpn.NullShieldVpnService
 import com.nullshield.dns.vpn.RuntimeState
 import java.text.NumberFormat
@@ -62,7 +62,7 @@ class NullShieldWidgetProvider : AppWidgetProvider() {
         private fun updateSingleWidget(context: Context, mgr: AppWidgetManager, widgetId: Int) {
             val app = context.applicationContext as? NullShieldApp
             val rt = RuntimeState.current
-            val accent = app?.configStore?.current?.accentColor
+            val theme = AppThemeCatalog.byId(app?.configStore?.current?.themeId ?: AppThemeCatalog.DEFAULT_THEME_ID)
             val blocked = app?.activityLog?.getBlockedToday() ?: 0L
             val numFmt = NumberFormat.getIntegerInstance(Locale.US)
 
@@ -73,21 +73,24 @@ class NullShieldWidgetProvider : AppWidgetProvider() {
             when (rt.vpnStatus) {
                 VpnStatus.ACTIVE -> {
                     statusText = if (rt.trustedWifiBypass) "Trusted Wi-Fi" else "Protected"
-                    statusColor = accent?.primaryHex ?: ContextCompat.getColor(context, R.color.ba_green)
+                    statusColor = theme.accent
                 }
                 VpnStatus.PAUSED -> {
                     statusText = "Paused"
-                    statusColor = ContextCompat.getColor(context, R.color.ba_orange)
+                    statusColor = theme.warning
                 }
                 VpnStatus.INACTIVE -> {
                     statusText = "Unprotected"
-                    statusColor = ContextCompat.getColor(context, R.color.ba_danger)
+                    statusColor = theme.danger
                 }
             }
 
+            views.setInt(R.id.widgetRoot, "setBackgroundColor", theme.surface)
+            views.setTextColor(R.id.tvWidgetTitle, theme.textPrimary)
             views.setTextViewText(R.id.tvWidgetStatus, statusText)
             views.setTextColor(R.id.tvWidgetStatus, statusColor)
             views.setTextViewText(R.id.tvWidgetBlocked, "${numFmt.format(blocked)} blocked today")
+            views.setTextColor(R.id.tvWidgetBlocked, theme.textSecondary)
             views.setInt(R.id.ivWidgetPower, "setColorFilter", statusColor)
 
             val openIntent = PendingIntent.getActivity(

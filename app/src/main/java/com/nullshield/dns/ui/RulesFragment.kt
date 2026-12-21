@@ -2,7 +2,6 @@ package com.nullshield.dns.ui
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.content.res.ColorStateList
 import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -10,7 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
@@ -31,6 +30,9 @@ import com.nullshield.dns.databinding.FragmentRulesBinding
 import com.nullshield.dns.databinding.ItemAppEntryBinding
 import com.nullshield.dns.databinding.ItemDomainRuleBinding
 import com.nullshield.dns.databinding.ItemRewriteRuleBinding
+import com.nullshield.dns.ui.theme.AppThemeCatalog
+import com.nullshield.dns.ui.theme.AppThemeSpec
+import com.nullshield.dns.ui.theme.ThemeStyler
 import com.nullshield.dns.vpn.NullShieldVpnService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,7 +54,18 @@ class RulesFragment : Fragment() {
 
     private data class AppRowModel(
         val entry: AppEntry,
-        val policy: AppDnsPolicy
+        val policy: AppDnsPolicy,
+        val themeId: String
+    )
+
+    private data class DomainRowModel(
+        val rule: DomainRule,
+        val themeId: String
+    )
+
+    private data class RewriteRowModel(
+        val rule: DnsRewriteRule,
+        val themeId: String
     )
 
     private var _binding: FragmentRulesBinding? = null
@@ -68,6 +81,7 @@ class RulesFragment : Fragment() {
     private var appSearchQuery = ""
     private var showSystemApps = false
     private var vpnReloadJob: Job? = null
+    private var currentTheme: AppThemeSpec = AppThemeCatalog.byId(AppThemeCatalog.DEFAULT_THEME_ID)
 
     private lateinit var domainAdapter: DomainRuleAdapter
     private lateinit var rewriteAdapter: RewriteRuleAdapter
@@ -117,6 +131,8 @@ class RulesFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        currentTheme = AppThemeCatalog.byId(app.configStore.current.themeId)
+
         binding.helpDomainRules.setOnClickListener {
             HelpDialog.show(requireContext(), HelpDialog.DOMAIN_RULES_TITLE, HelpDialog.DOMAIN_RULES_MSG)
         }
@@ -139,35 +155,42 @@ class RulesFragment : Fragment() {
 
         binding.cardTempAllows.setOnClickListener { showActiveTempAllowsDialog() }
 
-        domainAdapter = DomainRuleAdapter { rule ->
-            if (currentTab == RulesTab.WHITELIST) {
-                app.configStore.removeWhitelist(rule.domain)
-            } else {
-                app.configStore.removeBlacklist(rule.domain)
+        domainAdapter = DomainRuleAdapter(
+            themeProvider = { currentTheme },
+            onDelete = { rule ->
+                if (currentTab == RulesTab.WHITELIST) {
+                    app.configStore.removeWhitelist(rule.domain)
+                } else {
+                    app.configStore.removeBlacklist(rule.domain)
+                }
             }
-        }
+        )
         binding.rvDomainRules.layoutManager = LinearLayoutManager(requireContext())
         binding.rvDomainRules.adapter = domainAdapter
 
-        rewriteAdapter = RewriteRuleAdapter { rule ->
-            app.configStore.removeRewrite(rule.domain)
-        }
+        rewriteAdapter = RewriteRuleAdapter(
+            themeProvider = { currentTheme },
+            onDelete = { rule -> app.configStore.removeRewrite(rule.domain) }
+        )
         binding.rvRewrites.layoutManager = LinearLayoutManager(requireContext())
         binding.rvRewrites.adapter = rewriteAdapter
 
-        appsAdapter = AppsAdapter { entry, nextPolicy ->
-            val prevPolicy = app.configStore.getAppPolicy(entry.packageName)
-            app.configStore.setAppPolicy(entry.packageName, nextPolicy)
-            if (prevPolicy == AppDnsPolicy.BYPASS || nextPolicy == AppDnsPolicy.BYPASS) {
-                scheduleDebouncedVpnReload()
+        appsAdapter = AppsAdapter(
+            themeProvider = { currentTheme },
+            onPolicyChange = { entry, nextPolicy ->
+                val prevPolicy = app.configStore.getAppPolicy(entry.packageName)
+                app.configStore.setAppPolicy(entry.packageName, nextPolicy)
+                if (prevPolicy == AppDnsPolicy.BYPASS || nextPolicy == AppDnsPolicy.BYPASS) {
+                    scheduleDebouncedVpnReload()
+                }
+                val msg = when (nextPolicy) {
+                    AppDnsPolicy.FILTER -> "${entry.label}: normal DNS filtering"
+                    AppDnsPolicy.BYPASS -> "${entry.label}: bypasses VPN filtering"
+                    AppDnsPolicy.BLOCK_ALL -> "${entry.label}: DNS Kill-Switch ON (all blocked)"
+                }
+                Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
             }
-            val msg = when (nextPolicy) {
-                AppDnsPolicy.FILTER -> "${entry.label}: normal DNS filtering"
-                AppDnsPolicy.BYPASS -> "${entry.label}: bypasses VPN filtering"
-                AppDnsPolicy.BLOCK_ALL -> "${entry.label}: DNS Kill-Switch ON (all blocked)"
-            }
-            Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
-        }
+        )
         binding.rvApps.layoutManager = LinearLayoutManager(requireContext())
         binding.rvApps.itemAnimator = null
         binding.rvApps.adapter = appsAdapter
@@ -233,11 +256,17 @@ class RulesFragment : Fragment() {
             renderAppsList()
         }
 
+        applyTheme(currentTheme)
+
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     app.configStore.config.collect { cfg ->
-                        binding.btnAddDomain.backgroundTintList = ColorStateList.valueOf(cfg.accentColor.primaryHex)
+                        val nextTheme = AppThemeCatalog.byId(cfg.themeId)
+                        if (nextTheme.id != currentTheme.id) {
+                            currentTheme = nextTheme
+                            applyTheme(nextTheme)
+                        }
                         renderCurrentData()
                     }
                 }
@@ -255,6 +284,13 @@ class RulesFragment : Fragment() {
         } else {
             renderTabVisibility()
         }
+    }
+
+    private fun applyTheme(theme: AppThemeSpec) {
+        ThemeStyler.applyToHierarchy(binding.root, theme, applyRootBackground = true)
+        binding.tvTempAllowsInfo.setTextColor(theme.warning)
+        binding.btnClearTempAllows.background = ThemeStyler.pillDrawable(requireContext(), theme)
+        binding.btnClearTempAllows.setTextColor(theme.textPrimary)
     }
 
     private fun scheduleDebouncedVpnReload() {
@@ -319,17 +355,18 @@ class RulesFragment : Fragment() {
 
     private fun renderCurrentData() {
         val cfg = app.configStore.current
+        val tid = currentTheme.id
         when (currentTab) {
             RulesTab.WHITELIST -> {
-                domainAdapter.submitList(cfg.userWhitelist)
+                domainAdapter.submitList(cfg.userWhitelist.map { DomainRowModel(it, tid) })
                 binding.tvEmptyRules.visibility = if (cfg.userWhitelist.isEmpty()) View.VISIBLE else View.GONE
             }
             RulesTab.BLACKLIST -> {
-                domainAdapter.submitList(cfg.userBlacklist)
+                domainAdapter.submitList(cfg.userBlacklist.map { DomainRowModel(it, tid) })
                 binding.tvEmptyRules.visibility = if (cfg.userBlacklist.isEmpty()) View.VISIBLE else View.GONE
             }
             RulesTab.REWRITES -> {
-                rewriteAdapter.submitList(cfg.dnsRewrites)
+                rewriteAdapter.submitList(cfg.dnsRewrites.map { RewriteRowModel(it, tid) })
                 binding.tvEmptyRewrites.visibility = if (cfg.dnsRewrites.isEmpty()) View.VISIBLE else View.GONE
             }
             RulesTab.APPS -> {
@@ -373,6 +410,7 @@ class RulesFragment : Fragment() {
         val cfg = app.configStore.current
         val excluded = cfg.excludedPackages
         val blocked = cfg.blockedPackages
+        val tid = currentTheme.id
         binding.tvExcludedAppsCount.text = "${excluded.size} bypassed · ${blocked.size} blocked"
 
         val filtered = installedApps.asSequence()
@@ -390,7 +428,7 @@ class RulesFragment : Fragment() {
                     entry.packageName in excluded -> AppDnsPolicy.BYPASS
                     else -> AppDnsPolicy.FILTER
                 }
-                AppRowModel(entry, policy)
+                AppRowModel(entry, policy, tid)
             }
             .sortedWith(
                 compareByDescending<AppRowModel> {
@@ -412,8 +450,9 @@ class RulesFragment : Fragment() {
     }
 
     private class DomainRuleAdapter(
+        private val themeProvider: () -> AppThemeSpec,
         private val onDelete: (DomainRule) -> Unit
-    ) : ListAdapter<DomainRule, DomainRuleAdapter.VH>(DIFF) {
+    ) : ListAdapter<DomainRowModel, DomainRuleAdapter.VH>(DIFF) {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
             val b = ItemDomainRuleBinding.inflate(LayoutInflater.from(parent.context), parent, false)
@@ -421,7 +460,15 @@ class RulesFragment : Fragment() {
         }
 
         override fun onBindViewHolder(holder: VH, position: Int) {
-            val rule = getItem(position)
+            val row = getItem(position)
+            val rule = row.rule
+            val ctx = holder.binding.root.context
+            val theme = themeProvider()
+            holder.binding.root.background = ThemeStyler.cardDrawable(ctx, theme)
+            holder.binding.tvRuleDomain.setTextColor(theme.textPrimary)
+            holder.binding.tvRuleScope.setTextColor(theme.textSecondary)
+            holder.binding.btnDeleteRule.setColorFilter(theme.textSecondary)
+
             when (rule.matchType) {
                 RuleMatchType.EXACT -> {
                     holder.binding.tvRuleDomain.text = rule.domain
@@ -446,18 +493,19 @@ class RulesFragment : Fragment() {
         class VH(val binding: ItemDomainRuleBinding) : RecyclerView.ViewHolder(binding.root)
 
         companion object {
-            private val DIFF = object : DiffUtil.ItemCallback<DomainRule>() {
-                override fun areItemsTheSame(a: DomainRule, b: DomainRule): Boolean =
-                    a.domain == b.domain && a.matchType == b.matchType
+            private val DIFF = object : DiffUtil.ItemCallback<DomainRowModel>() {
+                override fun areItemsTheSame(a: DomainRowModel, b: DomainRowModel): Boolean =
+                    a.rule.domain == b.rule.domain && a.rule.matchType == b.rule.matchType
 
-                override fun areContentsTheSame(a: DomainRule, b: DomainRule): Boolean = a == b
+                override fun areContentsTheSame(a: DomainRowModel, b: DomainRowModel): Boolean = a == b
             }
         }
     }
 
     private class RewriteRuleAdapter(
+        private val themeProvider: () -> AppThemeSpec,
         private val onDelete: (DnsRewriteRule) -> Unit
-    ) : ListAdapter<DnsRewriteRule, RewriteRuleAdapter.VH>(DIFF) {
+    ) : ListAdapter<RewriteRowModel, RewriteRuleAdapter.VH>(DIFF) {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
             val b = ItemRewriteRuleBinding.inflate(LayoutInflater.from(parent.context), parent, false)
@@ -465,25 +513,33 @@ class RulesFragment : Fragment() {
         }
 
         override fun onBindViewHolder(holder: VH, position: Int) {
-            val rule = getItem(position)
+            val row = getItem(position)
+            val rule = row.rule
+            val ctx = holder.binding.root.context
+            val theme = themeProvider()
+            holder.binding.root.background = ThemeStyler.cardDrawable(ctx, theme)
             holder.binding.tvRewriteDomain.text = rule.domain
+            holder.binding.tvRewriteDomain.setTextColor(theme.textPrimary)
             holder.binding.tvRewriteTargetIp.text = "-> ${rule.targetIp}"
+            holder.binding.tvRewriteTargetIp.setTextColor(theme.accentSecondary)
+            holder.binding.btnDeleteRewrite.setColorFilter(theme.textSecondary)
             holder.binding.btnDeleteRewrite.setOnClickListener { onDelete(rule) }
         }
 
         class VH(val binding: ItemRewriteRuleBinding) : RecyclerView.ViewHolder(binding.root)
 
         companion object {
-            private val DIFF = object : DiffUtil.ItemCallback<DnsRewriteRule>() {
-                override fun areItemsTheSame(a: DnsRewriteRule, b: DnsRewriteRule): Boolean =
-                    a.domain == b.domain
+            private val DIFF = object : DiffUtil.ItemCallback<RewriteRowModel>() {
+                override fun areItemsTheSame(a: RewriteRowModel, b: RewriteRowModel): Boolean =
+                    a.rule.domain == b.rule.domain
 
-                override fun areContentsTheSame(a: DnsRewriteRule, b: DnsRewriteRule): Boolean = a == b
+                override fun areContentsTheSame(a: RewriteRowModel, b: RewriteRowModel): Boolean = a == b
             }
         }
     }
 
     private class AppsAdapter(
+        private val themeProvider: () -> AppThemeSpec,
         private val onPolicyChange: (AppEntry, AppDnsPolicy) -> Unit
     ) : ListAdapter<AppRowModel, AppsAdapter.VH>(DIFF) {
 
@@ -497,25 +553,32 @@ class RulesFragment : Fragment() {
             val entry = row.entry
             val policy = row.policy
             val ctx = holder.binding.root.context
+            val theme = themeProvider()
+
+            holder.binding.root.background = ThemeStyler.cardDrawable(ctx, theme)
             holder.binding.ivAppIcon.setImageDrawable(entry.icon)
             holder.binding.tvAppName.text = entry.label
+            holder.binding.tvAppName.setTextColor(theme.textPrimary)
             holder.binding.tvAppPackage.text = entry.packageName
+            holder.binding.tvAppPackage.setTextColor(theme.textSecondary)
 
             when (policy) {
                 AppDnsPolicy.FILTER -> {
                     holder.binding.btnAppPolicy.text = "FILTER"
-                    holder.binding.btnAppPolicy.setBackgroundResource(R.drawable.bg_pill_neutral)
-                    holder.binding.btnAppPolicy.setTextColor(ContextCompat.getColor(ctx, R.color.ba_text_secondary))
+                    holder.binding.btnAppPolicy.background = ThemeStyler.pillDrawable(ctx, theme)
+                    holder.binding.btnAppPolicy.setTextColor(theme.textSecondary)
                 }
                 AppDnsPolicy.BYPASS -> {
                     holder.binding.btnAppPolicy.text = "BYPASS"
-                    holder.binding.btnAppPolicy.setBackgroundResource(R.drawable.bg_pill_allow)
-                    holder.binding.btnAppPolicy.setTextColor(ContextCompat.getColor(ctx, R.color.ba_green))
+                    val bg = ColorUtils.blendARGB(theme.surface, theme.accent, if (theme.isLight) 0.14f else 0.20f)
+                    holder.binding.btnAppPolicy.background = ThemeStyler.pillDrawable(ctx, theme, bg, theme.accent)
+                    holder.binding.btnAppPolicy.setTextColor(theme.accent)
                 }
                 AppDnsPolicy.BLOCK_ALL -> {
                     holder.binding.btnAppPolicy.text = "BLOCK ALL"
-                    holder.binding.btnAppPolicy.setBackgroundResource(R.drawable.bg_pill_block)
-                    holder.binding.btnAppPolicy.setTextColor(ContextCompat.getColor(ctx, R.color.ba_danger))
+                    val bg = ColorUtils.blendARGB(theme.surface, theme.danger, if (theme.isLight) 0.14f else 0.20f)
+                    holder.binding.btnAppPolicy.background = ThemeStyler.pillDrawable(ctx, theme, bg, theme.danger)
+                    holder.binding.btnAppPolicy.setTextColor(theme.danger)
                 }
             }
 
@@ -539,7 +602,7 @@ class RulesFragment : Fragment() {
                     a.entry.packageName == b.entry.packageName
 
                 override fun areContentsTheSame(a: AppRowModel, b: AppRowModel): Boolean =
-                    a.policy == b.policy && a.entry.label == b.entry.label
+                    a.policy == b.policy && a.entry.label == b.entry.label && a.themeId == b.themeId
             }
         }
     }

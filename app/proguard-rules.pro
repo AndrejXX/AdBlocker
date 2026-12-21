@@ -13,9 +13,18 @@
     public <init>(android.content.Context, android.util.AttributeSet);
     public <init>(android.content.Context, android.util.AttributeSet, int);
 }
+-keep class com.nullshield.dns.ui.widget.PowerShieldView {
+    public <init>(android.content.Context);
+    public <init>(android.content.Context, android.util.AttributeSet);
+    public <init>(android.content.Context, android.util.AttributeSet, int);
+}
 
 # Preserve enum values() / valueOf() used in JSON config serialization
 -keepclassmembers enum com.nullshield.dns.data.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+-keepclassmembers enum com.nullshield.dns.ui.theme.** {
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
