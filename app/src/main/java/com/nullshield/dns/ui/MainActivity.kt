@@ -145,7 +145,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         handleIncomingIntent(intent)
-    }
+            handleShortcutIntent(intent)
+}
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -388,4 +389,25 @@ class MainActivity : AppCompatActivity() {
         const val TAB_LOGS = 3
         const val TAB_SETTINGS = 4
     }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShortcutIntent(intent)
+    }
+
+    private fun handleShortcutIntent(intent: Intent?) {
+        when (intent?.action) {
+            "com.nullshield.dns.SHORTCUT_PAUSE_5M" -> {
+                NullShieldVpnService.pause(this, 5)
+                Toast.makeText(this, "Paused for 5 minutes", Toast.LENGTH_SHORT).show()
+            }
+            "com.nullshield.dns.SHORTCUT_SAFE_MODE" -> {
+                NullShieldVpnService.startSafeMode(this, 10)
+                Toast.makeText(this, "Safe Mode ON (Light 10m)", Toast.LENGTH_SHORT).show()
+            }
+            "com.nullshield.dns.SHORTCUT_ANALYZER" -> {
+                SiteAnalyzerDialog.show(this, app)
+            }
+        }
+    }
+
 }

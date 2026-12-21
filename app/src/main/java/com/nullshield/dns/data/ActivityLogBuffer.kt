@@ -111,8 +111,8 @@ class ActivityLogBuffer(
             if (normDomain.isNotEmpty()) {
                 seenDomains30d[normDomain] = nowMs
                 if (seenDomains30d.size > 6000) {
-                    val it = seenDomains30d.entries.iterator()
-                    repeat(500) { if (it.hasNext()) { it.next(); it.remove() } }
+                    val keysToDrop = seenDomains30d.keys.take(500)
+                    for (k in keysToDrop) seenDomains30d.remove(k)
                 }
             }
             val isFirstSeen = if (normDomain.isNotEmpty() && !seenDomains.contains(normDomain)) {
@@ -488,6 +488,38 @@ class ActivityLogBuffer(
         }
     }
 
+    private fun buildRecentUrlsLocked(ordered: List<DnsLogEntry>, limit: Int): List<RecentUrlEntry> {
+        val map = LinkedHashMap<String, Pair<DnsLogEntry, Int>>()
+        for (e in ordered) {
+            val dom = e.domain.trimEnd('.').lowercase(Locale.ROOT)
+            if (dom.isEmpty()) continue
+            val prev = map[dom]
+            if (prev == null) {
+                map[dom] = e to 1
+            } else {
+                map[dom] = prev.first to (prev.second + 1)
+            }
+            if (map.size >= limit && prev == null) break
+        }
+        return map.values.map { (e, cnt) ->
+            RecentUrlEntry(
+                domain = e.domain,
+                lastSeenMs = e.timestampMs,
+                hitCount = cnt,
+                lastAction = e.action,
+                lastReason = e.reason,
+                lastQueryType = e.queryType,
+                lastLatencyMs = e.latencyMs,
+                appLabel = e.appLabel,
+                appPackage = e.appPackage,
+                isFirstSeen = e.isFirstSeen,
+                isFirstIn30d = e.isFirstIn30d,
+                isScreenOff = e.isScreenOff,
+                isWatchlisted = e.isWatchlisted
+            )
+        }
+    }
+
     private fun trimMapLocked(map: HashMap<String, Long>, keepTop: Int) {
         val sorted = map.entries.sortedByDescending { it.value }.take(keepTop)
         map.clear()
@@ -561,6 +593,7 @@ class ActivityLogBuffer(
             .take(8)
             .map { TopCounterItem(it.key, appLabels[it.key] ?: it.key, it.value) }
 
+        val orderedEntries = buildOrderedListLocked()
         val topScreenOff = appScreenOffBlockCounts.entries
             .sortedByDescending { it.value }
             .take(8)
@@ -589,6 +622,7 @@ class ActivityLogBuffer(
             topTrackerApps = topApps,
             topScreenOffApps = topScreenOff,
             safeModePassedDomains = safeModePassed.toList(),
+            recentUrls = buildRecentUrlsLocked(orderedEntries, 80),
             retryStormAlert = activeStormAlert
         )
     }

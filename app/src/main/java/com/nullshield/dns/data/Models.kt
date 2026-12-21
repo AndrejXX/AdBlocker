@@ -859,6 +859,7 @@ data class StatsSnapshot(
     val topTrackerApps: List<TopCounterItem> = emptyList(),
     val topScreenOffApps: List<TopCounterItem> = emptyList(),
     val safeModePassedDomains: List<String> = emptyList(),
+    val recentUrls: List<RecentUrlEntry> = emptyList(),
     val retryStormAlert: RetryStormAlert? = null
 ) {
     val blockRatePercent: Double
@@ -993,6 +994,22 @@ object PrivacyPacksCatalog {
 
     fun byId(id: String): PrivacyPack? = ALL.firstOrNull { it.id == id }
 }
+
+data class RecentUrlEntry(
+    val domain: String,
+    val lastSeenMs: Long,
+    val hitCount: Int,
+    val lastAction: DnsAction,
+    val lastReason: DnsReason,
+    val lastQueryType: String,
+    val lastLatencyMs: Long,
+    val appLabel: String,
+    val appPackage: String,
+    val isFirstSeen: Boolean,
+    val isFirstIn30d: Boolean,
+    val isScreenOff: Boolean,
+    val isWatchlisted: Boolean
+)
 
 data class AppInspectorStats(
     val packageName: String,

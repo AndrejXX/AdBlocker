@@ -155,6 +155,16 @@
                 android:textColor="@color/ba_green"
                 app:chipBackgroundColor="@color/ba_surface"
                 app:chipStrokeColor="@color/ba_outline" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipFilterUrls"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="URLs"
+                android:textColor="@color/ba_blue"
+                app:chipBackgroundColor="@color/ba_surface"
+                app:chipStrokeColor="@color/ba_outline" />
         </com.google.android.material.chip.ChipGroup>
 
         <ImageView android:id="@+id/helpLogQuickFilter" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:background="?attr/selectableItemBackgroundBorderless" android:clickable="true" android:contentDescription="Quick filters help" android:focusable="true" android:padding="5dp" android:src="@drawable/ic_help_circle" />
