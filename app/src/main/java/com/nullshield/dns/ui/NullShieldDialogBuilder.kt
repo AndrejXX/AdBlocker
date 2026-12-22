@@ -445,12 +445,12 @@ class NullShieldDialogBuilder(private val context: Context) {
             isFocusable = true
             setPadding((16 * dp).toInt(), 0, (16 * dp).toInt(), 0)
             if (isPrimary) {
-                val onAccent = if (ColorUtils.calculateLuminance(theme.accent) > 0.45) Color.parseColor("#041510") else Color.WHITE
-                setTextColor(onAccent)
+                setTextColor(theme.textPrimary)
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = if (theme.isEditorial) 3f * dp else 12f * dp
-                    setColor(theme.accent)
+                    setColor(theme.surfaceVariant)
+                    setStroke((1f * dp).toInt().coerceAtLeast(1), theme.outline)
                 }
             } else {
                 setTextColor(if (accentText) theme.info else theme.textSecondary)

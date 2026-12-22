@@ -63,7 +63,7 @@ object PowerButtonPickerDialog {
         b.btnPbpApply.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = if (theme.isEditorial) 3f * dp else 12f * dp
-            setColor(theme.accent)
+            setColor(theme.surfaceVariant)
         }
 
         var selectedStyle = PowerButtonStyle.byId(currentStyleId)

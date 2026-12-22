@@ -208,7 +208,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.lockOverlay.setBackgroundColor(theme.bg)
-        ThemeStyler.styleFilledButton(binding.btnUnlockNow, theme, theme.accent)
+        ThemeStyler.styleOutlinedButton(binding.btnUnlockNow, theme, theme.textPrimary, theme.outline)
 
         @Suppress("DEPRECATION")
         runCatching {

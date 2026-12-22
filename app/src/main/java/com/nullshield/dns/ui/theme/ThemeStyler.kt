@@ -224,10 +224,14 @@ object ThemeStyler {
         btn.cornerRadius = ((if (theme.isEditorial) 3f else (theme.cardCornerDp * 0.65f).coerceIn(4f, 14f)) * btn.resources.displayMetrics.density).toInt()
     }
 
-    fun styleFilledButton(btn: MaterialButton, theme: AppThemeSpec, fillColor: Int = theme.accent) {
-        btn.backgroundTintList = ColorStateList.valueOf(fillColor)
-        btn.setTextColor(if (isColorBright(fillColor)) 0xFF0A0F14.toInt() else 0xFFFFFFFF.toInt())
-        btn.cornerRadius = ((if (theme.isEditorial) 3f else (theme.cardCornerDp * 0.65f).coerceIn(4f, 14f)) * btn.resources.displayMetrics.density).toInt()
+    fun styleFilledButton(btn: MaterialButton, theme: AppThemeSpec, fillColor: Int) {
+        val dp = btn.resources.displayMetrics.density
+        btn.backgroundTintList = ColorStateList.valueOf(theme.surfaceVariant)
+        btn.strokeColor = ColorStateList.valueOf(theme.outline)
+        btn.strokeWidth = (1f * dp).toInt().coerceAtLeast(1)
+        btn.cornerRadius = ((if (theme.isEditorial) 3f else (theme.cardCornerDp * 0.65f).coerceIn(4f, 14f)) * dp).toInt()
+        btn.setTextColor(theme.textPrimary)
+        btn.iconTint = ColorStateList.valueOf(theme.textPrimary)
     }
 
     fun styleEditText(et: EditText, theme: AppThemeSpec) {

@@ -423,12 +423,12 @@ object StyledDialogHelper {
         if (applyText != null) {
             b.btnDialogApply.visibility = View.VISIBLE
             b.btnDialogApply.text = applyText
-            val onAccent = if (ColorUtils.calculateLuminance(theme.accent) > 0.45) Color.parseColor("#041510") else Color.WHITE
-            b.btnDialogApply.setTextColor(onAccent)
+            b.btnDialogApply.setTextColor(theme.textPrimary)
             b.btnDialogApply.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = if (theme.isEditorial) 3f * dp else 12f * dp
-                setColor(theme.accent)
+                setColor(theme.surfaceVariant)
+                setStroke((1f * dp).toInt().coerceAtLeast(1), theme.outline)
             }
         } else {
             b.btnDialogApply.visibility = View.GONE
