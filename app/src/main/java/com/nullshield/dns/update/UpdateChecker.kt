@@ -1,7 +1,10 @@
 package com.nullshield.dns.update
 
 import android.content.Context
+import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.os.Build
 import androidx.core.content.FileProvider
 import com.nullshield.dns.BuildConfig
 import kotlinx.coroutines.Dispatchers
@@ -245,6 +248,60 @@ object UpdateChecker {
                 tmpFile.delete()
             }
             outFile
+        }
+    }
+
+
+    fun installApkSession(context: Context, apkFile: File, silent: Boolean): Boolean {
+        return try {
+            val installer = context.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(context.packageName)
+                setSize(apkFile.length())
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    setPackageSource(PackageInstaller.PACKAGE_SOURCE_OTHER)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    setRequestUpdateOwnership(true)
+                }
+            }
+
+            val sessionId = installer.createSession(params)
+            val session = installer.openSession(sessionId)
+            try {
+                apkFile.inputStream().use { input ->
+                    session.openWrite("nullshield_update.apk", 0L, apkFile.length()).use { output ->
+                        val buf = ByteArray(32768)
+                        var read = input.read(buf)
+                        while (read != -1) {
+                            output.write(buf, 0, read)
+                            read = input.read(buf)
+                        }
+                        session.fsync(output)
+                    }
+                }
+                val callbackIntent = Intent(context, SilentInstallResultReceiver::class.java).apply {
+                    putExtra(SilentInstallResultReceiver.EXTRA_SILENT, silent)
+                    putExtra(SilentInstallResultReceiver.EXTRA_APK_PATH, apkFile.absolutePath)
+                }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+                val pi = PendingIntent.getBroadcast(
+                    context,
+                    if (silent) 7401 else 7402,
+                    callbackIntent,
+                    flags
+                )
+                session.commit(pi.intentSender)
+            } finally {
+                session.close()
+            }
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 

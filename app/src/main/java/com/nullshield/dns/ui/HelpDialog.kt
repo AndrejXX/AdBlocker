@@ -251,6 +251,15 @@ object HelpDialog {
         "Recommendation: Optional (use after major profile changes).\n" +
         "Why: Handy if you want clean measurements after switching blocklists, otherwise keep history for 7-day trend insights."
 
+    const val AUTO_UPDATE_APP_TITLE = "Silent 24h App Auto-Update"
+    const val AUTO_UPDATE_APP_MSG =
+        "Every 24 hours in the background, NullShield silently checks GitHub Releases, downloads any newer signed APK, and commits an unattended Android 12+ PackageInstaller update with zero notifications or prompts.\n\n" +
+        "Note: Requires 'Install unknown apps' permission for NullShield. Android allows completely zero-tap silent updates once NullShield has installed itself at least once via in-app update."
+
+    const val AUTO_SYNC_LISTS_TITLE = "Silent 24h Blocklist Auto-Sync"
+    const val AUTO_SYNC_LISTS_MSG =
+        "Automatically downloads and recompiles all enabled filter lists every 24 hours in the background with zero notifications or user interaction."
+
     const val CHECK_UPDATES_TITLE = "Check for Updates (GitHub)"
     const val CHECK_UPDATES_MSG =
         "Checks GitHub Releases for your configured repository and lets you download and install newer signed APKs directly.\n\n" +

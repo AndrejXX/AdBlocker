@@ -6,10 +6,16 @@
     android:background="@color/ba_bg"
     android:fitsSystemWindows="true">
 
-    <FrameLayout
-        android:id="@+id/fragmentContainer"
+    <com.nullshield.dns.ui.widget.ZoomableFrameLayout
+        android:id="@+id/zoomContainer"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent">
+
+        <FrameLayout
+            android:id="@+id/fragmentContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+    </com.nullshield.dns.ui.widget.ZoomableFrameLayout>
 
     <FrameLayout
         android:id="@+id/floatingCapsuleBar"

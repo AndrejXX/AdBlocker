@@ -147,7 +147,8 @@ class SettingsFragment : Fragment() {
                 }
                 val res = app.configStore.importJson(content)
                 if (res.isSuccess) {
-                    SyncScheduler.scheduleDaily(requireContext(), app.configStore.current.syncWifiOnly)
+                    SyncScheduler.scheduleDaily(requireContext(), app.configStore.current.syncWifiOnly, app.configStore.current.autoSyncListsEnabled)
+                    SyncScheduler.scheduleAppAutoUpdate(requireContext(), app.configStore.current.autoUpdateAppEnabled, app.configStore.current.syncWifiOnly)
                     NullShieldVpnService.reload(requireContext())
                     Toast.makeText(requireContext(), "Backup restored — tap Sync Now in Filters", Toast.LENGTH_LONG).show()
                 } else {
@@ -283,6 +284,8 @@ class SettingsFragment : Fragment() {
         binding.helpClearCache.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.CLEAR_CACHE_TITLE, HelpDialog.CLEAR_CACHE_MSG) }
         binding.helpResetStats.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.RESET_STATS_TITLE, HelpDialog.RESET_STATS_MSG) }
         binding.helpCheckUpdates.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.CHECK_UPDATES_TITLE, HelpDialog.CHECK_UPDATES_MSG) }
+        binding.helpAutoUpdateApp.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.AUTO_UPDATE_APP_TITLE, HelpDialog.AUTO_UPDATE_APP_MSG) }
+        binding.helpAutoSyncLists.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.AUTO_SYNC_LISTS_TITLE, HelpDialog.AUTO_SYNC_LISTS_MSG) }
         binding.helpAutomation.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.AUTOMATION_TITLE, HelpDialog.AUTOMATION_MSG) }
         binding.helpBackup.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.BACKUP_TITLE, HelpDialog.BACKUP_MSG) }
         binding.helpDnsBenchmark.setOnClickListener { HelpDialog.show(ctx(), HelpDialog.DNS_BENCHMARK_TITLE, HelpDialog.DNS_BENCHMARK_MSG) }
@@ -469,6 +472,25 @@ class SettingsFragment : Fragment() {
             true
         }
 
+        binding.switchAutoUpdateApp.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressUiListeners) return@setOnCheckedChangeListener
+            app.configStore.update { it.copy(autoUpdateAppEnabled = isChecked) }
+            val ctx = requireContext()
+            SyncScheduler.scheduleAppAutoUpdate(ctx, isChecked, app.configStore.current.syncWifiOnly)
+            if (isChecked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.packageManager.canRequestPackageInstalls()) {
+                Toast.makeText(ctx, "Grant 'Install unknown apps' once so 24h silent updates can install automatically", Toast.LENGTH_LONG).show()
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
+                }
+            }
+        }
+
+        binding.switchAutoSyncLists.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressUiListeners) return@setOnCheckedChangeListener
+            app.configStore.update { it.copy(autoSyncListsEnabled = isChecked) }
+            SyncScheduler.scheduleDaily(requireContext(), app.configStore.current.syncWifiOnly, isChecked)
+        }
+
         binding.rowAutomationIntents.setOnClickListener { showAutomationIntentsDialog() }
 
         binding.switchSwrCache.setOnCheckedChangeListener { _, isChecked ->
@@ -555,6 +577,8 @@ class SettingsFragment : Fragment() {
         binding.tvHomeCardsSummary.text = "$visibleCount / 5 cards visible on Home"
 
         binding.switchAlwaysOn.isChecked = cfg.alwaysOnEnabled
+        binding.switchAutoUpdateApp.isChecked = cfg.autoUpdateAppEnabled
+        binding.switchAutoSyncLists.isChecked = cfg.autoSyncListsEnabled
         binding.switchAutoBoot.isChecked = cfg.autoStartOnBoot
         binding.switchShowNotifStatus.isChecked = cfg.showNotificationStatus
         binding.switchSwrCache.isChecked = cfg.swrCacheEnabled
@@ -891,10 +915,13 @@ class SettingsFragment : Fragment() {
             val res = UpdateChecker.downloadAndPrepareApk(ctx, apkUrl)
             if (!isAdded) return@launch
             res.onSuccess { apkFile ->
-                try {
-                    startActivity(UpdateChecker.buildInstallIntent(requireContext(), apkFile))
-                } catch (e: Exception) {
-                    Toast.makeText(requireContext(), "Install launch failed: ${e.message}", Toast.LENGTH_LONG).show()
+                val ok = UpdateChecker.installApkSession(requireContext(), apkFile, silent = false)
+                if (!ok) {
+                    try {
+                        startActivity(UpdateChecker.buildInstallIntent(requireContext(), apkFile))
+                    } catch (e: Exception) {
+                        Toast.makeText(requireContext(), "Install launch failed: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
                 }
             }.onFailure { err ->
                 Toast.makeText(requireContext(), "Download failed: ${err.message}", Toast.LENGTH_LONG).show()
@@ -1987,7 +2014,8 @@ class SettingsFragment : Fragment() {
                 dec.onSuccess { plain ->
                     val res = app.configStore.importJson(plain)
                     if (res.isSuccess) {
-                        SyncScheduler.scheduleDaily(ctx, app.configStore.current.syncWifiOnly)
+                        SyncScheduler.scheduleDaily(ctx, app.configStore.current.syncWifiOnly, app.configStore.current.autoSyncListsEnabled)
+                        SyncScheduler.scheduleAppAutoUpdate(ctx, app.configStore.current.autoUpdateAppEnabled, app.configStore.current.syncWifiOnly)
                         NullShieldVpnService.reload(ctx)
                         Toast.makeText(ctx, "Encrypted backup restored!", Toast.LENGTH_LONG).show()
                     } else {
@@ -2031,7 +2059,9 @@ class SettingsFragment : Fragment() {
             bodyView = { binding.bodySecUpdates },
             rowsContainer = { binding.cardUpdatesBody },
             rows = listOf(
-                SettingsRowMeta("check_updates", "Check for Updates (GitHub)") { binding.rowCheckUpdates }
+                SettingsRowMeta("check_updates", "Check for Updates (GitHub)") { binding.rowCheckUpdates },
+                SettingsRowMeta("auto_update_app", "Silent 24h App Auto-Update") { binding.rowAutoUpdateApp },
+                SettingsRowMeta("auto_sync_lists", "Silent 24h Blocklist Auto-Sync") { binding.rowAutoSyncLists }
             )
         ),
         SettingsSectionMeta(

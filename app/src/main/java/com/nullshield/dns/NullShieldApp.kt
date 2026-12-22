@@ -134,7 +134,8 @@ class NullShieldApp : Application() {
             }
         }
 
-        SyncScheduler.scheduleDaily(this, configStore.current.syncWifiOnly)
+        SyncScheduler.scheduleDaily(this, configStore.current.syncWifiOnly, configStore.current.autoSyncListsEnabled)
+        SyncScheduler.scheduleAppAutoUpdate(this, configStore.current.autoUpdateAppEnabled, configStore.current.syncWifiOnly)
         VpnWatchdogScheduler.ensureScheduled(this)
     }
 

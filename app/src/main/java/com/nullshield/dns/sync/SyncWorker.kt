@@ -12,6 +12,7 @@ class SyncWorker(
 
     override suspend fun doWork(): Result {
         val app = applicationContext as? NullShieldApp ?: return Result.failure()
+        if (!app.configStore.current.autoSyncListsEnabled) return Result.success()
         val force = inputData.getBoolean(KEY_FORCE_RECOMPILE, false)
         val ok = app.listSyncManager.syncAll(forceRecompile = force)
         return if (ok) Result.success() else Result.retry()

@@ -709,6 +709,8 @@ class ConfigStore(private val context: Context) {
         obj.put("ipv6Enabled", cfg.ipv6Enabled)
         obj.put("autoStartOnBoot", cfg.autoStartOnBoot)
         obj.put("syncWifiOnly", cfg.syncWifiOnly)
+        obj.put("autoSyncListsEnabled", cfg.autoSyncListsEnabled)
+        obj.put("autoUpdateAppEnabled", cfg.autoUpdateAppEnabled)
         obj.put("autoPauseCaptivePortal", cfg.autoPauseCaptivePortal)
         obj.put("trustedWifiEnabled", cfg.trustedWifiEnabled)
         obj.put("showHomeBlockRate", cfg.showHomeBlockRate)
@@ -997,6 +999,8 @@ class ConfigStore(private val context: Context) {
             ipv6Enabled = obj.optBoolean("ipv6Enabled", true),
             autoStartOnBoot = obj.optBoolean("autoStartOnBoot", true),
             syncWifiOnly = obj.optBoolean("syncWifiOnly", true),
+            autoSyncListsEnabled = obj.optBoolean("autoSyncListsEnabled", true),
+            autoUpdateAppEnabled = obj.optBoolean("autoUpdateAppEnabled", true),
             autoPauseCaptivePortal = obj.optBoolean("autoPauseCaptivePortal", true),
             trustedWifiEnabled = obj.optBoolean("trustedWifiEnabled", false),
             trustedWifiSsids = trustedSsids,

@@ -461,6 +461,15 @@ class SiteAnalysisFragment : Fragment() {
         }
     }
 
+    fun handleBackPress(): Boolean {
+        if (!isAdded || !::reportScroll.isInitialized) return false
+        if (activeReport != null || reportScroll.visibility == View.VISIBLE || scanProgress.visibility == View.VISIBLE) {
+            showFeedView()
+            return true
+        }
+        return false
+    }
+
     private fun showFeedView() {
         scanJob?.cancel()
         activeReport = null

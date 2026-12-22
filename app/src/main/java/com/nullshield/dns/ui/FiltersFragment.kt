@@ -167,7 +167,9 @@ class FiltersFragment : Fragment() {
         binding.switchWifiOnly.setOnCheckedChangeListener { _, isChecked ->
             if (suppressUiListeners) return@setOnCheckedChangeListener
             app.configStore.update { it.copy(syncWifiOnly = isChecked) }
-            SyncScheduler.scheduleDaily(requireContext(), isChecked)
+            val cur = app.configStore.current
+            SyncScheduler.scheduleDaily(requireContext(), isChecked, cur.autoSyncListsEnabled)
+            SyncScheduler.scheduleAppAutoUpdate(requireContext(), cur.autoUpdateAppEnabled, isChecked)
         }
 
         binding.btnHealthCheck.setOnClickListener { runSourcesHealthCheck() }

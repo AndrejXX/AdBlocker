@@ -784,6 +784,8 @@ data class AppConfig(
     val ipv6Enabled: Boolean = true,
     val autoStartOnBoot: Boolean = true,
     val syncWifiOnly: Boolean = true,
+    val autoSyncListsEnabled: Boolean = true,
+    val autoUpdateAppEnabled: Boolean = true,
     val autoPauseCaptivePortal: Boolean = true,
     val trustedWifiEnabled: Boolean = false,
     val trustedWifiSsids: Set<String> = emptySet(),

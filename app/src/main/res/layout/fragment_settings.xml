@@ -24,6 +24,24 @@
                             <ImageView android:id="@+id/helpCheckUpdates" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:background="?attr/selectableItemBackgroundBorderless" android:clickable="true" android:contentDescription="Check updates help" android:focusable="true" android:padding="5dp" android:src="@drawable/ic_help_circle" />
                             <TextView style="@style/BaMonoCounter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:background="@drawable/bg_pill_neutral" android:paddingHorizontal="9dp" android:paddingVertical="4dp" android:tag="pill_accent" android:text="CHECK" android:textColor="@color/ba_green" android:textSize="10sp" android:textStyle="bold" />
                         </LinearLayout>
+                        <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="8dp" android:background="@color/ba_outline_subtle" android:tag="divider" />
+                        <LinearLayout android:id="@+id/rowAutoUpdateApp" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="4dp">
+                            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="primary" android:text="Silent 24h App Auto-Update" android:textColor="@color/ba_text_primary" android:textSize="13sp" />
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:tag="secondary" android:text="Auto-check &amp; install GitHub APK every 24h silently (no alerts)" android:textColor="@color/ba_text_secondary" android:textSize="11sp" />
+                            </LinearLayout>
+                            <ImageView android:id="@+id/helpAutoUpdateApp" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:background="?attr/selectableItemBackgroundBorderless" android:clickable="true" android:contentDescription="Help" android:focusable="true" android:padding="5dp" android:src="@drawable/ic_help_circle" />
+                            <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchAutoUpdateApp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" />
+                        </LinearLayout>
+                        <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="8dp" android:background="@color/ba_outline_subtle" android:tag="divider" />
+                        <LinearLayout android:id="@+id/rowAutoSyncLists" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="4dp">
+                            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="primary" android:text="Silent 24h Blocklist Auto-Sync" android:textColor="@color/ba_text_primary" android:textSize="13sp" />
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:tag="secondary" android:text="Update filter lists automatically every 24h in background" android:textColor="@color/ba_text_secondary" android:textSize="11sp" />
+                            </LinearLayout>
+                            <ImageView android:id="@+id/helpAutoSyncLists" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:background="?attr/selectableItemBackgroundBorderless" android:clickable="true" android:contentDescription="Help" android:focusable="true" android:padding="5dp" android:src="@drawable/ic_help_circle" />
+                            <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchAutoSyncLists" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" />
+                        </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
@@ -475,7 +493,7 @@
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
-        <TextView android:id="@+id/tvVersionFooter" style="@style/BaMonoCounter" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:gravity="center" android:tag="tertiary" android:text="NullShield v3.9.6 (47)" android:textColor="@color/ba_text_tertiary" android:textSize="11sp" />
+        <TextView android:id="@+id/tvVersionFooter" style="@style/BaMonoCounter" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:gravity="center" android:tag="tertiary" android:text="NullShield v3.10.0 (48)" android:textColor="@color/ba_text_tertiary" android:textSize="11sp" />
         <com.google.android.material.button.MaterialButton android:id="@+id/btnViewCrashLog" style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center_horizontal" android:text="View Last Crash Log" android:textColor="@color/ba_orange" android:textSize="11sp" android:visibility="gone" />
     </LinearLayout>
 </ScrollView>

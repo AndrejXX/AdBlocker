@@ -15,6 +15,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -40,6 +41,7 @@ class MainActivity : AppCompatActivity() {
         get() = application as NullShieldApp
 
     private var activeTabIndex = TAB_HOME
+    private val tabBackStack = ArrayDeque<Int>()
     private var currentTheme: AppThemeSpec = AppThemeCatalog.byId(AppThemeCatalog.DEFAULT_THEME_ID)
     private var isUnlockedThisSession = false
     private var lastBackgroundMs = 0L
@@ -125,6 +127,33 @@ class MainActivity : AppCompatActivity() {
                 navigateToTab(index)
             }
         }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (binding.zoomContainer.isZoomed()) {
+                    binding.zoomContainer.resetZoom(animate = true)
+                    return
+                }
+                if (activeTabIndex == TAB_SITE) {
+                    val siteFrag = supportFragmentManager.findFragmentByTag(tagForIndex(TAB_SITE)) as? SiteAnalysisFragment
+                    if (siteFrag?.handleBackPress() == true) {
+                        return
+                    }
+                }
+                while (tabBackStack.isNotEmpty()) {
+                    val prevTab = tabBackStack.removeLast()
+                    if (prevTab != activeTabIndex) {
+                        navigateToTab(prevTab, recordHistory = false)
+                        return
+                    }
+                }
+                if (activeTabIndex != TAB_HOME) {
+                    navigateToTab(TAB_HOME, recordHistory = false)
+                    return
+                }
+                // Reached the root (Home): stay inside the app, never exit on Back.
+            }
+        })
 
         binding.btnUnlockNow.setOnClickListener {
             triggerAppLockPrompt()
@@ -291,11 +320,24 @@ class MainActivity : AppCompatActivity() {
             ?.analyzeExternalUrl(sharedUrlOrText)
     }
 
-    fun navigateToTab(index: Int) {
+    fun navigateToTab(index: Int, recordHistory: Boolean = true) {
         if (index !in 0..5) return
         if (index == activeTabIndex) {
             positionCapsuleIndicator(index, animate = false)
             return
+        }
+        if (binding.zoomContainer.isZoomed()) {
+            binding.zoomContainer.resetZoom(animate = false)
+        }
+        if (recordHistory) {
+            if (index == TAB_HOME) {
+                tabBackStack.clear()
+            } else {
+                if (tabBackStack.lastOrNull() != activeTabIndex) {
+                    tabBackStack.addLast(activeTabIndex)
+                    while (tabBackStack.size > 20) tabBackStack.removeFirst()
+                }
+            }
         }
         val fm = supportFragmentManager
         val tx = fm.beginTransaction()
