@@ -289,6 +289,7 @@ class SiteAnalysisFragment : Fragment() {
         // ======================================================================
         containerFeed = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         feedScroll = ScrollView(ctx).apply {
+            isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             addView(containerFeed)
         }
@@ -339,6 +340,7 @@ class SiteAnalysisFragment : Fragment() {
 
         containerReport = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         reportScroll = ScrollView(ctx).apply {
+            isVerticalScrollBarEnabled = false
             visibility = View.GONE
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             addView(containerReport)

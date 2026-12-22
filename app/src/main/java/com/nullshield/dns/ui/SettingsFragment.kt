@@ -2023,6 +2023,18 @@ class SettingsFragment : Fragment() {
 
     private fun buildSettingsCatalog(): List<SettingsSectionMeta> = listOf(
         SettingsSectionMeta(
+            key = "updates",
+            title = "App Updates (GitHub)",
+            sectionView = { binding.secUpdates },
+            headerView = { binding.hdrSecUpdates },
+            chevronView = { binding.tvToggleSecUpdates },
+            bodyView = { binding.bodySecUpdates },
+            rowsContainer = { binding.cardUpdatesBody },
+            rows = listOf(
+                SettingsRowMeta("check_updates", "Check for Updates (GitHub)") { binding.rowCheckUpdates }
+            )
+        ),
+        SettingsSectionMeta(
             key = "appearance",
             title = "Appearance & Themes",
             sectionView = { binding.secAppearance },
@@ -2118,7 +2130,6 @@ class SettingsFragment : Fragment() {
                 SettingsRowMeta("domain_tester", "Domain / Site Analyzer") { binding.rowDomainTester },
                 SettingsRowMeta("clear_cache", "Clear DNS Cache") { binding.rowClearCache },
                 SettingsRowMeta("reset_stats", "Reset Statistics") { binding.rowResetStats },
-                SettingsRowMeta("check_updates", "Check for Updates (GitHub)") { binding.rowCheckUpdates },
                 SettingsRowMeta("automation", "Tasker / MacroDroid Intents") { binding.rowAutomationIntents }
             )
         ),
@@ -2157,7 +2168,10 @@ class SettingsFragment : Fragment() {
     private fun resolvedSectionKeys(cfg: AppConfig, catalog: List<SettingsSectionMeta>): List<String> {
         val defaultKeys = catalog.map { it.key }
         val custom = cfg.settingsSectionOrder.filter { it in defaultKeys }
-        return custom + defaultKeys.filterNot { it in custom }
+        val missing = defaultKeys.filterNot { it in custom }
+        val updatesFirst = if ("updates" in missing) listOf("updates") else emptyList()
+        val otherMissing = missing.filterNot { it == "updates" }
+        return updatesFirst + custom + otherMissing
     }
 
     private fun resolvedRowKeys(cfg: AppConfig, sec: SettingsSectionMeta): List<String> {
@@ -2311,7 +2325,7 @@ class SettingsFragment : Fragment() {
                 title = "Sections: Reorder, Show/Hide & Fold",
                 subtitle = "$hiddenSecs hidden · ${cfg.collapsedSettingsSections.size} collapsed",
                 description = "Move entire sections up/down, hide unused sections, or fold cards",
-                topBadge = "6 SECS",
+                topBadge = "7 SECS",
                 topBadgeHighlight = true
             ),
             StyledOptionItem(

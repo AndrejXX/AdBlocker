@@ -2,6 +2,7 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/homeScrollRoot"
+    android:scrollbars="none"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/ba_bg"
@@ -471,8 +472,8 @@
 
             <com.nullshield.dns.ui.widget.PowerShieldView
                 android:id="@+id/powerShieldView"
-                android:layout_width="178dp"
-                android:layout_height="178dp"
+                android:layout_width="224dp"
+                android:layout_height="224dp"
                 android:clickable="true"
                 android:contentDescription="Toggle Protection"
                 android:focusable="true" />
@@ -1208,52 +1209,6 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Live DNS Latency Sparkline Card -->
-        <LinearLayout
-            android:id="@+id/cardLatencySparkline"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:background="@drawable/bg_ba_card"
-            android:orientation="vertical"
-            android:padding="12dp"
-            android:tag="card">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:tag="title"
-                    android:text="Live DNS Latency (Last 50)"
-                    android:textColor="@color/ba_text_primary"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvLatencyStats"
-                    style="@style/BaMonoCounter"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:tag="info"
-                    android:text="-- ms avg"
-                    android:textColor="@color/ba_blue"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <com.nullshield.dns.ui.widget.LatencySparklineView
-                android:id="@+id/latencySparklineView"
-                android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:layout_marginTop="6dp" />
-        </LinearLayout>
-
                 <!-- Weekly Privacy Digest & Screen-Off Tracker Card -->
         <LinearLayout
             android:id="@+id/cardWeeklyDigest"
@@ -1399,6 +1354,53 @@
                 android:textColor="@color/ba_text_tertiary"
                 android:textSize="12sp" />
         </LinearLayout>
+
+        <!-- Live DNS Latency Sparkline Card -->
+        <LinearLayout
+            android:id="@+id/cardLatencySparkline"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_ba_card"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:tag="card">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:tag="title"
+                    android:text="Live DNS Latency (Last 50)"
+                    android:textColor="@color/ba_text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvLatencyStats"
+                    style="@style/BaMonoCounter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:tag="info"
+                    android:text="-- ms avg"
+                    android:textColor="@color/ba_blue"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <com.nullshield.dns.ui.widget.LatencySparklineView
+                android:id="@+id/latencySparklineView"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="6dp" />
+        </LinearLayout>
+
 
         <!-- Recent Blocked Card -->
         <LinearLayout

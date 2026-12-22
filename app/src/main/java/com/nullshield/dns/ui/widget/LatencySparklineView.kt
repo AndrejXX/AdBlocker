@@ -71,19 +71,20 @@ class LatencySparklineView @JvmOverloads constructor(
         fillPath.lineTo(lastX, h)
         fillPath.close()
 
+        val iceBlue = if (theme.isLight) 0xFF0284C7.toInt() else 0xFF38BDF8.toInt()
         fillPaint.shader = LinearGradient(
             0f, 0f, 0f, h,
-            ColorUtils.setAlphaComponent(theme.info, 85),
-            ColorUtils.setAlphaComponent(theme.info, 0),
+            ColorUtils.setAlphaComponent(iceBlue, if (theme.isLight) 65 else 90),
+            ColorUtils.setAlphaComponent(iceBlue, 0),
             Shader.TileMode.CLAMP
         )
         canvas.drawPath(fillPath, fillPaint)
 
-        linePaint.strokeWidth = 2f * dp
-        linePaint.color = theme.info
+        linePaint.strokeWidth = 2.2f * dp
+        linePaint.color = iceBlue
         canvas.drawPath(linePath, linePaint)
 
-        dotPaint.color = theme.accent
-        canvas.drawCircle(lastX, lastY, 3f * dp, dotPaint)
+        dotPaint.color = iceBlue
+        canvas.drawCircle(lastX, lastY, 3.2f * dp, dotPaint)
     }
 }

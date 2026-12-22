@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/settingsScrollRoot" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/ba_bg" android:clipToPadding="false" android:paddingBottom="96dp">
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/settingsScrollRoot" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/ba_bg" android:clipToPadding="false" android:paddingBottom="96dp" android:scrollbars="none">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="16dp" android:paddingTop="14dp">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
             <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="title" android:text="Settings" android:textColor="@color/ba_text_primary" android:textSize="20sp" android:textStyle="bold" />
@@ -9,6 +9,24 @@
         </LinearLayout>
         <EditText android:id="@+id/etSearchSettings" android:layout_width="match_parent" android:layout_height="38dp" android:layout_marginTop="10dp" android:background="@drawable/bg_ba_input" android:hint="Search all settings…" android:imeOptions="actionSearch" android:inputType="textNoSuggestions" android:paddingHorizontal="12dp" android:singleLine="true" android:textColor="@color/ba_text_primary" android:textColorHint="@color/ba_text_tertiary" android:textSize="12sp" />
         <LinearLayout android:id="@+id/settingsSectionsContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+            <LinearLayout android:id="@+id/secUpdates" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:orientation="vertical">
+                <LinearLayout android:id="@+id/hdrSecUpdates" android:layout_width="match_parent" android:layout_height="wrap_content" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="2dp">
+                    <TextView style="@style/BaSectionHeader" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="section" android:text="UPDATES" />
+                    <TextView android:id="@+id/tvToggleSecUpdates" style="@style/BaMonoCounter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingHorizontal="6dp" android:tag="tertiary" android:text="▾" android:textColor="@color/ba_text_tertiary" android:textSize="12sp" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/bodySecUpdates" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                    <LinearLayout android:id="@+id/cardUpdatesBody" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:background="@drawable/bg_ba_card" android:orientation="vertical" android:padding="14dp" android:tag="card">
+                        <LinearLayout android:id="@+id/rowCheckUpdates" android:layout_width="match_parent" android:layout_height="wrap_content" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="6dp">
+                            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="primary" android:text="@string/check_updates_label" android:textColor="@color/ba_text_primary" android:textSize="13sp" />
+                                <TextView android:id="@+id/tvUpdateRepoSubtitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:tag="secondary" android:text="GitHub Releases · AndrejXX/AdBlocker" android:textColor="@color/ba_text_secondary" android:textSize="11sp" />
+                            </LinearLayout>
+                            <ImageView android:id="@+id/helpCheckUpdates" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:background="?attr/selectableItemBackgroundBorderless" android:clickable="true" android:contentDescription="Check updates help" android:focusable="true" android:padding="5dp" android:src="@drawable/ic_help_circle" />
+                            <TextView style="@style/BaMonoCounter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:background="@drawable/bg_pill_neutral" android:paddingHorizontal="9dp" android:paddingVertical="4dp" android:tag="pill_accent" android:text="CHECK" android:textColor="@color/ba_green" android:textSize="10sp" android:textStyle="bold" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
             <LinearLayout android:id="@+id/secAppearance" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:orientation="vertical">
                 <LinearLayout android:id="@+id/hdrSecAppearance" android:layout_width="match_parent" android:layout_height="wrap_content" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="2dp">
                     <TextView style="@style/BaSectionHeader" android:layout_width="0dp" android:layout_height="wrap_content" android:tag="section" android:text="@string/section_appearance" android:layout_weight="1" />
@@ -34,7 +52,7 @@
                             <com.nullshield.dns.ui.widget.PowerShieldView android:id="@+id/previewPowerButtonStyle" android:layout_width="42dp" android:layout_height="42dp" android:layout_marginEnd="10dp" />
                             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
                                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="primary" android:text="@string/power_button_style_label" android:textColor="@color/ba_text_primary" android:textSize="13sp" android:textStyle="bold" />
-                                <TextView android:id="@+id/tvCurrentButtonStyleName" style="@style/BaMonoCounter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:tag="accent" android:text="1. Cyber Radar HUD" android:textColor="@color/ba_green" android:textSize="11sp" />
+                                <TextView android:id="@+id/tvCurrentButtonStyleName" style="@style/BaMonoCounter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:tag="accent" android:text="1. Titan Core Armor" android:textColor="@color/ba_green" android:textSize="11sp" />
                             </LinearLayout>
                             <ImageView android:id="@+id/helpPowerButtonStyle" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:background="?attr/selectableItemBackgroundBorderless" android:clickable="true" android:contentDescription="Power button animation help" android:focusable="true" android:padding="5dp" android:src="@drawable/ic_help_circle" />
                             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:tag="secondary" android:text="CHOOSE" android:textColor="@color/ba_text_secondary" android:textSize="11sp" android:textStyle="bold" />
@@ -416,15 +434,6 @@
                             <TextView style="@style/BaMonoCounter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:background="@drawable/bg_pill_neutral" android:paddingHorizontal="9dp" android:paddingVertical="4dp" android:tag="pill_danger" android:text="RESET" android:textColor="@color/ba_danger" android:textSize="10sp" android:textStyle="bold" />
                         </LinearLayout>
                         <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="8dp" android:background="@color/ba_outline_subtle" android:tag="divider" />
-                        <LinearLayout android:id="@+id/rowCheckUpdates" android:layout_width="match_parent" android:layout_height="wrap_content" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="6dp">
-                            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="primary" android:text="@string/check_updates_label" android:textColor="@color/ba_text_primary" android:textSize="13sp" />
-                                <TextView android:id="@+id/tvUpdateRepoSubtitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:tag="secondary" android:text="GitHub Releases · AndrejXX/AdBlocker" android:textColor="@color/ba_text_secondary" android:textSize="11sp" />
-                            </LinearLayout>
-                            <ImageView android:id="@+id/helpCheckUpdates" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:background="?attr/selectableItemBackgroundBorderless" android:clickable="true" android:contentDescription="Check updates help" android:focusable="true" android:padding="5dp" android:src="@drawable/ic_help_circle" />
-                            <TextView style="@style/BaMonoCounter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:background="@drawable/bg_pill_neutral" android:paddingHorizontal="9dp" android:paddingVertical="4dp" android:tag="pill_accent" android:text="CHECK" android:textColor="@color/ba_green" android:textSize="10sp" android:textStyle="bold" />
-                        </LinearLayout>
-                        <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="8dp" android:background="@color/ba_outline_subtle" android:tag="divider" />
                         <LinearLayout android:id="@+id/rowAutomationIntents" android:layout_width="match_parent" android:layout_height="wrap_content" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="6dp">
                             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
                                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="primary" android:text="@string/automation_intents_label" android:textColor="@color/ba_text_primary" android:textSize="13sp" />
@@ -466,7 +475,7 @@
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
-        <TextView android:id="@+id/tvVersionFooter" style="@style/BaMonoCounter" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:gravity="center" android:tag="tertiary" android:text="NullShield v3.9.0 (41)" android:textColor="@color/ba_text_tertiary" android:textSize="11sp" />
+        <TextView android:id="@+id/tvVersionFooter" style="@style/BaMonoCounter" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:gravity="center" android:tag="tertiary" android:text="NullShield v3.9.1 (42)" android:textColor="@color/ba_text_tertiary" android:textSize="11sp" />
         <com.google.android.material.button.MaterialButton android:id="@+id/btnViewCrashLog" style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center_horizontal" android:text="View Last Crash Log" android:textColor="@color/ba_orange" android:textSize="11sp" android:visibility="gone" />
     </LinearLayout>
 </ScrollView>

@@ -32,7 +32,7 @@ class PowerShieldView @JvmOverloads constructor(
     private var theme: AppThemeSpec = AppThemeCatalog.byId(AppThemeCatalog.DEFAULT_THEME_ID)
     private var ringColor: Int = theme.accent
     private var isProtected: Boolean = false
-    private var buttonStyle: PowerButtonStyle = PowerButtonStyle.CYBER_RADAR
+    private var buttonStyle: PowerButtonStyle = PowerButtonStyle.TITAN_CORE
     private var buttonSpeed: PowerButtonSpeed = PowerButtonSpeed.NORMAL
     private var buttonIcon: PowerButtonIcon = PowerButtonIcon.POWER
     private var animPhase: Float = 0f
@@ -157,6 +157,10 @@ class PowerShieldView @JvmOverloads constructor(
         return (sin(((animPhase * cycles + offset) * 2.0 * PI)).toFloat() * 0.5f + 0.5f)
     }
 
+    private fun monoShadeDark(): Int = ColorUtils.blendARGB(ringColor, Color.BLACK, if (theme.isLight) 0.18f else 0.36f)
+    private fun monoShadeSoft(): Int = ColorUtils.blendARGB(ringColor, Color.BLACK, if (theme.isLight) 0.10f else 0.20f)
+    private fun monoShadeBright(): Int = ColorUtils.blendARGB(ringColor, Color.WHITE, if (theme.isLight) 0.08f else 0.22f)
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
@@ -168,7 +172,7 @@ class PowerShieldView @JvmOverloads constructor(
         val maxR = min(w, h) / 2f - 4f
         if (maxR <= 0f) return
         val dp = resources.displayMetrics.density
-        val scale = (maxR / (76f * dp)).coerceIn(0.38f, 1.35f)
+        val scale = (maxR / (72f * dp)).coerceIn(0.40f, 1.58f)
 
         // Reset shared paint states
         strokePaint.pathEffect = null
@@ -177,6 +181,7 @@ class PowerShieldView @JvmOverloads constructor(
         fillPaint.shader = null
 
         when (buttonStyle) {
+            PowerButtonStyle.TITAN_CORE -> drawTitanCore(canvas, cx, cy, maxR, dp * scale)
             PowerButtonStyle.CYBER_RADAR -> drawCyberRadar(canvas, cx, cy, maxR, dp * scale)
             PowerButtonStyle.PLASMA_PULSE -> drawPlasmaPulse(canvas, cx, cy, maxR, dp * scale)
             PowerButtonStyle.ORBITAL_SATELLITES -> drawOrbitalSatellites(canvas, cx, cy, maxR, dp * scale)
@@ -212,7 +217,7 @@ class PowerShieldView @JvmOverloads constructor(
             canvas.drawArc(arcRect, -90f, 360f * countdownFraction, false, strokePaint)
         }
 
-        drawPowerGlyph(canvas, cx, cy, maxR * 0.24f, dp * scale)
+        drawPowerGlyph(canvas, cx, cy, maxR * 0.255f, dp * scale)
     }
 
     private fun drawCoreDisc(c: Canvas, cx: Float, cy: Float, coreR: Float, borderDp: Float) {
@@ -220,17 +225,120 @@ class PowerShieldView @JvmOverloads constructor(
         fillPaint.color = theme.surface
         c.drawCircle(cx, cy, coreR, fillPaint)
 
+        fillPaint.shader = RadialGradient(
+            cx, cy, coreR,
+            intArrayOf(
+                ColorUtils.setAlphaComponent(ringColor, if (isProtected) 58 else 22),
+                ColorUtils.setAlphaComponent(monoShadeDark(), if (isProtected) 28 else 8),
+                Color.TRANSPARENT
+            ),
+            floatArrayOf(0f, 0.65f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawCircle(cx, cy, coreR, fillPaint)
+        fillPaint.shader = null
+
         strokePaint.pathEffect = null
         strokePaint.shader = null
-        strokePaint.strokeWidth = borderDp
+        strokePaint.strokeWidth = borderDp * 1.25f
         strokePaint.color = ringColor
         c.drawCircle(cx, cy, coreR, strokePaint)
+    }
+
+    // 1. Titan Core Armor (Ultra-massive monochromatic armored shield)
+    private fun drawTitanCore(c: Canvas, cx: Float, cy: Float, r: Float, dp: Float) {
+        val breath = 0.96f + wave01(1f) * 0.04f
+
+        fillPaint.shader = RadialGradient(
+            cx, cy, r * 1.02f,
+            intArrayOf(
+                ColorUtils.setAlphaComponent(ringColor, if (isProtected) 80 else 28),
+                ColorUtils.setAlphaComponent(monoShadeDark(), if (isProtected) 48 else 14),
+                Color.TRANSPARENT
+            ),
+            floatArrayOf(0.28f, 0.72f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawCircle(cx, cy, r * 1.02f, fillPaint)
+        fillPaint.shader = null
+
+        strokePaint.strokeWidth = 1.4f * dp
+        strokePaint.color = ColorUtils.setAlphaComponent(monoShadeSoft(), 135)
+        c.drawCircle(cx, cy, r * 0.97f, strokePaint)
+
+        val rotOuter = if (isProtected) animPhase * 360f else 0f
+        c.save()
+        c.rotate(rotOuter * 0.5f, cx, cy)
+        strokePaint.strokeCap = Paint.Cap.BUTT
+        strokePaint.strokeWidth = 5.4f * dp
+        strokePaint.color = ColorUtils.setAlphaComponent(ringColor, 220)
+        arcRect.set(cx - r * 0.91f, cy - r * 0.91f, cx + r * 0.91f, cy + r * 0.91f)
+        for (startDeg in intArrayOf(-30, 60, 150, 240)) {
+            c.drawArc(arcRect, startDeg.toFloat(), 58f, false, strokePaint)
+        }
+        strokePaint.strokeWidth = 2.6f * dp
+        strokePaint.color = ColorUtils.setAlphaComponent(monoShadeDark(), 195)
+        for (startDeg in intArrayOf(34, 124, 214, 304)) {
+            c.drawArc(arcRect, startDeg.toFloat(), 20f, false, strokePaint)
+        }
+        c.restore()
+
+        for (i in 0 until 60) {
+            val angle = Math.toRadians(i * 6.0)
+            val isMajor = (i % 5 == 0)
+            val inner = if (isMajor) r * 0.755f else r * 0.79f
+            val outer = r * 0.845f
+            strokePaint.strokeWidth = if (isMajor) 1.9f * dp else 1.0f * dp
+            strokePaint.color = ColorUtils.setAlphaComponent(
+                if (isMajor) monoShadeBright() else monoShadeSoft(),
+                if (isMajor) 205 else 120
+            )
+            c.drawLine(
+                cx + (cos(angle) * inner).toFloat(),
+                cy + (sin(angle) * inner).toFloat(),
+                cx + (cos(angle) * outer).toFloat(),
+                cy + (sin(angle) * outer).toFloat(),
+                strokePaint
+            )
+        }
+
+        c.save()
+        c.rotate(-rotOuter, cx, cy)
+        strokePaint.strokeWidth = 3.8f * dp
+        strokePaint.color = ColorUtils.setAlphaComponent(monoShadeSoft(), 215)
+        arcRect.set(cx - r * 0.695f, cy - r * 0.695f, cx + r * 0.695f, cy + r * 0.695f)
+        for (startDeg in intArrayOf(0, 120, 240)) {
+            c.drawArc(arcRect, startDeg.toFloat(), 84f, false, strokePaint)
+        }
+        c.restore()
+
+        if (isProtected) {
+            c.save()
+            c.rotate(rotOuter, cx, cy)
+            fillPaint.shader = SweepGradient(
+                cx, cy,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    Color.TRANSPARENT,
+                    ColorUtils.setAlphaComponent(ringColor, 115)
+                ),
+                floatArrayOf(0f, 0.74f, 1f)
+            )
+            c.drawCircle(cx, cy, r * 0.84f, fillPaint)
+            fillPaint.shader = null
+            c.restore()
+        }
+
+        drawCoreDisc(c, cx, cy, r * 0.56f * breath, 3.8f * dp)
+        strokePaint.strokeWidth = 1.6f * dp
+        strokePaint.color = ColorUtils.setAlphaComponent(monoShadeBright(), 150)
+        c.drawCircle(cx, cy, r * 0.62f * breath, strokePaint)
     }
 
     // 1. Cyber Radar HUD
     private fun drawCyberRadar(c: Canvas, cx: Float, cy: Float, r: Float, dp: Float) {
         strokePaint.strokeWidth = 2f * dp
-        strokePaint.color = ColorUtils.setAlphaComponent(theme.accentSecondary, 120)
+        strokePaint.color = ColorUtils.setAlphaComponent(monoShadeSoft(), 120)
         arcRect.set(cx - r * 0.94f, cy - r * 0.94f, cx + r * 0.94f, cy + r * 0.94f)
         for (startDeg in intArrayOf(15, 105, 195, 285)) {
             c.drawArc(arcRect, startDeg.toFloat(), 60f, false, strokePaint)
@@ -266,7 +374,7 @@ class PowerShieldView @JvmOverloads constructor(
 
         drawCoreDisc(c, cx, cy, r * 0.58f, 3f * dp)
         strokePaint.strokeWidth = 1.2f * dp
-        strokePaint.color = ColorUtils.setAlphaComponent(theme.accentSecondary, 150)
+        strokePaint.color = ColorUtils.setAlphaComponent(monoShadeSoft(), 150)
         c.drawCircle(cx, cy, r * 0.67f, strokePaint)
     }
 
@@ -277,7 +385,7 @@ class PowerShieldView @JvmOverloads constructor(
             cx, cy, r * glow,
             intArrayOf(
                 ColorUtils.setAlphaComponent(ringColor, if (isProtected) 125 else 45),
-                ColorUtils.setAlphaComponent(theme.accentSecondary, if (isProtected) 55 else 15),
+                ColorUtils.setAlphaComponent(monoShadeSoft(), if (isProtected) 55 else 15),
                 Color.TRANSPARENT
             ),
             floatArrayOf(0.3f, 0.68f, 1f),
@@ -337,9 +445,9 @@ class PowerShieldView @JvmOverloads constructor(
         val ix = cx + (cos(radIn) * r * 0.74f).toFloat()
         val iy = cy + (sin(radIn) * r * 0.74f).toFloat()
         arcRect.set(cx - r * 0.74f, cy - r * 0.74f, cx + r * 0.74f, cy + r * 0.74f)
-        strokePaint.color = ColorUtils.setAlphaComponent(theme.accentSecondary, 160)
+        strokePaint.color = ColorUtils.setAlphaComponent(monoShadeSoft(), 160)
         c.drawArc(arcRect, degInner, 45f, false, strokePaint)
-        dotPaint.color = theme.accentSecondary
+        dotPaint.color = monoShadeSoft()
         c.drawCircle(ix, iy, 3.6f * dp, dotPaint)
 
         drawCoreDisc(c, cx, cy, r * 0.57f, 2.8f * dp)
@@ -370,7 +478,7 @@ class PowerShieldView @JvmOverloads constructor(
 
         drawPolygonPath(cx, cy, r * 0.77f, 6, rotInner)
         strokePaint.strokeWidth = 1.6f * dp
-        strokePaint.color = ColorUtils.setAlphaComponent(theme.accentSecondary, 145)
+        strokePaint.color = ColorUtils.setAlphaComponent(monoShadeSoft(), 145)
         c.drawPath(workPath, strokePaint)
 
         drawCoreDisc(c, cx, cy, r * 0.56f, 3f * dp)
@@ -392,7 +500,7 @@ class PowerShieldView @JvmOverloads constructor(
             }
             val inner = r * 0.68f
             val outer = r * (0.72f + 0.24f * hFactor)
-            strokePaint.color = if (i % 4 == 0) theme.accentSecondary else ColorUtils.setAlphaComponent(ringColor, (130 + hFactor * 125).toInt().coerceIn(80, 255))
+            strokePaint.color = if (i % 4 == 0) monoShadeSoft() else ColorUtils.setAlphaComponent(ringColor, (130 + hFactor * 125).toInt().coerceIn(80, 255))
             c.drawLine(
                 cx + (cos(angle) * inner).toFloat(),
                 cy + (sin(angle) * inner).toFloat(),
@@ -415,7 +523,7 @@ class PowerShieldView @JvmOverloads constructor(
             arcRect.set(cx - rx, cy - ry, cx + rx, cy + ry)
             strokePaint.strokeWidth = 1.6f * dp
             strokePaint.color = ColorUtils.setAlphaComponent(
-                if (orbit == 1) theme.accentSecondary else ringColor,
+                if (orbit == 1) monoShadeSoft() else ringColor,
                 145
             )
             c.drawOval(arcRect, strokePaint)
@@ -423,7 +531,7 @@ class PowerShieldView @JvmOverloads constructor(
             val eAngle = ((if (isProtected) animPhase * 2f else 0.15f) + orbit * 0.33f) * 2.0 * PI
             val ex = cx + (cos(eAngle) * rx).toFloat()
             val ey = cy + (sin(eAngle) * ry).toFloat()
-            dotPaint.color = if (orbit == 1) theme.accentSecondary else ringColor
+            dotPaint.color = if (orbit == 1) monoShadeSoft() else ringColor
             c.drawCircle(ex, ey, 3.8f * dp, dotPaint)
             c.restore()
         }
@@ -452,7 +560,7 @@ class PowerShieldView @JvmOverloads constructor(
             val rad = frac * 2.0 * PI
             val wave = if (isProtected) (sin((frac + animPhase) * 2.0 * PI).toFloat() * 0.5f + 0.5f) else 0.25f
             val dotR = (1.3f + wave * 1.6f) * dp
-            dotPaint.color = ColorUtils.setAlphaComponent(theme.accentSecondary, (60 + wave * 175).toInt())
+            dotPaint.color = ColorUtils.setAlphaComponent(monoShadeSoft(), (60 + wave * 175).toInt())
             c.drawCircle(
                 cx + (cos(rad) * r * 0.74f).toFloat(),
                 cy + (sin(rad) * r * 0.74f).toFloat(),
@@ -484,7 +592,7 @@ class PowerShieldView @JvmOverloads constructor(
             }
             strokePaint.strokeWidth = 2.4f * dp
             strokePaint.color = ColorUtils.setAlphaComponent(
-                if (a % 2 == 0) ringColor else theme.accentSecondary,
+                if (a % 2 == 0) ringColor else monoShadeSoft(),
                 if (isProtected) 185 else 95
             )
             c.drawPath(workPath, strokePaint)
@@ -511,7 +619,7 @@ class PowerShieldView @JvmOverloads constructor(
         c.drawArc(arcRect, d1 + 180f, 110f, false, strokePaint)
 
         strokePaint.strokeWidth = 2.2f * dp
-        strokePaint.color = ColorUtils.setAlphaComponent(theme.accentSecondary, 185)
+        strokePaint.color = ColorUtils.setAlphaComponent(monoShadeSoft(), 185)
         arcRect.set(cx - r2, cy - r2, cx + r2, cy + r2)
         c.drawArc(arcRect, d2, 95f, false, strokePaint)
         c.drawArc(arcRect, d2 + 120f, 95f, false, strokePaint)
@@ -555,12 +663,12 @@ class PowerShieldView @JvmOverloads constructor(
             // Expanding ping ring
             val pingR = r * (0.58f + animPhase * 0.36f)
             strokePaint.strokeWidth = 1.8f * dp
-            strokePaint.color = ColorUtils.setAlphaComponent(theme.accentSecondary, ((1f - animPhase) * 200).toInt())
+            strokePaint.color = ColorUtils.setAlphaComponent(monoShadeSoft(), ((1f - animPhase) * 200).toInt())
             c.drawCircle(cx, cy, pingR, strokePaint)
 
             // Echo blips
             val blipAlpha = (wave01(2f) * 220).toInt()
-            dotPaint.color = ColorUtils.setAlphaComponent(theme.accentSecondary, blipAlpha)
+            dotPaint.color = ColorUtils.setAlphaComponent(monoShadeSoft(), blipAlpha)
             c.drawCircle(cx + r * 0.58f, cy - r * 0.48f, 3.2f * dp, dotPaint)
             c.drawCircle(cx - r * 0.62f, cy + r * 0.42f, 2.8f * dp, dotPaint)
         }
@@ -596,7 +704,7 @@ class PowerShieldView @JvmOverloads constructor(
         strokePaint.strokeWidth = 3.2f * dp
         strokePaint.shader = SweepGradient(
             cx, cy,
-            intArrayOf(Color.TRANSPARENT, ColorUtils.setAlphaComponent(theme.accentSecondary, 60), theme.accentSecondary),
+            intArrayOf(Color.TRANSPARENT, ColorUtils.setAlphaComponent(monoShadeSoft(), 60), monoShadeSoft()),
             floatArrayOf(0f, 0.60f, 1f)
         )
         c.drawCircle(cx, cy, r * 0.74f, strokePaint)
@@ -624,7 +732,7 @@ class PowerShieldView @JvmOverloads constructor(
             val rad = Math.toRadians(deg.toDouble())
             val isLit = i < litCount
             strokePaint.color = when {
-                isLit && i >= totalTicks - 5 -> theme.danger
+                isLit && i >= totalTicks - 5 -> monoShadeBright()
                 isLit -> ringColor
                 else -> ColorUtils.setAlphaComponent(theme.textTertiary, 85)
             }
@@ -649,7 +757,7 @@ class PowerShieldView @JvmOverloads constructor(
             cx, cy, r * glowScale,
             intArrayOf(
                 ColorUtils.setAlphaComponent(ringColor, if (isProtected) 150 else 50),
-                ColorUtils.setAlphaComponent(theme.accentSecondary, if (isProtected) 70 else 18),
+                ColorUtils.setAlphaComponent(monoShadeSoft(), if (isProtected) 70 else 18),
                 Color.TRANSPARENT
             ),
             floatArrayOf(0.32f, 0.70f, 1f),
@@ -666,7 +774,7 @@ class PowerShieldView @JvmOverloads constructor(
             val sx = cx + (cos(baseAngle) * dist).toFloat()
             val sy = cy + (sin(baseAngle) * dist).toFloat()
             dotPaint.color = ColorUtils.setAlphaComponent(
-                if (i % 2 == 0) ringColor else theme.accentSecondary,
+                if (i % 2 == 0) ringColor else monoShadeSoft(),
                 if (isProtected) (110 + bob * 130).toInt() else 75
             )
             c.drawCircle(sx, sy, (2.2f + bob * 2f) * dp, dotPaint)
@@ -701,13 +809,13 @@ class PowerShieldView @JvmOverloads constructor(
             if (isProtected) {
                 val p = (animPhase * 2f + i * 0.125f) % 1f
                 val dist = r * (0.62f + p * 0.27f)
-                dotPaint.color = if (i % 2 == 0) ringColor else theme.accentSecondary
+                dotPaint.color = if (i % 2 == 0) ringColor else monoShadeSoft()
                 c.drawCircle(cx + cosA * dist, cy + sinA * dist, 3.2f * dp, dotPaint)
             }
         }
 
         strokePaint.strokeWidth = 1.2f * dp
-        strokePaint.color = ColorUtils.setAlphaComponent(theme.accentSecondary, 110)
+        strokePaint.color = ColorUtils.setAlphaComponent(monoShadeSoft(), 110)
         c.drawCircle(cx, cy, r * 0.76f, strokePaint)
 
         drawCoreDisc(c, cx, cy, r * 0.58f, 3f * dp)
@@ -719,8 +827,8 @@ class PowerShieldView @JvmOverloads constructor(
         c.save()
         c.rotate(rot, cx, cy)
         val c1 = ringColor
-        val c2 = theme.accentSecondary
-        val c3 = theme.info
+        val c2 = monoShadeSoft()
+        val c3 = monoShadeBright()
         fillPaint.shader = SweepGradient(
             cx, cy,
             intArrayOf(
@@ -760,7 +868,7 @@ class PowerShieldView @JvmOverloads constructor(
         val lockOffset = if (isProtected) (wave01(2f) * r * 0.05f) else 0f
         strokePaint.strokeWidth = 2.4f * dp
         strokePaint.strokeCap = Paint.Cap.ROUND
-        strokePaint.color = theme.accentSecondary
+        strokePaint.color = monoShadeSoft()
         for (i in 0 until 4) {
             c.save()
             c.rotate(i * 90f, cx, cy)
@@ -798,7 +906,7 @@ class PowerShieldView @JvmOverloads constructor(
             workPath.close()
             strokePaint.strokeWidth = if (layer == 0) 2.4f * dp else 1.6f * dp
             strokePaint.color = ColorUtils.setAlphaComponent(
-                if (layer == 0) ringColor else theme.accentSecondary,
+                if (layer == 0) ringColor else monoShadeSoft(),
                 if (layer == 0) 210 else 155
             )
             c.drawPath(workPath, strokePaint)
@@ -839,7 +947,7 @@ class PowerShieldView @JvmOverloads constructor(
         c.save()
         c.rotate(-rot * 2f, cx, cy)
         strokePaint.strokeWidth = 1.6f * dp
-        strokePaint.color = ColorUtils.setAlphaComponent(theme.accentSecondary, 165)
+        strokePaint.color = ColorUtils.setAlphaComponent(monoShadeSoft(), 165)
         for (i in 0 until 12) {
             val rad = Math.toRadians(i * 30.0)
             c.drawLine(
@@ -867,7 +975,7 @@ class PowerShieldView @JvmOverloads constructor(
         c.drawCircle(cx, cy, r * 0.90f, strokePaint)
 
         strokePaint.strokeWidth = 1.6f * dp
-        strokePaint.color = ColorUtils.setAlphaComponent(theme.accentSecondary, 155)
+        strokePaint.color = ColorUtils.setAlphaComponent(monoShadeSoft(), 155)
         strokePaint.pathEffect = DashPathEffect(floatArrayOf(4f * dp, 6f * dp), if (isProtected) -animPhase * 10f * dp * 4f else 0f)
         c.drawCircle(cx, cy, r * 0.76f, strokePaint)
         strokePaint.pathEffect = null
@@ -909,7 +1017,7 @@ class PowerShieldView @JvmOverloads constructor(
             val isLong = i % 2 == 0
             val outer = r * (if (isLong) (0.86f + pulse * 0.10f) else (0.76f + (1f - pulse) * 0.08f))
             strokePaint.strokeWidth = if (isLong) 2.4f * dp else 1.5f * dp
-            strokePaint.color = if (isLong) ringColor else ColorUtils.setAlphaComponent(theme.accentSecondary, 185)
+            strokePaint.color = if (isLong) ringColor else ColorUtils.setAlphaComponent(monoShadeSoft(), 185)
             c.drawLine(
                 cx + (cos(angle) * r * 0.64f).toFloat(),
                 cy + (sin(angle) * r * 0.64f).toFloat(),
@@ -936,7 +1044,7 @@ class PowerShieldView @JvmOverloads constructor(
 
     private fun drawPowerGlyph(c: Canvas, cx: Float, cy: Float, glyphR: Float, dp: Float) {
         iconPaint.color = ringColor
-        iconPaint.strokeWidth = 3.2f * dp
+        iconPaint.strokeWidth = 3.8f * dp
         iconPaint.strokeJoin = Paint.Join.ROUND
         when (buttonIcon) {
             PowerButtonIcon.POWER -> {

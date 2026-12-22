@@ -9,6 +9,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.text.format.DateUtils
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
@@ -628,6 +631,7 @@ class HomeFragment : Fragment() {
         binding.badgeActiveDnsIcon.background = ThemeStyler.pillDrawable(requireContext(), theme, badgeBg, theme.outline)
         binding.ivActiveDnsIcon.setColorFilter(theme.accentSecondary)
         binding.pbBlockRate.progressBackgroundTintList = ColorStateList.valueOf(theme.surfaceVariant)
+        binding.tvLatencyStats.setTextColor(if (theme.isLight) 0xFF0284C7.toInt() else 0xFF38BDF8.toInt())
         if (theme.isEditorial) {
             binding.btnWhatBroke.setTextColor(theme.danger)
             binding.tvBlockedToday.setTextColor(theme.danger)
@@ -839,8 +843,16 @@ class HomeFragment : Fragment() {
             }
         }
 
-        binding.tvStatusHeader.text = if (theme.isEditorial && isActiveShield) "$statusText •" else statusText
-        binding.tvStatusHeader.setTextColor(if (theme.isEditorial && isActiveShield) theme.textPrimary else ringColor)
+        if (theme.isEditorial && isActiveShield) {
+            val full = "$statusText •"
+            val sp = SpannableString(full)
+            sp.setSpan(ForegroundColorSpan(ringColor), full.length - 1, full.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            binding.tvStatusHeader.text = sp
+            binding.tvStatusHeader.setTextColor(theme.textPrimary)
+        } else {
+            binding.tvStatusHeader.text = statusText
+            binding.tvStatusHeader.setTextColor(ringColor)
+        }
         binding.tvStatusSubtitle.text = subtitleText
 
         binding.tvBentoStatusHeader.text = statusText
@@ -890,10 +902,11 @@ class HomeFragment : Fragment() {
             val row = ItemTopCounterBinding.inflate(inflater, binding.containerTopInsights, false)
             row.tvTopLabel.text = item.label
             row.tvTopLabel.setTextColor(theme.textPrimary)
+            val insightBlue = if (theme.isLight) 0xFF0284C7.toInt() else 0xFF38BDF8.toInt()
             row.tvTopCount.text = numFmt.format(item.count)
-            row.tvTopCount.setTextColor(theme.danger)
+            row.tvTopCount.setTextColor(insightBlue)
             row.pbTopShare.progress = ((item.count * 100L) / maxCount).toInt().coerceIn(4, 100)
-            row.pbTopShare.progressTintList = ColorStateList.valueOf(theme.danger)
+            row.pbTopShare.progressTintList = ColorStateList.valueOf(insightBlue)
             row.pbTopShare.progressBackgroundTintList = ColorStateList.valueOf(theme.surfaceVariant)
             row.root.setOnClickListener {
                 if (!showInsightApps) {

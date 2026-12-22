@@ -934,7 +934,7 @@ class ConfigStore(private val context: Context) {
         return AppConfig(
             profile = runCatching { FilterProfile.valueOf(obj.optString("profile", "BALANCED")) }.getOrDefault(FilterProfile.BALANCED),
             themeId = obj.optString("themeId", "dark_cyber_hud").ifBlank { "dark_cyber_hud" },
-            powerButtonStyleId = obj.optString("powerButtonStyleId", "cyber_radar").ifBlank { "cyber_radar" },
+            powerButtonStyleId = obj.optString("powerButtonStyleId", "titan_core").ifBlank { "cyber_radar" },
             powerButtonSpeed = obj.optString("powerButtonSpeed", "normal").ifBlank { "normal" },
             powerButtonIcon = obj.optString("powerButtonIcon", "power").ifBlank { "power" },
             blockedTlds = readStringSet(obj.optJSONArray("blockedTlds")).mapNotNull { normalizeTld(it) }.toSet(),

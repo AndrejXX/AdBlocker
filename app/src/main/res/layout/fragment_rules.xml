@@ -398,6 +398,7 @@
             android:textSize="12sp" />
 
         <androidx.recyclerview.widget.RecyclerView
+            android:scrollbars="none"
             android:id="@+id/rvDomainRules"
             android:layout_width="match_parent"
             android:layout_height="0dp"
@@ -520,6 +521,7 @@
             android:textSize="11sp" />
 
         <androidx.recyclerview.widget.RecyclerView
+            android:scrollbars="none"
             android:id="@+id/rvRewrites"
             android:layout_width="match_parent"
             android:layout_height="0dp"
@@ -624,6 +626,7 @@
             android:visibility="gone" />
 
         <androidx.recyclerview.widget.RecyclerView
+            android:scrollbars="none"
             android:id="@+id/rvApps"
             android:layout_width="match_parent"
             android:layout_height="0dp"
