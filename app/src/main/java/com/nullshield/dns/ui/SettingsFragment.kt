@@ -669,44 +669,46 @@ class SettingsFragment : Fragment() {
 
     private fun showThemePickerDialog() {
         val ctx = requireContext()
-        val currentId = app.configStore.current.themeId
         val activeSpec = AppThemeCatalog.resolveEffective(ctx, app.configStore.current)
         val dlgBinding = DialogThemePickerBinding.inflate(layoutInflater)
 
-        var selectedGroup = activeSpec.group
-        when (selectedGroup) {
-            ThemeGroup.WHITE -> dlgBinding.chipThemeWhite.isChecked = true
-            ThemeGroup.GRAY -> dlgBinding.chipThemeGray.isChecked = true
-            ThemeGroup.DARK -> dlgBinding.chipThemeDark.isChecked = true
-        }
+        ThemeStyler.styleChip(dlgBinding.chipThemeAll, activeSpec)
+        ThemeStyler.styleChip(dlgBinding.chipThemeDark, activeSpec)
+        ThemeStyler.styleChip(dlgBinding.chipThemeWhite, activeSpec)
+        ThemeStyler.styleChip(dlgBinding.chipThemeGray, activeSpec)
+
+        var selectedGroup: ThemeGroup? = null // Default: All (35) with Editorial Dark #1, White #2, Gray #3 at top
+        dlgBinding.chipThemeAll.isChecked = true
 
         val dialog = NullShieldDialogBuilder(ctx)
-            .setTitle("Choose Theme (33 Styles)")
+            .setTitle("Choose Layout & Theme (35)")
+            .setBadge("EDITORIAL TOP")
             .setView(dlgBinding.root)
             .setNegativeButton("Close", null)
             .create()
 
-        fun populateList(group: ThemeGroup) {
+        fun populateList(group: ThemeGroup?) {
             dlgBinding.containerThemeOptions.removeAllViews()
-            val items = AppThemeCatalog.byGroup(group)
+            val items = if (group == null) AppThemeCatalog.ALL else AppThemeCatalog.byGroup(group)
             val inflater = LayoutInflater.from(ctx)
             val curId = app.configStore.current.themeId
 
             for (spec in items) {
                 val row = ItemThemeOptionBinding.inflate(inflater, dlgBinding.containerThemeOptions, false)
                 val isSelected = spec.id == curId
+                val highlightCol = if (spec.isEditorial) spec.accentSecondary else spec.accent
 
                 val dp = resources.displayMetrics.density
                 row.root.background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = spec.cardCornerDp.coerceIn(6f, 16f) * dp
+                    cornerRadius = if (spec.isEditorial) 3f * dp else spec.cardCornerDp.coerceIn(6f, 16f) * dp
                     setColor(spec.bg)
-                    setStroke(((if (isSelected) 2f else 1f) * dp).toInt().coerceAtLeast(1), if (isSelected) spec.accent else spec.outline)
+                    setStroke(((if (isSelected) 2f else 1f) * dp).toInt().coerceAtLeast(1), if (isSelected) highlightCol else spec.outline)
                 }
 
                 styleDot(row.swatchBg, spec.bg, spec.outline)
                 styleDot(row.swatchSurface, spec.surface, spec.outline)
-                styleDot(row.swatchAccent, spec.accent, spec.outline)
+                styleDot(row.swatchAccent, highlightCol, spec.outline)
 
                 row.tvThemeItemName.text = spec.name
                 row.tvThemeItemName.setTextColor(spec.textPrimary)
@@ -715,8 +717,8 @@ class SettingsFragment : Fragment() {
 
                 if (isSelected) {
                     row.tvThemeActiveTag.visibility = View.VISIBLE
-                    row.tvThemeActiveTag.background = ThemeStyler.pillDrawable(ctx, spec, spec.accentContainer, spec.accent)
-                    row.tvThemeActiveTag.setTextColor(spec.accent)
+                    row.tvThemeActiveTag.background = ThemeStyler.pillDrawable(ctx, spec, spec.accentContainer, highlightCol)
+                    row.tvThemeActiveTag.setTextColor(highlightCol)
                 } else {
                     row.tvThemeActiveTag.visibility = View.GONE
                 }
@@ -732,9 +734,10 @@ class SettingsFragment : Fragment() {
 
         dlgBinding.chipGroupThemeCategory.setOnCheckedStateChangeListener { _, checkedIds ->
             selectedGroup = when (checkedIds.firstOrNull()) {
+                R.id.chipThemeDark -> ThemeGroup.DARK
                 R.id.chipThemeWhite -> ThemeGroup.WHITE
                 R.id.chipThemeGray -> ThemeGroup.GRAY
-                else -> ThemeGroup.DARK
+                else -> null
             }
             populateList(selectedGroup)
         }
@@ -2028,7 +2031,7 @@ class SettingsFragment : Fragment() {
             bodyView = { binding.bodySecAppearance },
             rowsContainer = { binding.cardAppearanceBody },
             rows = listOf(
-                SettingsRowMeta("app_theme", "App Theme (33 Styles)") { binding.rowAppTheme },
+                SettingsRowMeta("app_theme", "App Theme (35 Styles)") { binding.rowAppTheme },
                 SettingsRowMeta("power_btn", "Power Button Animation") { binding.rowPowerButtonStyle },
                 SettingsRowMeta("app_lang", "App Language (EN / HR)") { binding.rowAppLanguage },
                 SettingsRowMeta("day_night", "Auto Day / Night Theme Pair") { binding.rowDayNightTheme },

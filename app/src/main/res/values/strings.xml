@@ -127,7 +127,7 @@
     <string name="import_json">Import JSON</string>
 
     <string name="section_always_on">ALWAYS-ON &amp; RELIABILITY</string>
-    <string name="app_theme_label">App Theme (33 Styles)</string>
+    <string name="app_theme_label">App Theme (35 Styles)</string>
     <string name="power_button_style_label">Power Button Animation (20 Styles)</string>
     <string name="power_button_picker_hint">Tap any animation to apply immediately. Tip: Long-press the center Power Button on Home anytime to switch styles.</string>
     <string name="always_on_label">Always-On Auto-Recovery (99.9%)</string>

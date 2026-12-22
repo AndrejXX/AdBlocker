@@ -9,6 +9,28 @@
     android:paddingHorizontal="10dp"
     android:paddingVertical="10dp">
 
+    <TextView
+        android:id="@+id/tvLogTimeCol"
+        style="@style/BaMonoCounter"
+        android:layout_width="38dp"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:lineSpacingExtra="-1dp"
+        android:maxLines="2"
+        android:text="12s\nnow"
+        android:textColor="@color/ba_danger"
+        android:textSize="10sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <com.nullshield.dns.ui.widget.TimelineSpineView
+        android:id="@+id/timelineSpine"
+        android:layout_width="16dp"
+        android:layout_height="match_parent"
+        android:layout_marginEnd="6dp"
+        android:minHeight="44dp"
+        android:visibility="gone" />
+
     <View
         android:id="@+id/viewStatusIndicator"
         android:layout_width="3dp"
@@ -18,8 +40,8 @@
 
     <ImageView
         android:id="@+id/ivLogAppIcon"
-        android:layout_width="24dp"
-        android:layout_height="24dp"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
         android:layout_marginEnd="8dp"
         android:contentDescription="Source app"
         android:visibility="gone" />

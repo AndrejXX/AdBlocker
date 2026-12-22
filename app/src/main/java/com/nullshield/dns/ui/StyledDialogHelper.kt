@@ -15,6 +15,7 @@ import com.nullshield.dns.R
 import com.nullshield.dns.databinding.DialogStyledSheetBinding
 import com.nullshield.dns.databinding.ItemStyledOptionBinding
 import com.nullshield.dns.ui.theme.AppThemeSpec
+import com.nullshield.dns.ui.theme.ThemeStyler
 
 data class StyledOptionItem(
     val id: String,
@@ -199,23 +200,29 @@ object StyledDialogHelper {
         @DrawableRes iconRes: Int,
         dp: Float
     ) {
-        val frameBg = if (theme.isLight) theme.surface else ColorUtils.blendARGB(theme.bg, theme.surface, 0.72f)
-        val frameStroke = ColorUtils.setAlphaComponent(theme.accent, if (theme.isLight) 140 else 155)
-        b.dialogCardRoot.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 20f * dp
-            setColor(frameBg)
-            setStroke((1.5f * dp).toInt().coerceAtLeast(1), frameStroke)
+        val leadCol = if (theme.isEditorial) theme.accentSecondary else theme.accent
+        b.dialogCardRoot.background = if (theme.isEditorial) {
+            ThemeStyler.editorialDialogDrawable(b.root.context, theme)
+        } else {
+            val frameBg = if (theme.isLight) theme.surface else ColorUtils.blendARGB(theme.bg, theme.surface, 0.72f)
+            val frameStroke = ColorUtils.setAlphaComponent(theme.accent, if (theme.isLight) 140 else 155)
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 20f * dp
+                setColor(frameBg)
+                setStroke((1.5f * dp).toInt().coerceAtLeast(1), frameStroke)
+            }
         }
 
-        val iconBg = ColorUtils.blendARGB(theme.surface, theme.accent, if (theme.isLight) 0.14f else 0.18f)
+        val iconBg = ColorUtils.blendARGB(theme.surface, leadCol, if (theme.isLight) 0.14f else 0.18f)
         b.badgeDialogIcon.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
+            shape = if (theme.isEditorial) GradientDrawable.RECTANGLE else GradientDrawable.OVAL
+            if (theme.isEditorial) cornerRadius = 3f * dp
             setColor(iconBg)
-            setStroke((1f * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(theme.accent, 110))
+            setStroke((1f * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(leadCol, 130))
         }
         b.ivDialogIcon.setImageResource(iconRes)
-        b.ivDialogIcon.setColorFilter(theme.accent)
+        b.ivDialogIcon.setColorFilter(leadCol)
 
         b.tvDialogTitle.text = title
         b.tvDialogTitle.setTextColor(theme.textPrimary)
@@ -355,12 +362,13 @@ object StyledDialogHelper {
             item.isActionRow -> ColorUtils.blendARGB(theme.bg, theme.surface, 0.65f)
             else -> theme.surface
         }
-        val cardStroke = if (isSelected) theme.accent else theme.outline
-        val strokePx = ((if (isSelected) 2f else 1f) * dp).toInt().coerceAtLeast(1)
+        val selCol = if (theme.isEditorial) theme.accentSecondary else theme.accent
+        val cardStroke = if (isSelected) selCol else theme.outline
+        val strokePx = ((if (isSelected) 1.6f else 1f) * dp).toInt().coerceAtLeast(1)
 
         rb.optionCardRoot.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 14f * dp
+            cornerRadius = if (theme.isEditorial) 3f * dp else 14f * dp
             setColor(cardFill)
             setStroke(strokePx, cardStroke)
         }
@@ -399,7 +407,7 @@ object StyledDialogHelper {
         b.btnDialogCancel.setTextColor(theme.textSecondary)
         b.btnDialogCancel.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 12f * dp
+            cornerRadius = if (theme.isEditorial) 3f * dp else 12f * dp
             setColor(theme.surfaceVariant)
             setStroke((1f * dp).toInt().coerceAtLeast(1), theme.outline)
         }
@@ -411,7 +419,7 @@ object StyledDialogHelper {
             b.btnDialogApply.setTextColor(onAccent)
             b.btnDialogApply.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 12f * dp
+                cornerRadius = if (theme.isEditorial) 3f * dp else 12f * dp
                 setColor(theme.accent)
             }
         } else {

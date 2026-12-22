@@ -33,12 +33,16 @@ object PowerButtonPickerDialog {
         val b = DialogPowerButtonPickerBinding.inflate(inflater)
         val dp = context.resources.displayMetrics.density
 
-        val frameBg = if (theme.isLight) theme.surface else ColorUtils.blendARGB(theme.bg, theme.surface, 0.72f)
-        b.pbpDialogRoot.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 20f * dp
-            setColor(frameBg)
-            setStroke((1.5f * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(theme.accent, 155))
+        b.pbpDialogRoot.background = if (theme.isEditorial) {
+            ThemeStyler.editorialDialogDrawable(context, theme)
+        } else {
+            val frameBg = if (theme.isLight) theme.surface else ColorUtils.blendARGB(theme.bg, theme.surface, 0.72f)
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 20f * dp
+                setColor(frameBg)
+                setStroke((1.5f * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(theme.accent, 155))
+            }
         }
         b.tvPbpTitle.setTextColor(theme.textPrimary)
         b.tvPbpBadge.setTextColor(theme.accent)
@@ -50,7 +54,7 @@ object PowerButtonPickerDialog {
         b.btnPbpClose.setTextColor(theme.textSecondary)
         b.btnPbpClose.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 12f * dp
+            cornerRadius = if (theme.isEditorial) 3f * dp else 12f * dp
             setColor(theme.surfaceVariant)
             setStroke((1f * dp).toInt().coerceAtLeast(1), theme.outline)
         }
@@ -58,7 +62,7 @@ object PowerButtonPickerDialog {
         b.btnPbpApply.setTextColor(onAccent)
         b.btnPbpApply.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 12f * dp
+            cornerRadius = if (theme.isEditorial) 3f * dp else 12f * dp
             setColor(theme.accent)
         }
 
@@ -92,7 +96,7 @@ object PowerButtonPickerDialog {
                 val fill = if (isSelected) ColorUtils.blendARGB(theme.surface, theme.accent, 0.16f) else theme.surface
                 row.root.background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 14f * dp
+                    cornerRadius = if (theme.isEditorial) 3f * dp else 14f * dp
                     setColor(fill)
                     setStroke(((if (isSelected) 2f else 1f) * dp).toInt().coerceAtLeast(1), if (isSelected) theme.accent else theme.outline)
                 }

@@ -29,6 +29,7 @@ import com.nullshield.dns.engine.SiteForensicsReport
 import com.nullshield.dns.ui.theme.AppThemeSpec
 import com.nullshield.dns.ui.theme.ThemeStyler
 import com.nullshield.dns.ui.widget.RiskGaugeView
+import com.nullshield.dns.ui.widget.TimelineSpineView
 import java.util.Locale
 
 object SiteReportViewRenderer {
@@ -47,7 +48,16 @@ object SiteReportViewRenderer {
         // ======================================================================
         // 1. HERO CARD: Radial Risk Gauge + Risk Tier + 3 Sub-Meters (#1)
         // ======================================================================
-        val heroCard = makeCard(context, theme, dp)
+        val heroCard = if (theme.isEditorial) {
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding((4 * dp).toInt(), (8 * dp).toInt(), (4 * dp).toInt(), (12 * dp).toInt())
+                background = ThemeStyler.editorialRowDividerDrawable(context, theme)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = (8 * dp).toInt()
+                }
+            }
+        } else makeCard(context, theme, dp)
         val heroTop = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -140,57 +150,145 @@ object SiteReportViewRenderer {
         lateinit var switchSubTab: (Int) -> Unit
 
         if (report.redFlags.isNotEmpty()) {
-            val flagsHdr = makeSectionLabel(context, "RED FLAGS (${report.redFlags.size})", theme, dp)
-            container.addView(flagsHdr)
-            report.redFlags.take(5).forEach { flag ->
-                val sevColor = when (flag.severity) {
-                    RiskSeverity.CRITICAL -> theme.danger
-                    RiskSeverity.WARN -> theme.warning
-                    RiskSeverity.INFO -> theme.info
-                }
-                val row = LinearLayout(context).apply {
+            if (theme.isEditorial) {
+                val flagsHdrRow = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    isClickable = true
-                    isFocusable = true
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = 11f * dp
-                        setColor(ColorUtils.blendARGB(theme.surface, sevColor, if (theme.isLight) 0.08f else 0.14f))
-                        setStroke((1 * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(sevColor, 130))
-                    }
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = (6 * dp).toInt()
-                    }
-                    setOnClickListener { switchSubTab(flag.tabIndex) }
+                    setPadding((2 * dp).toInt(), (2 * dp).toInt(), (2 * dp).toInt(), (6 * dp).toInt())
                 }
-                val bar = View(context).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadii = floatArrayOf(11f * dp, 11f * dp, 0f, 0f, 0f, 0f, 11f * dp, 11f * dp)
-                        setColor(sevColor)
-                    }
-                }
-                val textCol = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding((10 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt())
-                }
-                val tvFTitle = TextView(context).apply {
-                    text = flag.title
-                    textSize = 12f
-                    setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(sevColor)
-                }
-                val tvFDetail = TextView(context).apply {
-                    text = flag.detail
+                flagsHdrRow.addView(TextView(context).apply {
+                    text = "${report.redFlags.size} RED FLAGS FOUND"
                     textSize = 10.5f
-                    setTextColor(theme.textSecondary)
+                    typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                    setTextColor(theme.textPrimary)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                flagsHdrRow.addView(TextView(context).apply {
+                    text = "SWIPE ›"
+                    textSize = 10f
+                    typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                    setTextColor(theme.accentSecondary)
+                })
+                container.addView(flagsHdrRow)
+
+                val cardW = (context.resources.displayMetrics.widthPixels * 0.78f).toInt()
+                val carouselRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                report.redFlags.take(6).forEach { flag ->
+                    val sevColor = when (flag.severity) {
+                        RiskSeverity.CRITICAL -> theme.danger
+                        RiskSeverity.WARN -> theme.warning
+                        RiskSeverity.INFO -> theme.info
+                    }
+                    val code = when (flag.tabIndex) {
+                        1 -> "PH"
+                        2 -> "DN"
+                        3 -> "IN"
+                        4 -> "TL"
+                        else -> "CR"
+                    }
+                    val card = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        isClickable = true
+                        isFocusable = true
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = 3f * dp
+                            setColor(theme.surfaceVariant)
+                            setStroke((1 * dp).toInt().coerceAtLeast(1), theme.outline)
+                        }
+                        layoutParams = LinearLayout.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            marginEnd = (8 * dp).toInt()
+                        }
+                        setOnClickListener { switchSubTab(flag.tabIndex) }
+                    }
+                    val bar = View(context).apply { setBackgroundColor(sevColor) }
+                    val circle = TextView(context).apply {
+                        text = code
+                        textSize = 9.5f
+                        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                        setTextColor(if (ColorUtils.calculateLuminance(sevColor) > 0.5) Color.BLACK else Color.WHITE)
+                        gravity = Gravity.CENTER
+                        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(sevColor) }
+                    }
+                    val txtCol = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding((9 * dp).toInt(), (9 * dp).toInt(), (10 * dp).toInt(), (9 * dp).toInt())
+                    }
+                    txtCol.addView(TextView(context).apply {
+                        text = flag.title; textSize = 12f; setTypeface(typeface, Typeface.BOLD); setTextColor(theme.textPrimary)
+                        maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    })
+                    txtCol.addView(TextView(context).apply {
+                        text = flag.detail; textSize = 10.5f; setTextColor(theme.textSecondary)
+                        maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+                    })
+                    card.addView(bar, LinearLayout.LayoutParams((3 * dp).toInt(), ViewGroup.LayoutParams.MATCH_PARENT))
+                    card.addView(circle, LinearLayout.LayoutParams((28 * dp).toInt(), (28 * dp).toInt()).apply { marginStart = (9 * dp).toInt() })
+                    card.addView(txtCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    carouselRow.addView(card)
                 }
-                textCol.addView(tvFTitle)
-                textCol.addView(tvFDetail)
-                row.addView(bar, LinearLayout.LayoutParams((4 * dp).toInt(), ViewGroup.LayoutParams.MATCH_PARENT))
-                row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                container.addView(row)
+                val peekScroll = HorizontalScrollView(context).apply {
+                    isHorizontalScrollBarEnabled = false
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = (8 * dp).toInt()
+                    }
+                    addView(carouselRow)
+                }
+                container.addView(peekScroll)
+            } else {
+                val flagsHdr = makeSectionLabel(context, "RED FLAGS (${report.redFlags.size})", theme, dp)
+                container.addView(flagsHdr)
+                report.redFlags.take(5).forEach { flag ->
+                    val sevColor = when (flag.severity) {
+                        RiskSeverity.CRITICAL -> theme.danger
+                        RiskSeverity.WARN -> theme.warning
+                        RiskSeverity.INFO -> theme.info
+                    }
+                    val row = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        isClickable = true
+                        isFocusable = true
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = if (theme.isEditorial) 3f * dp else 11f * dp
+                            setColor(ColorUtils.blendARGB(theme.surface, sevColor, if (theme.isLight) 0.08f else 0.14f))
+                            setStroke((1 * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(sevColor, 130))
+                        }
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = (6 * dp).toInt()
+                        }
+                        setOnClickListener { switchSubTab(flag.tabIndex) }
+                    }
+                    val bar = View(context).apply {
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadii = floatArrayOf(11f * dp, 11f * dp, 0f, 0f, 0f, 0f, 11f * dp, 11f * dp)
+                            setColor(sevColor)
+                        }
+                    }
+                    val textCol = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding((10 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt())
+                    }
+                    val tvFTitle = TextView(context).apply {
+                        text = flag.title
+                        textSize = 12f
+                        setTypeface(typeface, Typeface.BOLD)
+                        setTextColor(sevColor)
+                    }
+                    val tvFDetail = TextView(context).apply {
+                        text = flag.detail
+                        textSize = 10.5f
+                        setTextColor(theme.textSecondary)
+                    }
+                    textCol.addView(tvFTitle)
+                    textCol.addView(tvFDetail)
+                    row.addView(bar, LinearLayout.LayoutParams((4 * dp).toInt(), ViewGroup.LayoutParams.MATCH_PARENT))
+                    row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    container.addView(row)
+                }
             }
         }
 
@@ -217,18 +315,27 @@ object SiteReportViewRenderer {
                 val alerts = report.alertCountForTab(i)
                 val baseLabel = tabTitles[i]
                 tv.text = if (alerts > 0) "$baseLabel · $alerts" else baseLabel
-                val stroke = when {
-                    active -> theme.accent
-                    alerts > 0 -> theme.danger
-                    else -> theme.outline
+                if (theme.isEditorial) {
+                    tv.background = ThemeStyler.editorialTabDrawable(context, theme, active)
+                    tv.setTextColor(when {
+                        active -> theme.textPrimary
+                        alerts > 0 -> theme.danger
+                        else -> theme.textSecondary
+                    })
+                } else {
+                    val stroke = when {
+                        active -> theme.accent
+                        alerts > 0 -> theme.danger
+                        else -> theme.outline
+                    }
+                    val fill = if (active) ColorUtils.blendARGB(theme.surface, theme.accent, 0.22f) else theme.surface
+                    tv.background = ThemeStyler.pillDrawable(context, theme, fill, stroke)
+                    tv.setTextColor(when {
+                        active -> theme.accent
+                        alerts > 0 -> theme.danger
+                        else -> theme.textSecondary
+                    })
                 }
-                val fill = if (active) ColorUtils.blendARGB(theme.surface, theme.accent, 0.22f) else theme.surface
-                tv.background = ThemeStyler.pillDrawable(context, theme, fill, stroke)
-                tv.setTextColor(when {
-                    active -> theme.accent
-                    alerts > 0 -> theme.danger
-                    else -> theme.textSecondary
-                })
             }
             tabContentBox.removeAllViews()
             when (selectedTabIndex) {
@@ -291,9 +398,9 @@ object SiteReportViewRenderer {
             setPadding((6 * dp).toInt(), (9 * dp).toInt(), (6 * dp).toInt(), (9 * dp).toInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 10f * dp
-                setColor(ColorUtils.blendARGB(theme.surface, color, 0.14f))
-                setStroke((1 * dp).toInt().coerceAtLeast(1), color)
+                cornerRadius = if (theme.isEditorial) 3f * dp else 10f * dp
+                setColor(if (theme.isEditorial) theme.surfaceVariant else ColorUtils.blendARGB(theme.surface, color, 0.14f))
+                setStroke((1 * dp).toInt().coerceAtLeast(1), if (theme.isEditorial) theme.outline else color)
             }
             setOnClickListener { onClick() }
         }
@@ -379,11 +486,20 @@ object SiteReportViewRenderer {
                 val cell = LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding((10 * dp).toInt(), (9 * dp).toInt(), (10 * dp).toInt(), (9 * dp).toInt())
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = 12f * dp
-                        setColor(ColorUtils.blendARGB(theme.surface, col, if (theme.isLight) 0.06f else 0.12f))
-                        setStroke((1 * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(col, 145))
+                    background = if (theme.isEditorial) {
+                        GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = 2f * dp
+                            setColor(theme.surface)
+                            setStroke((1 * dp).toInt().coerceAtLeast(1), theme.outline)
+                        }
+                    } else {
+                        GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = 12f * dp
+                            setColor(ColorUtils.blendARGB(theme.surface, col, if (theme.isLight) 0.06f else 0.12f))
+                            setStroke((1 * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(col, 145))
+                        }
                     }
                 }
                 val tvName = TextView(ctx).apply {
@@ -666,7 +782,7 @@ object SiteReportViewRenderer {
                 setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 11f * dp
+                    cornerRadius = if (theme.isEditorial) 3f * dp else 11f * dp
                     setColor(theme.accent)
                 }
                 setOnClickListener { onRescanRequested?.invoke(true) }
@@ -752,7 +868,7 @@ object SiteReportViewRenderer {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 11f * dp
+                cornerRadius = if (theme.isEditorial) 3f * dp else 11f * dp
                 setColor(ColorUtils.blendARGB(theme.surface, gradeColor, 0.16f))
                 setStroke((1.5f * dp).toInt().coerceAtLeast(1), gradeColor)
             }
@@ -794,7 +910,7 @@ object SiteReportViewRenderer {
                     setPadding((8 * dp).toInt(), (6 * dp).toInt(), (8 * dp).toInt(), (6 * dp).toInt())
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE
-                        cornerRadius = 9f * dp
+                        cornerRadius = if (theme.isEditorial) 3f * dp else 9f * dp
                         setColor(ColorUtils.blendARGB(theme.surface, col, if (theme.isLight) 0.06f else 0.13f))
                         setStroke((1 * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(col, 130))
                     }
@@ -835,12 +951,16 @@ object SiteReportViewRenderer {
         val info = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding((9 * dp).toInt(), (6 * dp).toInt(), (9 * dp).toInt(), (6 * dp).toInt())
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 9f * dp
-                setColor(theme.surfaceVariant)
-                setStroke((1 * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(color, 135))
+            setPadding((9 * dp).toInt(), (7 * dp).toInt(), (9 * dp).toInt(), (7 * dp).toInt())
+            background = if (theme.isEditorial) {
+                ThemeStyler.editorialRowDividerDrawable(ctx, theme)
+            } else {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = if (theme.isEditorial) 3f * dp else 9f * dp
+                    setColor(theme.surfaceVariant)
+                    setStroke((1 * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(color, 135))
+                }
             }
         }
         info.addView(TextView(ctx).apply {

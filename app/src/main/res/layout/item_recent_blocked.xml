@@ -6,7 +6,30 @@
     android:orientation="horizontal"
     android:paddingVertical="7dp">
 
+    <TextView
+        android:id="@+id/tvRecentTimeCol"
+        style="@style/BaMonoCounter"
+        android:layout_width="34dp"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:lineSpacingExtra="-1dp"
+        android:maxLines="2"
+        android:text="1m"
+        android:textColor="@color/ba_danger"
+        android:textSize="9.5sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <com.nullshield.dns.ui.widget.TimelineSpineView
+        android:id="@+id/recentTimelineSpine"
+        android:layout_width="14dp"
+        android:layout_height="match_parent"
+        android:layout_marginEnd="6dp"
+        android:minHeight="36dp"
+        android:visibility="gone" />
+
     <View
+        android:id="@+id/viewRecentDot"
         android:layout_width="6dp"
         android:layout_height="6dp"
         android:layout_marginEnd="10dp"
@@ -25,7 +48,8 @@
             android:ellipsize="middle"
             android:singleLine="true"
             android:textColor="@color/ba_text_primary"
-            android:textSize="13sp" />
+            android:textSize="13sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tvRecentMeta"

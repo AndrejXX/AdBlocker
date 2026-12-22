@@ -696,7 +696,7 @@ class RulesFragment : Fragment() {
             holder.binding.root.background = if (row.isSelected) {
                 ThemeStyler.pillDrawable(ctx, theme, ColorUtils.blendARGB(theme.surface, theme.accent, 0.22f), theme.accent)
             } else {
-                ThemeStyler.cardDrawable(ctx, theme)
+                if (theme.isEditorial) ThemeStyler.editorialRowDividerDrawable(ctx, theme) else ThemeStyler.cardDrawable(ctx, theme)
             }
             holder.binding.tvRuleDomain.setTextColor(theme.textPrimary)
             holder.binding.tvRuleScope.setTextColor(theme.textSecondary)
@@ -764,7 +764,7 @@ class RulesFragment : Fragment() {
             val rule = row.rule
             val ctx = holder.binding.root.context
             val theme = themeProvider()
-            holder.binding.root.background = ThemeStyler.cardDrawable(ctx, theme)
+            holder.binding.root.background = if (theme.isEditorial) ThemeStyler.editorialRowDividerDrawable(ctx, theme) else ThemeStyler.cardDrawable(ctx, theme)
             holder.binding.tvRewriteDomain.text = rule.domain
             holder.binding.tvRewriteDomain.setTextColor(theme.textPrimary)
             holder.binding.tvRewriteTargetIp.text = "-> ${rule.targetIp}"
@@ -803,7 +803,7 @@ class RulesFragment : Fragment() {
             val ctx = holder.binding.root.context
             val theme = themeProvider()
 
-            holder.binding.root.background = ThemeStyler.cardDrawable(ctx, theme)
+            holder.binding.root.background = if (theme.isEditorial) ThemeStyler.editorialRowDividerDrawable(ctx, theme) else ThemeStyler.cardDrawable(ctx, theme)
             holder.binding.ivAppIcon.setImageDrawable(entry.icon)
             holder.binding.tvAppName.text = entry.label
             holder.binding.tvAppName.setTextColor(theme.textPrimary)

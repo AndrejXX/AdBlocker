@@ -33,6 +33,7 @@ import com.nullshield.dns.engine.SiteForensicsReport
 import com.nullshield.dns.ui.theme.AppThemeCatalog
 import com.nullshield.dns.ui.theme.AppThemeSpec
 import com.nullshield.dns.ui.theme.ThemeStyler
+import com.nullshield.dns.ui.widget.TimelineSpineView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -209,7 +210,8 @@ class SiteAnalysisFragment : Fragment() {
             text = "SCAN"
             textSize = 11f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            val onAccent = if (ColorUtils.calculateLuminance(currentTheme.accent) > 0.45) Color.parseColor("#041510") else Color.WHITE
+            val scanBg = if (currentTheme.isEditorial) currentTheme.accentSecondary else currentTheme.accent
+            val onAccent = if (ColorUtils.calculateLuminance(scanBg) > 0.45) Color.parseColor("#041510") else Color.WHITE
             setTextColor(onAccent)
             gravity = Gravity.CENTER
             isClickable = true
@@ -217,8 +219,8 @@ class SiteAnalysisFragment : Fragment() {
             setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 11f * dp
-                setColor(currentTheme.accent)
+                cornerRadius = if (currentTheme.isEditorial) 3f * dp else 11f * dp
+                setColor(scanBg)
             }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 marginStart = (8 * dp).toInt()
@@ -364,8 +366,19 @@ class SiteAnalysisFragment : Fragment() {
                         val next = AppThemeCatalog.resolveEffective(requireContext(), cfg)
                         if (next.id != currentTheme.id) {
                             currentTheme = next
+                            val dp = resources.displayMetrics.density
                             rootLayout.setBackgroundColor(next.bg)
                             tvTitle.setTextColor(next.textPrimary)
+                            ThemeStyler.styleEditText(etSearch, next)
+                            val scanBg = if (next.isEditorial) next.accentSecondary else next.accent
+                            btnScanCustom.setTextColor(if (ColorUtils.calculateLuminance(scanBg) > 0.45) Color.parseColor("#041510") else Color.WHITE)
+                            btnScanCustom.background = GradientDrawable().apply {
+                                shape = GradientDrawable.RECTANGLE
+                                cornerRadius = if (next.isEditorial) 3f * dp else 11f * dp
+                                setColor(scanBg)
+                            }
+                            btnBackToFeed.setTextColor(if (next.isEditorial) next.accentSecondary else next.accent)
+                            btnBackToFeed.background = if (next.isEditorial) null else ThemeStyler.pillDrawable(requireContext(), next, next.accentContainer, next.accent)
                             updateModeToggleUi()
                             updateFeedChipsUi()
                             activeReport?.let { rep -> renderInlineReport(rep) } ?: renderFeed()
@@ -425,15 +438,24 @@ class SiteAnalysisFragment : Fragment() {
         FeedMode.entries.forEachIndexed { idx, mode ->
             val tv = feedChipViews.getOrNull(idx) ?: return@forEachIndexed
             val selected = (mode == feedMode)
-            val color = when {
-                selected -> currentTheme.accent
-                mode == FeedMode.RISKY -> currentTheme.danger
-                else -> currentTheme.textSecondary
+            if (currentTheme.isEditorial) {
+                tv.background = ThemeStyler.editorialTabDrawable(ctx, currentTheme, selected)
+                tv.setTextColor(when {
+                    selected -> currentTheme.textPrimary
+                    mode == FeedMode.RISKY -> currentTheme.danger
+                    else -> currentTheme.textSecondary
+                })
+            } else {
+                val color = when {
+                    selected -> currentTheme.accent
+                    mode == FeedMode.RISKY -> currentTheme.danger
+                    else -> currentTheme.textSecondary
+                }
+                val fill = if (selected) ColorUtils.blendARGB(currentTheme.surface, currentTheme.accent, 0.20f) else currentTheme.surface
+                val stroke = if (selected) currentTheme.accent else currentTheme.outline
+                tv.background = ThemeStyler.pillDrawable(ctx, currentTheme, fill, stroke)
+                tv.setTextColor(color)
             }
-            val fill = if (selected) ColorUtils.blendARGB(currentTheme.surface, currentTheme.accent, 0.20f) else currentTheme.surface
-            val stroke = if (selected) currentTheme.accent else currentTheme.outline
-            tv.background = ThemeStyler.pillDrawable(ctx, currentTheme, fill, stroke)
-            tv.setTextColor(color)
         }
     }
 
@@ -526,7 +548,7 @@ class SiteAnalysisFragment : Fragment() {
                 return
             }
             val now = System.currentTimeMillis()
-            list.forEach { rep ->
+            list.forEachIndexed { idx, rep ->
                 val barCol = when {
                     rep.safetyScore < 40 -> currentTheme.danger
                     rep.safetyScore < 75 -> currentTheme.warning
@@ -535,7 +557,12 @@ class SiteAnalysisFragment : Fragment() {
                 val rel = DateUtils.getRelativeTimeSpanString(rep.scannedAtMs, now, DateUtils.MINUTE_IN_MILLIS)
                 val meta = "$rel · ${if (rep.activeProbeUsed) "ACTIVE" else "STEALTH"} · Phish ${rep.phishingScore}% · Mal ${rep.malwareScore}%"
                 containerFeed.addView(makeFeedCard(
-                    ctx, dp, rep.domain, meta, "SAFE ${rep.safetyScore}/100", barCol,
+                    ctx, dp, rep.domain, meta,
+                    badge = if (currentTheme.isEditorial) rep.safetyScore.toString() else "SAFE ${rep.safetyScore}/100",
+                    statusColor = barCol,
+                    timestampMs = rep.scannedAtMs,
+                    isFirst = (idx == 0),
+                    isLast = (idx == list.lastIndex),
                     onClick = { activeReport = rep; renderInlineReport(rep) }
                 ))
             }
@@ -567,16 +594,21 @@ class SiteAnalysisFragment : Fragment() {
         }
 
         val now = System.currentTimeMillis()
-        for (item in filtered) {
+        val historyByDomain = savedHistory.associateBy { it.domain.lowercase(Locale.ROOT) }
+        filtered.forEachIndexed { idx, item ->
+            val savedRep = historyByDomain[item.domain.lowercase(Locale.ROOT)]
             val riskHint = SiteForensicsEngine.quickRiskHint(item.domain)
             val badgeText = when {
-                riskHint != null -> riskHint
+                currentTheme.isEditorial && savedRep != null -> savedRep.safetyScore.toString()
+                riskHint != null -> if (currentTheme.isEditorial) "!" else riskHint
                 item.lastAction == DnsAction.BLOCKED -> "BLK"
                 item.isFirstSeen -> "NEW"
                 item.isFirstIn30d -> "30D"
                 else -> "×${item.hitCount}"
             }
             val statusCol = when {
+                savedRep != null && savedRep.safetyScore < 40 -> currentTheme.danger
+                savedRep != null && savedRep.safetyScore < 75 -> currentTheme.warning
                 riskHint != null || item.lastAction == DnsAction.BLOCKED -> currentTheme.danger
                 item.isFirstSeen -> currentTheme.info
                 item.isFirstIn30d -> currentTheme.warning
@@ -585,11 +617,25 @@ class SiteAnalysisFragment : Fragment() {
             val relTime = DateUtils.getRelativeTimeSpanString(item.lastSeenMs, now, DateUtils.MINUTE_IN_MILLIS)
             val appPart = if (item.appLabel.isNotBlank()) " · ${item.appLabel}" else ""
             val pinPart = if (item.isWatchlisted) " · ★PIN" else ""
-            val meta = "$relTime$appPart$pinPart · ${item.lastQueryType} · ${item.lastLatencyMs}ms"
+            val hintPart = if (riskHint != null) "$riskHint · " else ""
+            val meta = "$hintPart$relTime$appPart$pinPart · ${item.lastQueryType} · ${item.lastLatencyMs}ms"
             containerFeed.addView(makeFeedCard(
                 ctx, dp, item.domain, meta, badgeText, statusCol,
+                timestampMs = item.lastSeenMs,
+                isFirst = (idx == 0),
+                isLast = (idx == filtered.lastIndex),
                 onClick = { startForensicsScan(item.domain, activeProbeMode) }
             ))
+        }
+    }
+
+    private fun formatStackedTime(tsMs: Long): String {
+        val sec = ((System.currentTimeMillis() - tsMs) / 1000L).coerceAtLeast(0L)
+        return when {
+            sec < 60L -> "${sec}s\nnow"
+            sec < 3600L -> "${sec / 60L}m"
+            sec < 86400L -> "${sec / 3600L}h"
+            else -> "${sec / 86400L}d"
         }
     }
 
@@ -600,8 +646,79 @@ class SiteAnalysisFragment : Fragment() {
         meta: String,
         badge: String,
         statusColor: Int,
+        timestampMs: Long = System.currentTimeMillis(),
+        isFirst: Boolean = false,
+        isLast: Boolean = false,
         onClick: () -> Unit
     ): LinearLayout {
+        if (currentTheme.isEditorial) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                isClickable = true
+                isFocusable = true
+                setPadding((2 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt())
+                background = if (!isLast) ThemeStyler.editorialRowDividerDrawable(ctx, currentTheme) else null
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                setOnClickListener { onClick() }
+            }
+            val tvTime = TextView(ctx).apply {
+                text = formatStackedTime(timestampMs)
+                textSize = 10f
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                setTextColor(statusColor)
+                gravity = Gravity.CENTER
+                maxLines = 2
+            }
+            val spine = TimelineSpineView(ctx).apply {
+                configure(
+                    spineColor = currentTheme.outline,
+                    dotColor = statusColor,
+                    hideTop = isFirst,
+                    hideBottom = isLast,
+                    highlightRing = (statusColor == currentTheme.danger)
+                )
+            }
+            val scoreBox = TextView(ctx).apply {
+                text = badge
+                textSize = 10.5f
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                setTextColor(statusColor)
+                gravity = Gravity.CENTER
+                maxLines = 1
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 4f * dp
+                    setColor(ColorUtils.blendARGB(currentTheme.surface, statusColor, if (currentTheme.isLight) 0.10f else 0.16f))
+                    setStroke((1.2f * dp).toInt().coerceAtLeast(1), statusColor)
+                }
+            }
+            val textCol = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding((10 * dp).toInt(), 0, (6 * dp).toInt(), 0)
+            }
+            textCol.addView(TextView(ctx).apply {
+                text = domain; textSize = 13.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(currentTheme.textPrimary)
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE
+            })
+            textCol.addView(TextView(ctx).apply {
+                text = meta; textSize = 10f; typeface = Typeface.MONOSPACE; setTextColor(currentTheme.textSecondary)
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (2 * dp).toInt() }
+            })
+            val chevron = TextView(ctx).apply {
+                text = "›"
+                textSize = 18f
+                setTextColor(currentTheme.textTertiary)
+                setPadding((4 * dp).toInt(), 0, (2 * dp).toInt(), 0)
+            }
+            row.addView(tvTime, LinearLayout.LayoutParams((36 * dp).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT))
+            row.addView(spine, LinearLayout.LayoutParams((16 * dp).toInt(), (44 * dp).toInt()).apply { marginEnd = (6 * dp).toInt() })
+            row.addView(scoreBox, LinearLayout.LayoutParams((36 * dp).toInt(), (32 * dp).toInt()))
+            row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(chevron, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            return row
+        }
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL

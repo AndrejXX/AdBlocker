@@ -667,13 +667,59 @@ class LogsFragment : Fragment() {
             return VH(b)
         }
 
+        private fun formatStackedAge(tsMs: Long): Pair<String, Boolean> {
+            val diffSec = ((System.currentTimeMillis() - tsMs) / 1000L).coerceAtLeast(0L)
+            return when {
+                diffSec < 60L -> "${diffSec}s\nnow" to true
+                diffSec < 3600L -> "${diffSec / 60L}\nmin" to true
+                diffSec < 86400L -> "${diffSec / 3600L}\nh" to false
+                else -> "${diffSec / 86400L}\nd" to false
+            }
+        }
+
         override fun onBindViewHolder(holder: VH, position: Int) {
             val row = getItem(position)
             val entry = row.entry
             val ctx = holder.binding.root.context
             val theme = themeProvider()
+            val dp = ctx.resources.displayMetrics.density
+            val lp = holder.binding.root.layoutParams as? ViewGroup.MarginLayoutParams
 
-            holder.binding.root.background = ThemeStyler.cardDrawable(ctx, theme)
+            if (theme.isEditorial) {
+                holder.binding.root.background = ThemeStyler.editorialRowDividerDrawable(ctx, theme)
+                holder.binding.root.setPadding((2 * dp).toInt(), (9 * dp).toInt(), (4 * dp).toInt(), (9 * dp).toInt())
+                if (lp != null && lp.bottomMargin != 0) {
+                    lp.bottomMargin = 0
+                    holder.binding.root.layoutParams = lp
+                }
+                val (ageLabel, isFresh) = formatStackedAge(entry.timestampMs)
+                val isBlocked = entry.action == DnsAction.BLOCKED
+                val timeCol = if (isBlocked && isFresh) theme.danger else theme.textSecondary
+                val dotCol = if (isBlocked) theme.danger else theme.textTertiary
+                holder.binding.tvLogTimeCol.visibility = View.VISIBLE
+                holder.binding.tvLogTimeCol.text = ageLabel
+                holder.binding.tvLogTimeCol.setTextColor(timeCol)
+                holder.binding.timelineSpine.visibility = View.VISIBLE
+                holder.binding.timelineSpine.configure(
+                    spineColor = theme.outline,
+                    dotColor = dotCol,
+                    hideTop = (position == 0),
+                    hideBottom = (position == itemCount - 1),
+                    highlightRing = isBlocked && isFresh
+                )
+                holder.binding.viewStatusIndicator.visibility = View.GONE
+            } else {
+                holder.binding.root.background = ThemeStyler.cardDrawable(ctx, theme)
+                holder.binding.root.setPadding((10 * dp).toInt(), (10 * dp).toInt(), (10 * dp).toInt(), (10 * dp).toInt())
+                val wantMargin = (7 * dp).toInt()
+                if (lp != null && lp.bottomMargin != wantMargin) {
+                    lp.bottomMargin = wantMargin
+                    holder.binding.root.layoutParams = lp
+                }
+                holder.binding.tvLogTimeCol.visibility = View.GONE
+                holder.binding.timelineSpine.visibility = View.GONE
+                holder.binding.viewStatusIndicator.visibility = View.VISIBLE
+            }
             holder.binding.tvLogDomain.text = row.displayDomain
             holder.binding.tvLogDomain.setTextColor(theme.textPrimary)
 
@@ -725,15 +771,25 @@ class LogsFragment : Fragment() {
             if (entry.action == DnsAction.BLOCKED) {
                 holder.binding.viewStatusIndicator.setBackgroundColor(theme.danger)
                 holder.binding.btnQuickAction.text = if (row.isRootGroup) "ALLOW *" else "ALLOW"
-                val allowBg = ColorUtils.blendARGB(theme.surface, theme.accent, if (theme.isLight) 0.14f else 0.20f)
-                holder.binding.btnQuickAction.background = ThemeStyler.pillDrawable(ctx, theme, allowBg, theme.accent)
-                holder.binding.btnQuickAction.setTextColor(theme.accent)
+                if (theme.isEditorial) {
+                    holder.binding.btnQuickAction.background = null
+                    holder.binding.btnQuickAction.setTextColor(theme.danger)
+                } else {
+                    val allowBg = ColorUtils.blendARGB(theme.surface, theme.accent, if (theme.isLight) 0.14f else 0.20f)
+                    holder.binding.btnQuickAction.background = ThemeStyler.pillDrawable(ctx, theme, allowBg, theme.accent)
+                    holder.binding.btnQuickAction.setTextColor(theme.accent)
+                }
             } else {
                 holder.binding.viewStatusIndicator.setBackgroundColor(theme.accent)
                 holder.binding.btnQuickAction.text = if (row.isRootGroup) "BLOCK *" else "BLOCK"
-                val blockBg = ColorUtils.blendARGB(theme.surface, theme.danger, if (theme.isLight) 0.14f else 0.20f)
-                holder.binding.btnQuickAction.background = ThemeStyler.pillDrawable(ctx, theme, blockBg, theme.danger)
-                holder.binding.btnQuickAction.setTextColor(theme.danger)
+                if (theme.isEditorial) {
+                    holder.binding.btnQuickAction.background = null
+                    holder.binding.btnQuickAction.setTextColor(theme.textSecondary)
+                } else {
+                    val blockBg = ColorUtils.blendARGB(theme.surface, theme.danger, if (theme.isLight) 0.14f else 0.20f)
+                    holder.binding.btnQuickAction.background = ThemeStyler.pillDrawable(ctx, theme, blockBg, theme.danger)
+                    holder.binding.btnQuickAction.setTextColor(theme.danger)
+                }
             }
 
             holder.binding.btnQuickAction.setOnClickListener { onQuickAction(row) }

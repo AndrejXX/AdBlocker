@@ -377,7 +377,7 @@ class FiltersFragment : Fragment() {
         val inflater = LayoutInflater.from(ctx)
         for (source in filtered) {
             val itemBinding = ItemBlocklistSourceBinding.inflate(inflater, binding.containerSources, false)
-            itemBinding.root.background = ThemeStyler.cardDrawable(ctx, theme)
+            itemBinding.root.background = if (theme.isEditorial) ThemeStyler.editorialRowDividerDrawable(ctx, theme) else ThemeStyler.cardDrawable(ctx, theme)
             itemBinding.tvSourceName.text = source.name
             itemBinding.tvSourceName.setTextColor(theme.textPrimary)
             itemBinding.tvSourceCategory.text = source.category.badge

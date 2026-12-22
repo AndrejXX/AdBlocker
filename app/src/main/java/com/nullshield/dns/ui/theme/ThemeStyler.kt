@@ -27,6 +27,14 @@ object ThemeStyler {
 
     fun cardDrawable(context: Context, theme: AppThemeSpec): Drawable {
         val dp = context.resources.displayMetrics.density
+        if (theme.isEditorial) {
+            return GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 2f * dp
+                setColor(theme.surface)
+                setStroke((1f * dp).toInt().coerceAtLeast(1), theme.outline)
+            }
+        }
         if (theme.isCrossHatch) {
             return CrossHatchCardDrawable(
                 fillColor = theme.surface,
@@ -65,7 +73,7 @@ object ThemeStyler {
         val dp = context.resources.displayMetrics.density
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = (theme.cardCornerDp * 0.65f).coerceIn(4f, 12f) * dp
+            cornerRadius = if (theme.isEditorial) 2f * dp else (theme.cardCornerDp * 0.65f).coerceIn(4f, 12f) * dp
             setColor(theme.surfaceVariant)
             setStroke((1f * dp).toInt().coerceAtLeast(1), theme.outline)
         }
@@ -73,6 +81,14 @@ object ThemeStyler {
 
     fun pillDrawable(context: Context, theme: AppThemeSpec, fillColor: Int = theme.surfaceVariant, strokeColor: Int = theme.outline): Drawable {
         val dp = context.resources.displayMetrics.density
+        if (theme.isEditorial) {
+            return GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 3f * dp
+                setColor(fillColor)
+                setStroke((1f * dp).toInt().coerceAtLeast(1), strokeColor)
+            }
+        }
         if (theme.isCrossHatch) {
             return CrossHatchCardDrawable(
                 fillColor = fillColor,
@@ -107,6 +123,38 @@ object ThemeStyler {
             setColor(theme.capsuleBg)
             setStroke((1.2f * dp).toInt().coerceAtLeast(1), theme.outline)
         }
+    }
+
+
+    fun editorialRowDividerDrawable(context: Context, theme: AppThemeSpec, bgColor: Int = Color.TRANSPARENT): Drawable {
+        val dp = context.resources.displayMetrics.density
+        return EditorialBottomLineDrawable(
+            bgColor = bgColor,
+            lineColor = theme.outlineSubtle,
+            lineHeightPx = (1f * dp).coerceAtLeast(1f)
+        )
+    }
+
+    fun editorialTabDrawable(context: Context, theme: AppThemeSpec, active: Boolean): Drawable {
+        val dp = context.resources.displayMetrics.density
+        return EditorialBottomLineDrawable(
+            bgColor = Color.TRANSPARENT,
+            lineColor = if (active) theme.accentSecondary else Color.TRANSPARENT,
+            lineHeightPx = if (active) (2.5f * dp).coerceAtLeast(2f) else 0f
+        )
+    }
+
+    fun editorialDialogDrawable(context: Context, theme: AppThemeSpec): Drawable {
+        val dp = context.resources.displayMetrics.density
+        val bg = if (theme.isLight) theme.bg else theme.surface
+        return EditorialWindowDrawable(
+            bgColor = bg,
+            borderColor = theme.outline,
+            topAccentColor = theme.accentSecondary,
+            cornerPx = 4f * dp,
+            borderPx = (1f * dp).coerceAtLeast(1f),
+            topAccentPx = (3f * dp).coerceAtLeast(2f)
+        )
     }
 
     fun rootBackgroundDrawable(context: Context, theme: AppThemeSpec): Drawable {
@@ -173,13 +221,13 @@ object ThemeStyler {
         btn.setTextColor(tintColor)
         btn.strokeColor = ColorStateList.valueOf(strokeColor)
         btn.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
-        btn.cornerRadius = ((theme.cardCornerDp * 0.65f).coerceIn(4f, 14f) * btn.resources.displayMetrics.density).toInt()
+        btn.cornerRadius = ((if (theme.isEditorial) 3f else (theme.cardCornerDp * 0.65f).coerceIn(4f, 14f)) * btn.resources.displayMetrics.density).toInt()
     }
 
     fun styleFilledButton(btn: MaterialButton, theme: AppThemeSpec, fillColor: Int = theme.accent) {
         btn.backgroundTintList = ColorStateList.valueOf(fillColor)
         btn.setTextColor(if (isColorBright(fillColor)) 0xFF0A0F14.toInt() else 0xFFFFFFFF.toInt())
-        btn.cornerRadius = ((theme.cardCornerDp * 0.65f).coerceIn(4f, 14f) * btn.resources.displayMetrics.density).toInt()
+        btn.cornerRadius = ((if (theme.isEditorial) 3f else (theme.cardCornerDp * 0.65f).coerceIn(4f, 14f)) * btn.resources.displayMetrics.density).toInt()
     }
 
     fun styleEditText(et: EditText, theme: AppThemeSpec) {
@@ -487,5 +535,79 @@ object ThemeStyler {
 
         @Deprecated("Deprecated in Java")
         override fun getOpacity(): Int = PixelFormat.OPAQUE
+    }
+
+    private class EditorialBottomLineDrawable(
+        private val bgColor: Int,
+        private val lineColor: Int,
+        private val lineHeightPx: Float
+    ) : Drawable() {
+        private val bgPaint = Paint().apply { color = bgColor; style = Paint.Style.FILL }
+        private val linePaint = Paint().apply { color = lineColor; style = Paint.Style.FILL }
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (bgColor != Color.TRANSPARENT) canvas.drawRect(b, bgPaint)
+            if (lineHeightPx > 0f && lineColor != Color.TRANSPARENT) {
+                canvas.drawRect(b.left.toFloat(), b.bottom - lineHeightPx, b.right.toFloat(), b.bottom.toFloat(), linePaint)
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            bgPaint.alpha = alpha
+            linePaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            bgPaint.colorFilter = colorFilter
+            linePaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    private class EditorialWindowDrawable(
+        private val bgColor: Int,
+        private val borderColor: Int,
+        private val topAccentColor: Int,
+        private val cornerPx: Float,
+        private val borderPx: Float,
+        private val topAccentPx: Float
+    ) : Drawable() {
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgColor; style = Paint.Style.FILL }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderColor; style = Paint.Style.STROKE; strokeWidth = borderPx }
+        private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = topAccentColor; style = Paint.Style.FILL }
+        private val rect = RectF()
+        private val clipPath = Path()
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.width() <= 0 || b.height() <= 0) return
+            val inset = borderPx * 0.5f
+            rect.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset)
+            canvas.save()
+            clipPath.reset()
+            clipPath.addRoundRect(rect, cornerPx, cornerPx, Path.Direction.CW)
+            canvas.clipPath(clipPath)
+            canvas.drawRect(rect, bgPaint)
+            canvas.drawRect(rect.left, rect.top, rect.right, rect.top + topAccentPx, accentPaint)
+            canvas.restore()
+            canvas.drawRoundRect(rect, cornerPx, cornerPx, strokePaint)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            bgPaint.alpha = alpha
+            strokePaint.alpha = alpha
+            accentPaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            bgPaint.colorFilter = colorFilter
+            strokePaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 }

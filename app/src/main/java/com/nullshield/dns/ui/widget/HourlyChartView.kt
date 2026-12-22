@@ -42,7 +42,7 @@ class HourlyChartView @JvmOverloads constructor(
         theme = spec
         trackPaint.color = spec.surfaceVariant
         allowedPaint.color = if (spec.isEditorial) {
-            0xFF4A4A4A.toInt()
+            if (spec.isLight) 0xFFC5C9CF.toInt() else 0xFF4A4A4A.toInt()
         } else {
             ColorUtils.setAlphaComponent(spec.accentSecondary, if (spec.isLight) 165 else 135)
         }

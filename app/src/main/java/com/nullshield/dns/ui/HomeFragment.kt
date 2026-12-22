@@ -924,7 +924,8 @@ class HomeFragment : Fragment() {
         binding.tvEmptyRecentBlocked.visibility = View.GONE
 
         val inflater = LayoutInflater.from(requireContext())
-        for (entry in recent) {
+        val nowMs = System.currentTimeMillis()
+        recent.forEachIndexed { idx, entry ->
             val row = ItemRecentBlockedBinding.inflate(inflater, binding.containerRecentBlocked, false)
             row.tvRecentDomain.text = entry.domain
             row.tvRecentDomain.setTextColor(theme.textPrimary)
@@ -932,8 +933,35 @@ class HomeFragment : Fragment() {
             val appPart = if (entry.appLabel.isNotBlank()) " · ${entry.appLabel}" else ""
             row.tvRecentMeta.text = "$ts$appPart · ${entry.queryType} · ${entry.reason.name}"
             row.tvRecentMeta.setTextColor(theme.textSecondary)
-            row.btnRecentAllow.setTextColor(theme.accent)
-            row.btnRecentAllow.background = ThemeStyler.pillDrawable(requireContext(), theme, theme.accentContainer, theme.accent)
+            if (theme.isEditorial) {
+                val sec = ((nowMs - entry.timestampMs) / 1000L).coerceAtLeast(0L)
+                val ageTxt = when {
+                    sec < 60L -> "${sec}s\nnow"
+                    sec < 3600L -> "${sec / 60L}\nmin"
+                    else -> "${sec / 3600L}\nh"
+                }
+                row.tvRecentTimeCol.visibility = View.VISIBLE
+                row.tvRecentTimeCol.text = ageTxt
+                row.tvRecentTimeCol.setTextColor(if (sec < 3600L) theme.danger else theme.textSecondary)
+                row.recentTimelineSpine.visibility = View.VISIBLE
+                row.recentTimelineSpine.configure(
+                    spineColor = theme.outline,
+                    dotColor = theme.danger,
+                    hideTop = (idx == 0),
+                    hideBottom = (idx == recent.lastIndex),
+                    highlightRing = sec < 3600L
+                )
+                row.viewRecentDot.visibility = View.GONE
+                row.root.background = if (idx < recent.lastIndex) ThemeStyler.editorialRowDividerDrawable(requireContext(), theme) else null
+                row.btnRecentAllow.background = null
+                row.btnRecentAllow.setTextColor(theme.danger)
+            } else {
+                row.tvRecentTimeCol.visibility = View.GONE
+                row.recentTimelineSpine.visibility = View.GONE
+                row.viewRecentDot.visibility = View.VISIBLE
+                row.btnRecentAllow.setTextColor(theme.accent)
+                row.btnRecentAllow.background = ThemeStyler.pillDrawable(requireContext(), theme, theme.accentContainer, theme.accent)
+            }
             row.btnRecentAllow.setOnClickListener {
                 app.configStore.addWhitelist(entry.domain, includeSubdomains = false)
                 app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, includeSubdomains = false)

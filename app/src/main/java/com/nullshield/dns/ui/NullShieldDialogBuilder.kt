@@ -130,12 +130,16 @@ class NullShieldDialogBuilder(private val context: Context) {
             orientation = LinearLayout.VERTICAL
             val pad = (18 * dp).toInt()
             setPadding(pad, pad, pad, (16 * dp).toInt())
-            val frameBg = if (theme.isLight) theme.surface else ColorUtils.blendARGB(theme.bg, theme.surface, 0.72f)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 20f * dp
-                setColor(frameBg)
-                setStroke((1.5f * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(theme.accent, 185))
+            background = if (theme.isEditorial) {
+                ThemeStyler.editorialDialogDrawable(context, theme)
+            } else {
+                val frameBg = if (theme.isLight) theme.surface else ColorUtils.blendARGB(theme.bg, theme.surface, 0.72f)
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 20f * dp
+                    setColor(frameBg)
+                    setStroke((1.5f * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(theme.accent, 185))
+                }
             }
         }
 
@@ -163,9 +167,10 @@ class NullShieldDialogBuilder(private val context: Context) {
             textSize = 9.5f
             typeface = Typeface.MONOSPACE
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(theme.accent)
+            val bCol = if (theme.isEditorial) theme.accentSecondary else theme.accent
+            setTextColor(bCol)
             setPadding((9 * dp).toInt(), (4 * dp).toInt(), (9 * dp).toInt(), (4 * dp).toInt())
-            background = ThemeStyler.pillDrawable(context, theme, theme.accentContainer, theme.accent)
+            background = ThemeStyler.pillDrawable(context, theme, theme.accentContainer, bCol)
         }
         headerRow.addView(tvTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         headerRow.addView(tvBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -183,7 +188,7 @@ class NullShieldDialogBuilder(private val context: Context) {
                 setPadding(p, p, p, p)
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 14f * dp
+                    cornerRadius = if (theme.isEditorial) 3f * dp else 14f * dp
                     setColor(theme.surface)
                     setStroke((1f * dp).toInt().coerceAtLeast(1), theme.outline)
                 }
@@ -439,14 +444,14 @@ class NullShieldDialogBuilder(private val context: Context) {
                 setTextColor(onAccent)
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 12f * dp
+                    cornerRadius = if (theme.isEditorial) 3f * dp else 12f * dp
                     setColor(theme.accent)
                 }
             } else {
                 setTextColor(if (accentText) theme.info else theme.textSecondary)
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 12f * dp
+                    cornerRadius = if (theme.isEditorial) 3f * dp else 12f * dp
                     setColor(theme.surfaceVariant)
                     setStroke((1f * dp).toInt().coerceAtLeast(1), theme.outline)
                 }
@@ -464,7 +469,7 @@ class NullShieldDialogBuilder(private val context: Context) {
                 v.setPadding(padH, padV, padH, padV)
                 v.background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 12f * dp
+                    cornerRadius = if (theme.isEditorial) 3f * dp else 12f * dp
                     setColor(theme.surfaceVariant)
                     setStroke((1f * dp).toInt().coerceAtLeast(1), theme.outline)
                 }
