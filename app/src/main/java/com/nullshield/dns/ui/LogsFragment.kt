@@ -774,7 +774,7 @@ class LogsFragment : Fragment() {
                 holder.binding.btnQuickAction.text = if (row.isRootGroup) "ALLOW *" else "ALLOW"
                 if (theme.isEditorial) {
                     holder.binding.btnQuickAction.background = null
-                    holder.binding.btnQuickAction.setTextColor(theme.danger)
+                    holder.binding.btnQuickAction.setTextColor(theme.accent)
                 } else {
                     val allowBg = ColorUtils.blendARGB(theme.surface, theme.accent, if (theme.isLight) 0.14f else 0.20f)
                     holder.binding.btnQuickAction.background = ThemeStyler.pillDrawable(ctx, theme, allowBg, theme.accent)

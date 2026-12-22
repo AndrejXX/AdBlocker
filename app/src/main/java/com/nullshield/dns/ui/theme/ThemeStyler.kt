@@ -139,7 +139,7 @@ object ThemeStyler {
         val dp = context.resources.displayMetrics.density
         return EditorialBottomLineDrawable(
             bgColor = Color.TRANSPARENT,
-            lineColor = if (active) theme.accentSecondary else Color.TRANSPARENT,
+            lineColor = if (active) theme.accent else Color.TRANSPARENT,
             lineHeightPx = if (active) (2.5f * dp).coerceAtLeast(2f) else 0f
         )
     }
@@ -196,7 +196,7 @@ object ThemeStyler {
     }
 
     fun styleChip(chip: Chip, theme: AppThemeSpec, activeColor: Int = theme.accent) {
-        val effActive = if (theme.isEditorial) theme.accentSecondary else activeColor
+        val effActive = activeColor
         val states = arrayOf(
             intArrayOf(android.R.attr.state_checked),
             intArrayOf(-android.R.attr.state_checked)

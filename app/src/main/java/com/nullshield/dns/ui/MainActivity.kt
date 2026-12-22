@@ -353,7 +353,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateCapsuleColors() {
         val theme = currentTheme
         val dp = resources.displayMetrics.density
-        val activeColor = if (theme.isEditorial) theme.accentSecondary else theme.accent
+        val activeColor = if (theme.isEditorial) theme.textPrimary else theme.accent
         val containerColor = theme.accentContainer
         val inactiveColor = theme.textSecondary
 
@@ -366,7 +366,7 @@ class MainActivity : AppCompatActivity() {
             }
             binding.capsuleIndicator.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(activeColor)
+                setColor(theme.textPrimary)
             }
         } else {
             if (indLp != null) {

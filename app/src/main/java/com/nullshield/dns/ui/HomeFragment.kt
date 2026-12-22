@@ -635,7 +635,7 @@ class HomeFragment : Fragment() {
         binding.pbBlockRate.progressBackgroundTintList = ColorStateList.valueOf(theme.surfaceVariant)
         binding.tvLatencyStats.setTextColor(if (theme.isLight) 0xFF0284C7.toInt() else 0xFF38BDF8.toInt())
         if (theme.isEditorial) {
-            binding.btnWhatBroke.setTextColor(theme.danger)
+            binding.btnWhatBroke.setTextColor(theme.textSecondary)
             binding.tvBlockedToday.setTextColor(theme.danger)
             binding.tvCacheHitRate.setTextColor(theme.textPrimary)
             binding.tvTotalQueries.setTextColor(theme.textPrimary)
@@ -969,7 +969,7 @@ class HomeFragment : Fragment() {
                 row.viewRecentDot.visibility = View.GONE
                 row.root.background = if (idx < recent.lastIndex) ThemeStyler.editorialRowDividerDrawable(requireContext(), theme) else null
                 row.btnRecentAllow.background = null
-                row.btnRecentAllow.setTextColor(theme.danger)
+                row.btnRecentAllow.setTextColor(theme.accent)
             } else {
                 row.tvRecentTimeCol.visibility = View.GONE
                 row.recentTimelineSpine.visibility = View.GONE

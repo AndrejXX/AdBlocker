@@ -444,7 +444,7 @@ class SiteAnalysisFragment : Fragment() {
                 tv.background = ThemeStyler.editorialTabDrawable(ctx, currentTheme, selected)
                 tv.setTextColor(when {
                     selected -> currentTheme.textPrimary
-                    mode == FeedMode.RISKY -> currentTheme.danger
+                    mode == FeedMode.RISKY -> currentTheme.textSecondary
                     else -> currentTheme.textSecondary
                 })
             } else {

@@ -167,7 +167,7 @@ object SiteReportViewRenderer {
                     text = "SWIPE ›"
                     textSize = 10f
                     typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                    setTextColor(theme.accentSecondary)
+                    setTextColor(theme.textSecondary)
                 })
                 container.addView(flagsHdrRow)
 
