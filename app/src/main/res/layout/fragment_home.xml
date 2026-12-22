@@ -37,30 +37,28 @@
 
             <ImageButton
                 android:id="@+id/btnRefreshHome"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_pill_neutral"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="6dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Refresh dashboard"
-                android:padding="7dp"
-                android:src="@drawable/ic_refresh"
-                android:tag="pill" />
+                android:padding="6dp"
+                android:src="@drawable/ic_refresh" />
 
             <TextView
                 android:id="@+id/tvProfileBadge"
                 style="@style/BaMonoCounter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_pill_neutral"
+                android:background="?attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:focusable="true"
-                android:foreground="?attr/selectableItemBackgroundBorderless"
-                android:paddingHorizontal="11dp"
+                android:paddingHorizontal="8dp"
                 android:paddingVertical="6dp"
-                android:tag="pill_accent"
+                android:tag="info"
                 android:text="BALANCED ▾"
                 android:textColor="@color/ba_text_primary"
-                android:textSize="11sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
 

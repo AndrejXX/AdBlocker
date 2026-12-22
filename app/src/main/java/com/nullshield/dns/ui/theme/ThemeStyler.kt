@@ -150,10 +150,10 @@ object ThemeStyler {
         return EditorialWindowDrawable(
             bgColor = bg,
             borderColor = theme.outline,
-            topAccentColor = theme.accentSecondary,
+            topAccentColor = Color.TRANSPARENT,
             cornerPx = 4f * dp,
             borderPx = (1f * dp).coerceAtLeast(1f),
-            topAccentPx = (3f * dp).coerceAtLeast(2f)
+            topAccentPx = 0f
         )
     }
 
@@ -269,7 +269,7 @@ object ThemeStyler {
                     R.id.chipFilterBlocked, R.id.chipTabBlacklist, R.id.chipCatSecurity -> theme.danger
                     R.id.chipProfileStrict, R.id.chipCatTelemetry -> theme.warning
                     R.id.chipProfileCustom, R.id.chipTabApps, R.id.chipCatAds -> theme.info
-                    R.id.chipTabRewrites, R.id.chipCatSpecialty -> theme.accentSecondary
+                    R.id.chipTabRewrites, R.id.chipCatSpecialty -> if (theme.isEditorial) theme.info else theme.accentSecondary
                     else -> theme.accent
                 }
                 styleChip(view, theme, activeTint)
@@ -278,11 +278,11 @@ object ThemeStyler {
             is MaterialButton -> {
                 when (view.id) {
                     R.id.btnSyncNow, R.id.btnAddDomain, R.id.btnUnlockNow -> styleFilledButton(view, theme, theme.accent)
-                    R.id.btnAddRewrite -> styleFilledButton(view, theme, theme.accentSecondary)
+                    R.id.btnAddRewrite -> styleFilledButton(view, theme, if (theme.isEditorial) theme.info else theme.accentSecondary)
                     R.id.btnOpenNetworkSettings, R.id.btnDisableBatteryOptHome -> styleOutlinedButton(view, theme, theme.warning, theme.warning)
                     R.id.btnStormBlockApp -> styleOutlinedButton(view, theme, theme.danger, theme.danger)
                     R.id.btnResumeNow, R.id.btnHealthCheck -> styleOutlinedButton(view, theme, theme.accent, theme.outline)
-                    R.id.btnOverlapReport -> styleOutlinedButton(view, theme, theme.accentSecondary, theme.outline)
+                    R.id.btnOverlapReport -> styleOutlinedButton(view, theme, if (theme.isEditorial) theme.info else theme.accentSecondary, theme.outline)
                     R.id.btnAddCustomSource, R.id.btnOpenRuleTester -> styleOutlinedButton(view, theme, theme.info, theme.outline)
                     R.id.btnViewCrashLog -> view.setTextColor(theme.warning)
                     else -> styleOutlinedButton(view, theme, theme.textPrimary, theme.outline)

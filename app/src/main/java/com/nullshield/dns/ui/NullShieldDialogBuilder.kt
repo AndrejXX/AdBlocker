@@ -167,10 +167,15 @@ class NullShieldDialogBuilder(private val context: Context) {
             textSize = 9.5f
             typeface = Typeface.MONOSPACE
             setTypeface(typeface, Typeface.BOLD)
-            val bCol = if (theme.isEditorial) theme.accentSecondary else theme.accent
-            setTextColor(bCol)
-            setPadding((9 * dp).toInt(), (4 * dp).toInt(), (9 * dp).toInt(), (4 * dp).toInt())
-            background = ThemeStyler.pillDrawable(context, theme, theme.accentContainer, bCol)
+            if (theme.isEditorial) {
+                setTextColor(theme.textSecondary)
+                setPadding((9 * dp).toInt(), (4 * dp).toInt(), (9 * dp).toInt(), (4 * dp).toInt())
+                background = ThemeStyler.pillDrawable(context, theme, theme.surfaceVariant, theme.outline)
+            } else {
+                setTextColor(theme.accent)
+                setPadding((9 * dp).toInt(), (4 * dp).toInt(), (9 * dp).toInt(), (4 * dp).toInt())
+                background = ThemeStyler.pillDrawable(context, theme, theme.accentContainer, theme.accent)
+            }
         }
         headerRow.addView(tvTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         headerRow.addView(tvBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {

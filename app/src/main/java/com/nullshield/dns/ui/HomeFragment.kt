@@ -627,9 +627,11 @@ class HomeFragment : Fragment() {
         binding.cardHeroBento.visibility = if (isBento) View.VISIBLE else View.GONE
         binding.heroCenterContainer.visibility = if (isBento) View.GONE else View.VISIBLE
 
-        val badgeBg = ColorUtils.blendARGB(theme.surface, theme.accentSecondary, if (theme.isLight) 0.16f else 0.25f)
-        binding.badgeActiveDnsIcon.background = ThemeStyler.pillDrawable(requireContext(), theme, badgeBg, theme.outline)
-        binding.ivActiveDnsIcon.setColorFilter(theme.accentSecondary)
+        val dnsIconColor = if (theme.isLight) 0xFF0284C7.toInt() else 0xFF38BDF8.toInt()
+        val badgeBg = ColorUtils.blendARGB(theme.surface, dnsIconColor, if (theme.isLight) 0.12f else 0.18f)
+        val badgeStroke = ColorUtils.setAlphaComponent(dnsIconColor, if (theme.isLight) 90 else 110)
+        binding.badgeActiveDnsIcon.background = ThemeStyler.pillDrawable(requireContext(), theme, badgeBg, badgeStroke)
+        binding.ivActiveDnsIcon.setColorFilter(dnsIconColor)
         binding.pbBlockRate.progressBackgroundTintList = ColorStateList.valueOf(theme.surfaceVariant)
         binding.tvLatencyStats.setTextColor(if (theme.isLight) 0xFF0284C7.toInt() else 0xFF38BDF8.toInt())
         if (theme.isEditorial) {

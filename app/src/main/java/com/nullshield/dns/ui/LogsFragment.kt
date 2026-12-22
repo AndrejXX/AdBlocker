@@ -739,9 +739,10 @@ class LogsFragment : Fragment() {
             } else if (entry.isFirstIn30d) {
                 holder.binding.tvLogNewBadge.text = "30D"
                 holder.binding.tvLogNewBadge.visibility = View.VISIBLE
-                val bg30 = ColorUtils.blendARGB(theme.surface, theme.accentSecondary, if (theme.isLight) 0.12f else 0.18f)
-                holder.binding.tvLogNewBadge.background = ThemeStyler.pillDrawable(ctx, theme, bg30, theme.accentSecondary)
-                holder.binding.tvLogNewBadge.setTextColor(theme.accentSecondary)
+                val col30 = if (theme.isEditorial) theme.info else theme.accentSecondary
+                val bg30 = ColorUtils.blendARGB(theme.surface, col30, if (theme.isLight) 0.12f else 0.18f)
+                holder.binding.tvLogNewBadge.background = ThemeStyler.pillDrawable(ctx, theme, bg30, col30)
+                holder.binding.tvLogNewBadge.setTextColor(col30)
             } else if (false) {
                 holder.binding.tvLogNewBadge.visibility = View.VISIBLE
                 val newBg = ColorUtils.blendARGB(theme.surface, theme.info, if (theme.isLight) 0.14f else 0.22f)

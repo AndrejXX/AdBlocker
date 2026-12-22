@@ -108,7 +108,7 @@ object SiteAnalyzerDialog {
             isClickable = true
             isFocusable = true
             setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
-            background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = if (theme.isEditorial) 3f * dp else 11f * dp; setColor(if (theme.isEditorial) theme.accentSecondary else theme.accent) }
+            background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = if (theme.isEditorial) 3f * dp else 11f * dp; setColor(theme.accent) }
         }
         inputRow.addView(etDomain, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         inputRow.addView(btnScan, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = (8 * dp).toInt() })

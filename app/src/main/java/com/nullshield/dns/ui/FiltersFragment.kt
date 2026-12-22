@@ -386,7 +386,7 @@ class FiltersFragment : Fragment() {
                 SourceCategory.ADS -> theme.info
                 SourceCategory.SECURITY -> theme.danger
                 SourceCategory.TELEMETRY -> theme.warning
-                SourceCategory.SPECIALTY -> theme.accentSecondary
+                SourceCategory.SPECIALTY -> if (theme.isEditorial) theme.info else theme.accentSecondary
                 SourceCategory.CUSTOM -> theme.accent
             }
             itemBinding.tvSourceCategory.setTextColor(catColor)

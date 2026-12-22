@@ -200,7 +200,6 @@ object StyledDialogHelper {
         @DrawableRes iconRes: Int,
         dp: Float
     ) {
-        val leadCol = if (theme.isEditorial) theme.accentSecondary else theme.accent
         b.dialogCardRoot.background = if (theme.isEditorial) {
             ThemeStyler.editorialDialogDrawable(b.root.context, theme)
         } else {
@@ -214,15 +213,25 @@ object StyledDialogHelper {
             }
         }
 
-        val iconBg = ColorUtils.blendARGB(theme.surface, leadCol, if (theme.isLight) 0.14f else 0.18f)
-        b.badgeDialogIcon.background = GradientDrawable().apply {
-            shape = if (theme.isEditorial) GradientDrawable.RECTANGLE else GradientDrawable.OVAL
-            if (theme.isEditorial) cornerRadius = 3f * dp
-            setColor(iconBg)
-            setStroke((1f * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(leadCol, 130))
+        if (theme.isEditorial) {
+            b.badgeDialogIcon.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 4f * dp
+                setColor(theme.surfaceVariant)
+                setStroke((1f * dp).toInt().coerceAtLeast(1), theme.outline)
+            }
+            b.ivDialogIcon.setImageResource(iconRes)
+            b.ivDialogIcon.setColorFilter(theme.textPrimary)
+        } else {
+            val iconBg = ColorUtils.blendARGB(theme.surface, theme.accent, if (theme.isLight) 0.14f else 0.18f)
+            b.badgeDialogIcon.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(iconBg)
+                setStroke((1f * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(theme.accent, 110))
+            }
+            b.ivDialogIcon.setImageResource(iconRes)
+            b.ivDialogIcon.setColorFilter(theme.accent)
         }
-        b.ivDialogIcon.setImageResource(iconRes)
-        b.ivDialogIcon.setColorFilter(leadCol)
 
         b.tvDialogTitle.text = title
         b.tvDialogTitle.setTextColor(theme.textPrimary)
@@ -362,8 +371,7 @@ object StyledDialogHelper {
             item.isActionRow -> ColorUtils.blendARGB(theme.bg, theme.surface, 0.65f)
             else -> theme.surface
         }
-        val selCol = if (theme.isEditorial) theme.accentSecondary else theme.accent
-        val cardStroke = if (isSelected) selCol else theme.outline
+        val cardStroke = if (isSelected) theme.accent else theme.outline
         val strokePx = ((if (isSelected) 1.6f else 1f) * dp).toInt().coerceAtLeast(1)
 
         rb.optionCardRoot.background = GradientDrawable().apply {

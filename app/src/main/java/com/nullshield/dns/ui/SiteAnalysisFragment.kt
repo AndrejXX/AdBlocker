@@ -210,7 +210,7 @@ class SiteAnalysisFragment : Fragment() {
             text = "SCAN"
             textSize = 11f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            val scanBg = if (currentTheme.isEditorial) currentTheme.accentSecondary else currentTheme.accent
+            val scanBg = currentTheme.accent
             val onAccent = if (ColorUtils.calculateLuminance(scanBg) > 0.45) Color.parseColor("#041510") else Color.WHITE
             setTextColor(onAccent)
             gravity = Gravity.CENTER
@@ -372,14 +372,14 @@ class SiteAnalysisFragment : Fragment() {
                             rootLayout.setBackgroundColor(next.bg)
                             tvTitle.setTextColor(next.textPrimary)
                             ThemeStyler.styleEditText(etSearch, next)
-                            val scanBg = if (next.isEditorial) next.accentSecondary else next.accent
+                            val scanBg = next.accent
                             btnScanCustom.setTextColor(if (ColorUtils.calculateLuminance(scanBg) > 0.45) Color.parseColor("#041510") else Color.WHITE)
                             btnScanCustom.background = GradientDrawable().apply {
                                 shape = GradientDrawable.RECTANGLE
                                 cornerRadius = if (next.isEditorial) 3f * dp else 11f * dp
                                 setColor(scanBg)
                             }
-                            btnBackToFeed.setTextColor(if (next.isEditorial) next.accentSecondary else next.accent)
+                            btnBackToFeed.setTextColor(if (next.isEditorial) next.textPrimary else next.accent)
                             btnBackToFeed.background = if (next.isEditorial) null else ThemeStyler.pillDrawable(requireContext(), next, next.accentContainer, next.accent)
                             updateModeToggleUi()
                             updateFeedChipsUi()

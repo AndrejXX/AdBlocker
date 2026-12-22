@@ -768,7 +768,7 @@ class RulesFragment : Fragment() {
             holder.binding.tvRewriteDomain.text = rule.domain
             holder.binding.tvRewriteDomain.setTextColor(theme.textPrimary)
             holder.binding.tvRewriteTargetIp.text = "-> ${rule.targetIp}"
-            holder.binding.tvRewriteTargetIp.setTextColor(theme.accentSecondary)
+            holder.binding.tvRewriteTargetIp.setTextColor(if (theme.isEditorial) theme.info else theme.accentSecondary)
             holder.binding.btnDeleteRewrite.setColorFilter(theme.textSecondary)
             holder.binding.btnDeleteRewrite.setOnClickListener { onDelete(rule) }
         }
