@@ -59,7 +59,7 @@ object PowerButtonPickerDialog {
             setStroke((1f * dp).toInt().coerceAtLeast(1), theme.outline)
         }
         val onAccent = if (ColorUtils.calculateLuminance(theme.accent) > 0.45) Color.parseColor("#041510") else Color.WHITE
-        b.btnPbpApply.setTextColor(onAccent)
+        b.btnPbpApply.setTextColor(theme.textPrimary)
         b.btnPbpApply.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = if (theme.isEditorial) 3f * dp else 12f * dp
@@ -156,6 +156,8 @@ object PowerButtonPickerDialog {
         }
 
         b.btnPbpClose.setOnClickListener { dialog.dismiss() }
+        b.btnPbpApply.isEnabled = true
+        b.btnPbpApply.alpha = 1f
         b.btnPbpApply.setOnClickListener {
             onApply(selectedStyle, selectedSpeed, selectedIcon)
             dialog.dismiss()
