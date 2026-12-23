@@ -493,7 +493,7 @@
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
-        <TextView android:id="@+id/tvVersionFooter" style="@style/BaMonoCounter" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:gravity="center" android:tag="tertiary" android:text="NullShield v3.10.2 (50)" android:textColor="@color/ba_text_tertiary" android:textSize="11sp" />
+        <TextView android:id="@+id/tvVersionFooter" style="@style/BaMonoCounter" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:gravity="center" android:tag="tertiary" android:text="NullShield v3.10.3 (51)" android:textColor="@color/ba_text_tertiary" android:textSize="11sp" />
         <com.google.android.material.button.MaterialButton android:id="@+id/btnViewCrashLog" style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center_horizontal" android:text="View Last Crash Log" android:textColor="@color/ba_orange" android:textSize="11sp" android:visibility="gone" />
     </LinearLayout>
 </ScrollView>

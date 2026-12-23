@@ -552,42 +552,117 @@ data class SiteForensicsReport(
 
 object SiteForensicsEngine {
 
-    private data class ProtectedBrand(val displayName: String, val officialDomain: String, val tokens: List<String>)
+    private data class ProtectedBrand(
+        val displayName: String,
+        val officialDomains: List<String>,
+        val tokens: List<String>
+    ) {
+        val primaryDomain: String get() = officialDomains.first()
+
+        fun matchesOfficialDomain(domain: String, rootDomain: String): Boolean {
+            return officialDomains.any { off ->
+                rootDomain == off || domain == off || domain.endsWith(".$off")
+            }
+        }
+    }
 
     private val PROTECTED_BRANDS = listOf(
         // HR / EU Banks, Postal, Telecom, Gov & Marketplaces
-        ProtectedBrand("Hrvatska pošta", "posta.hr", listOf("posta", "hrvatskaposta", "hp-paket", "eposta")),
-        ProtectedBrand("HP / Hrvatska pošta", "hp.hr", listOf("hp-dostava", "hp-paket")),
-        ProtectedBrand("DPD Croatia", "dpd.hr", listOf("dpd")),
-        ProtectedBrand("GLS Croatia", "gls-croatia.com", listOf("gls")),
-        ProtectedBrand("DHL Express", "dhl.com", listOf("dhl")),
-        ProtectedBrand("Overseas Express", "overseas.hr", listOf("overseas")),
-        ProtectedBrand("Zagrebačka banka", "zaba.hr", listOf("zaba", "ezaba", "mzaba")),
-        ProtectedBrand("PBZ Banka", "pbz.hr", listOf("pbz", "pbz365")),
-        ProtectedBrand("Erste Bank", "erstebank.hr", listOf("erste", "george")),
-        ProtectedBrand("OTP Banka", "otpbanka.hr", listOf("otpbanka", "otpbank")),
-        ProtectedBrand("Raiffeisen RBA", "rba.hr", listOf("rba", "raiffeisen")),
-        ProtectedBrand("HPB Banka", "hpb.hr", listOf("hpb", "supersmart")),
-        ProtectedBrand("FINA", "fina.hr", listOf("fina")),
-        ProtectedBrand("e-Porezna / Gov", "porezna-uprava.hr", listOf("porezna", "eporezna")),
-        ProtectedBrand("e-Građani", "gov.hr", listOf("egradjani", "e-gradjani", "govhr")),
-        ProtectedBrand("Njuškalo", "njuskalo.hr", listOf("njuskalo")),
-        ProtectedBrand("KEKS Pay", "kekspay.hr", listOf("kekspay", "keks")),
-        ProtectedBrand("Hrvatski Telekom", "hrvatskitelekom.hr", listOf("hrvatskitelekom", "t-com", "mojtelekom")),
-        ProtectedBrand("A1 Hrvatska", "a1.hr", listOf("a1hr", "moja1")),
-        ProtectedBrand("Revolut", "revolut.com", listOf("revolut")),
-        // Global High-Value Targets
-        ProtectedBrand("PayPal", "paypal.com", listOf("paypal")),
-        ProtectedBrand("Apple / iCloud", "apple.com", listOf("apple", "icloud", "appleid")),
-        ProtectedBrand("Google", "google.com", listOf("google", "gmail")),
-        ProtectedBrand("Microsoft", "microsoft.com", listOf("microsoft", "office365", "outlook", "onedrive")),
-        ProtectedBrand("Amazon", "amazon.com", listOf("amazon")),
-        ProtectedBrand("Netflix", "netflix.com", listOf("netflix")),
-        ProtectedBrand("WhatsApp", "whatsapp.com", listOf("whatsapp")),
-        ProtectedBrand("Meta / Instagram", "instagram.com", listOf("instagram", "facebook")),
-        ProtectedBrand("Binance", "binance.com", listOf("binance")),
-        ProtectedBrand("Coinbase", "coinbase.com", listOf("coinbase")),
-        ProtectedBrand("Steam", "steampowered.com", listOf("steamcommunity", "steampowered"))
+        ProtectedBrand("Hrvatska pošta", listOf("posta.hr"), listOf("posta", "hrvatskaposta", "hp-paket", "eposta")),
+        ProtectedBrand("HP / Hrvatska pošta", listOf("hp.hr", "posta.hr"), listOf("hp-dostava", "hp-paket")),
+        ProtectedBrand("DPD Croatia", listOf("dpd.hr", "dpd.com", "dpdgroup.com"), listOf("dpd")),
+        ProtectedBrand("GLS Croatia", listOf("gls-croatia.com", "gls-group.eu", "gls-group.com"), listOf("gls")),
+        ProtectedBrand("DHL Express", listOf("dhl.com", "dhl.hr", "dhl.de"), listOf("dhl")),
+        ProtectedBrand("Overseas Express", listOf("overseas.hr"), listOf("overseas")),
+        ProtectedBrand("Zagrebačka banka", listOf("zaba.hr"), listOf("zaba", "ezaba", "mzaba")),
+        ProtectedBrand("PBZ Banka", listOf("pbz.hr", "pbzcard.hr"), listOf("pbz", "pbz365")),
+        ProtectedBrand("Erste Bank", listOf("erstebank.hr", "erstebank.at", "sparkasse.at"), listOf("erste", "george")),
+        ProtectedBrand("OTP Banka", listOf("otpbanka.hr", "otpbank.hu"), listOf("otpbanka", "otpbank")),
+        ProtectedBrand("Raiffeisen RBA", listOf("rba.hr", "raiffeisen.at"), listOf("rba", "raiffeisen")),
+        ProtectedBrand("HPB Banka", listOf("hpb.hr"), listOf("hpb", "supersmart")),
+        ProtectedBrand("FINA", listOf("fina.hr"), listOf("fina")),
+        ProtectedBrand("e-Porezna / Gov", listOf("porezna-uprava.hr"), listOf("porezna", "eporezna")),
+        ProtectedBrand("e-Građani", listOf("gov.hr"), listOf("egradjani", "e-gradjani", "govhr")),
+        ProtectedBrand("Njuškalo", listOf("njuskalo.hr"), listOf("njuskalo")),
+        ProtectedBrand("KEKS Pay", listOf("kekspay.hr"), listOf("kekspay", "keks")),
+        ProtectedBrand("Hrvatski Telekom", listOf("hrvatskitelekom.hr", "ht.hr", "t.ht.hr"), listOf("hrvatskitelekom", "t-com", "mojtelekom")),
+        ProtectedBrand("A1 Hrvatska", listOf("a1.hr", "a1.net"), listOf("a1hr", "moja1")),
+        ProtectedBrand("Revolut", listOf("revolut.com", "revolut.codes"), listOf("revolut")),
+        // Global High-Value Targets & Messaging / Cloud Infrastructure
+        ProtectedBrand("PayPal", listOf("paypal.com", "paypalobjects.com", "paypal.me"), listOf("paypal")),
+        ProtectedBrand(
+            "Apple / iCloud",
+            listOf(
+                "apple.com", "icloud.com", "mzstatic.com", "cdn-apple.com",
+                "aaplimg.com", "apple-dns.net", "apple-cloudkit.com", "me.com"
+            ),
+            listOf("apple", "icloud", "appleid")
+        ),
+        ProtectedBrand(
+            "Google",
+            listOf(
+                "google.com", "googleapis.com", "googlebot.com", "googlevideo.com",
+                "googleusercontent.com", "gstatic.com", "gmail.com", "googlemail.com",
+                "youtube.com", "youtu.be", "ytimg.com", "youtube-nocookie.com",
+                "youtubekids.com", "youtubeeducation.com", "ggpht.com",
+                "g.co", "goo.gl", "1e100.net", "gvt1.com", "gvt2.com", "gvt3.com",
+                "android.com", "chromium.org", "withgoogle.com", "recaptcha.net",
+                "googletagmanager.com", "googlesyndication.com", "googleadservices.com", "google-analytics.com",
+                "google.hr", "google.de", "google.at", "google.si", "google.eu",
+                "google.co.uk", "google.fr", "google.it", "google.es", "google.pl"
+            ),
+            listOf("google", "gmail", "youtube")
+        ),
+        ProtectedBrand(
+            "Microsoft",
+            listOf(
+                "microsoft.com", "outlook.com", "live.com", "hotmail.com",
+                "office.com", "office365.com", "onedrive.com", "sharepoint.com",
+                "msftncsi.com", "msedge.net", "msauth.net", "windows.com",
+                "windows.net", "windowsupdate.com", "azure.com", "azureedge.net",
+                "skype.com", "bing.com", "msn.com", "xbox.com", "microsoftonline.com"
+            ),
+            listOf("microsoft", "office365", "outlook", "onedrive")
+        ),
+        ProtectedBrand(
+            "Amazon",
+            listOf(
+                "amazon.com", "amazonaws.com", "media-amazon.com", "ssl-images-amazon.com",
+                "amzn.to", "amazon.de", "amazon.co.uk", "amazon.fr", "amazon.it", "amazon.es"
+            ),
+            listOf("amazon")
+        ),
+        ProtectedBrand(
+            "Netflix",
+            listOf("netflix.com", "nflxvideo.net", "nflxext.com", "nflximg.net", "nflxso.net"),
+            listOf("netflix")
+        ),
+        ProtectedBrand(
+            "WhatsApp",
+            listOf("whatsapp.com", "whatsapp.net", "wa.me"),
+            listOf("whatsapp")
+        ),
+        ProtectedBrand(
+            "Viber",
+            listOf("viber.com", "v-cdn.net", "vb.me"),
+            listOf("viber")
+        ),
+        ProtectedBrand(
+            "Meta / Instagram",
+            listOf(
+                "facebook.com", "facebook.net", "fbcdn.net", "fbsbx.com",
+                "fb.com", "fb.me", "instagram.com", "cdninstagram.com",
+                "meta.com", "messenger.com", "threads.net"
+            ),
+            listOf("instagram", "facebook")
+        ),
+        ProtectedBrand("Binance", listOf("binance.com", "bnbstatic.com"), listOf("binance")),
+        ProtectedBrand("Coinbase", listOf("coinbase.com"), listOf("coinbase")),
+        ProtectedBrand(
+            "Steam",
+            listOf("steampowered.com", "steamcommunity.com", "steamstatic.com", "steamcontent.com", "valve.net"),
+            listOf("steamcommunity", "steampowered")
+        )
     )
 
     private val SHORTENERS = setOf(
@@ -622,7 +697,7 @@ object SiteForensicsEngine {
     private val CDN_HOST_HINTS = listOf(
         "cdn", "assets", "static", "media", "img", "images", "video", "edge",
         "akamai", "cloudfront", "fastly", "cloudflare", "b-cdn", "bunny",
-        "jsdelivr", "unpkg", "gstatic", "fbcdn", "twimg", "ytimg", "datacamp"
+        "jsdelivr", "unpkg", "gstatic", "fbcdn", "twimg", "ytimg", "v-cdn", "datacamp"
     )
 
     private val URL_EXTRACT_REGEX = Regex("""https?://[^\s<>"'()]+""", RegexOption.IGNORE_CASE)
@@ -1147,8 +1222,14 @@ object SiteForensicsEngine {
             redFlags.add(RedFlag(RiskSeverity.WARN, "Proxy / VPN / Anonymized Host", "Server IP flagged as proxy/VPN/Tor exit", tabIndex = 3))
         }
 
+        val enginesCleanForTitle = !localCheck.isFlagged && !cfCheck.isFlagged &&
+            !q9Check.isFlagged && !urlhausCheck.isFlagged && reputation.urlscanMaliciousCount == 0
+        val establishedTrusted = enginesCleanForTitle && (
+            (reputation.trancoRank != null && reputation.trancoRank <= 10_000) ||
+                (effectiveAgeDays != null && effectiveAgeDays >= 1095L)
+            )
         if (webProbe != null) {
-            if (webProbe.htmlTitleBrandMismatch.isNotBlank()) {
+            if (webProbe.htmlTitleBrandMismatch.isNotBlank() && !establishedTrusted) {
                 phishScore += 45
                 redFlags.add(RedFlag(RiskSeverity.CRITICAL, "TITLE BRAND MISMATCH", "Page claims '${webProbe.htmlTitleBrandMismatch}' on unrelated domain $rootDomain", tabIndex = 4))
             }
@@ -1271,7 +1352,7 @@ object SiteForensicsEngine {
         } else ""
 
         val entropy = computeEntropy(rootDomain.substringBefore('.'))
-        val lookalike = detectLookalike(domain, rootDomain)
+        val rawLookalike = detectLookalike(domain, rootDomain)
 
         val cfCheck = finalizeDnsThreatCheck(threatRaw.cfRaw, parsedDns.domainExists)
         val q9Check = finalizeDnsThreatCheck(threatRaw.q9Raw, parsedDns.domainExists)
@@ -1300,6 +1381,19 @@ object SiteForensicsEngine {
             detail = localSource.ifBlank { localExplain.reason.name }
         )
 
+        val rdapInfo = parseRdap(whoisRaw.rdap)
+        val effectiveAgeDays = rdapInfo.ageDays ?: whoisRaw.crtInfo.firstCertAgeDays
+        val allThreatEnginesClean = !localCheck.isFlagged && !cfCheck.isFlagged &&
+            !q9Check.isFlagged && !urlhausCheck.isFlagged && reputation.urlscanMaliciousCount == 0
+        val noDomainHold = rdapInfo.statuses.none { it.contains("Hold", ignoreCase = true) }
+        val isTrustedHighRepDomain = allThreatEnginesClean && noDomainHold &&
+            !anatomy.isPunycode && anatomy.userInfo.isEmpty() && (
+                (reputation.trancoRank != null && reputation.trancoRank <= 10_000) ||
+                    (effectiveAgeDays != null && effectiveAgeDays >= 1095L)
+            )
+        // Suppress heuristic lookalike false positives on high-reputation global / established clean domains (2A).
+        val lookalike = if (isTrustedHighRepDomain) null else rawLookalike
+
         val threatMatrix = buildThreatMatrix(
             localCheck = localCheck,
             cfCheck = cfCheck,
@@ -1310,8 +1404,6 @@ object SiteForensicsEngine {
             lookalike = lookalike,
             entropy = entropy
         )
-
-        val rdapInfo = parseRdap(whoisRaw.rdap)
         val risk = computeRiskAssessment(
             domain = domain,
             rootDomain = rootDomain,
@@ -1390,7 +1482,7 @@ object SiteForensicsEngine {
             hasRobotsTxt = webProbe?.hasRobotsTxt,
             hasSecurityTxt = webProbe?.hasSecurityTxt,
             htmlTitle = webProbe?.htmlTitle ?: "",
-            htmlTitleBrandMismatch = webProbe?.htmlTitleBrandMismatch ?: "",
+            htmlTitleBrandMismatch = if (isTrustedHighRepDomain) "" else (webProbe?.htmlTitleBrandMismatch ?: ""),
             htmlHasPasswordForm = webProbe?.htmlHasPasswordForm ?: false,
             htmlHasCardForm = webProbe?.htmlHasCardForm ?: false,
             htmlExfilTargets = webProbe?.htmlExfilTargets ?: emptyList(),
@@ -1528,37 +1620,51 @@ object SiteForensicsEngine {
             .replace('і', 'i')
     }
 
+    private fun isKnownOfficialBrandDomain(domain: String, rootDomain: String): Boolean {
+        return PROTECTED_BRANDS.any { it.matchesOfficialDomain(domain, rootDomain) }
+    }
+
     private fun detectLookalike(domain: String, rootDomain: String): LookalikeMatch? {
+        // First pass: if domain belongs to ANY official domain of ANY protected brand, never flag as lookalike.
+        if (isKnownOfficialBrandDomain(domain, rootDomain)) return null
+
         val normFull = normalizeConfusables(domain)
         val sld = normalizeConfusables(rootDomain.substringBefore('.'))
         val subPart = if (domain.length > rootDomain.length) normalizeConfusables(domain.removeSuffix(".$rootDomain")) else ""
 
         for (brand in PROTECTED_BRANDS) {
-            if (rootDomain == brand.officialDomain || domain.endsWith(".${brand.officialDomain}")) return null
-            val brandSld = brand.officialDomain.substringBefore('.')
+            val primary = brand.primaryDomain
+            val primarySld = primary.substringBefore('.')
 
             // 1. Subdomain spoofing: e.g. pbz.hr.verify-session.xyz or paypal.com.evil.top
-            if (subPart.isNotEmpty() && (subPart.contains(brand.officialDomain) || brand.tokens.any { it.length >= 4 && subPart.contains(it) })) {
-                return LookalikeMatch(brand.displayName, brand.officialDomain, 96, "Subdomain Spoofing", domain)
+            val subHasOfficial = brand.officialDomains.any { off -> off.length >= 6 && subPart.contains(off) }
+            val subHasToken = brand.tokens.any { it.length >= 4 && subPart.contains(it) }
+            if (subPart.isNotEmpty() && (subHasOfficial || subHasToken)) {
+                return LookalikeMatch(brand.displayName, primary, 96, "Subdomain Spoofing", domain)
             }
 
             // 2. Combosquatting: e.g. posta-paket-hr.xyz or revolut-verify.top
             val comboToken = brand.tokens.firstOrNull { tok -> tok.length >= 4 && sld.contains(tok) && sld != tok }
             if (comboToken != null) {
-                return LookalikeMatch(brand.displayName, brand.officialDomain, 92, "Combosquatting ($comboToken)", domain)
-            }
-            if (sld == brandSld && rootDomain != brand.officialDomain) {
-                return LookalikeMatch(brand.displayName, brand.officialDomain, 95, "TLD Swap", domain)
+                return LookalikeMatch(brand.displayName, primary, 92, "Combosquatting ($comboToken)", domain)
             }
 
-            // 3. Typosquatting (Damerau-Levenshtein <= 2 for brands >= 5 chars, or <= 1 for 4 chars)
-            if (brandSld.length >= 4 && kotlin.math.abs(sld.length - brandSld.length) <= 2) {
-                val dist = damerauLevenshtein(sld, brandSld)
-                val maxDist = if (brandSld.length >= 6) 2 else 1
+            // 3. TLD Swap against primary / official SLDs (>= 5 chars to avoid short ccTLD collisions)
+            val matchedSld = brand.officialDomains
+                .map { it.substringBefore('.') }
+                .firstOrNull { it.length >= 5 && sld == it }
+            if (matchedSld != null) {
+                return LookalikeMatch(brand.displayName, primary, 95, "TLD Swap", domain)
+            }
+
+            // 4. Typosquatting (Damerau-Levenshtein <= 2 for brands >= 6 chars, or <= 1 for 4-5 chars)
+            if (primarySld.length >= 4 && kotlin.math.abs(sld.length - primarySld.length) <= 2) {
+                val dist = damerauLevenshtein(sld, primarySld)
+                val maxDist = if (primarySld.length >= 6) 2 else 1
                 if (dist in 1..maxDist) {
-                    val sim = ((1.0 - dist.toDouble() / maxOf(sld.length, brandSld.length)) * 100.0).toInt().coerceIn(70, 98)
+                    val sim = ((1.0 - dist.toDouble() / maxOf(sld.length, primarySld.length)) * 100.0).toInt().coerceIn(70, 98)
                     val tech = if (normFull != domain.lowercase(Locale.ROOT)) "Homoglyph / Typosquatting" else "Typosquatting (edit=$dist)"
-                    return LookalikeMatch(brand.displayName, brand.officialDomain, sim, tech, domain)
+                    return LookalikeMatch(brand.displayName, primary, sim, tech, domain)
                 }
             }
         }
@@ -1967,14 +2073,13 @@ object SiteForensicsEngine {
                         }
 
                     // Check Title vs Brand Mismatch
-                    if (htmlTitle.isNotBlank()) {
+                    if (htmlTitle.isNotBlank() && !isKnownOfficialBrandDomain(domain, rootDomain)) {
                         val titleLow = htmlTitle.lowercase(Locale.ROOT)
                         for (brand in PROTECTED_BRANDS) {
-                            if (rootDomain == brand.officialDomain || domain.endsWith(".${brand.officialDomain}")) continue
                             val matchedName = titleLow.contains(brand.displayName.lowercase(Locale.ROOT)) ||
                                 brand.tokens.any { it.length >= 4 && titleLow.contains(it) }
                             if (matchedName) {
-                                titleMismatch = "${brand.displayName} (official: ${brand.officialDomain})"
+                                titleMismatch = "${brand.displayName} (official: ${brand.primaryDomain})"
                                 break
                             }
                         }
