@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
@@ -29,10 +30,17 @@ import com.nullshield.dns.engine.SiteForensicsReport
 import com.nullshield.dns.ui.theme.AppThemeSpec
 import com.nullshield.dns.ui.theme.ThemeStyler
 import com.nullshield.dns.ui.widget.RiskGaugeView
-import com.nullshield.dns.ui.widget.TimelineSpineView
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 object SiteReportViewRenderer {
+
+    private val numFmt = NumberFormat.getIntegerInstance(Locale.US)
+
+    private fun iceBlue(theme: AppThemeSpec): Int =
+        if (theme.isLight) 0xFF0284C7.toInt() else 0xFF38BDF8.toInt()
 
     fun renderInto(
         context: Context,
@@ -43,22 +51,14 @@ object SiteReportViewRenderer {
         onRescanRequested: ((activeProbe: Boolean) -> Unit)? = null
     ) {
         val dp = context.resources.displayMetrics.density
+        val blue = iceBlue(theme)
         container.removeAllViews()
 
         // ======================================================================
-        // 1. HERO CARD: Radial Risk Gauge + Risk Tier + 3 Sub-Meters (#1)
+        // 1. EXECUTIVE VERDICT HERO CARD
         // ======================================================================
-        val heroCard = if (theme.isEditorial) {
-            LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding((4 * dp).toInt(), (8 * dp).toInt(), (4 * dp).toInt(), (12 * dp).toInt())
-                background = ThemeStyler.editorialRowDividerDrawable(context, theme)
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = (8 * dp).toInt()
-                }
-            }
-        } else makeCard(context, theme, dp)
-        val heroTop = LinearLayout(context).apply {
+        val heroCard = makeHairlineCard(context, theme, dp, padDp = 12)
+        val heroSplit = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
@@ -67,244 +67,266 @@ object SiteReportViewRenderer {
             setSafety(report.safetyScore, theme)
         }
         val tierColor = colorForSafety(report.safetyScore, theme)
+
         val heroRight = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding((12 * dp).toInt(), 0, 0, 0)
+            setPadding((14 * dp).toInt(), 0, 0, 0)
         }
-        val tvTier = TextView(context).apply {
-            text = report.riskTier.label
-            textSize = 16.5f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            setTextColor(tierColor)
+
+        // Domain + flat status pill
+        val titleRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        val tvTarget = TextView(context).apply {
+        val tvDomain = TextView(context).apply {
             text = report.domain
-            textSize = 12.5f
+            textSize = 15.5f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(theme.textPrimary)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.MIDDLE
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = (6 * dp).toInt()
+            }
         }
-        val modeText = if (report.activeProbeUsed) "ACTIVE PROBE · HTTP/TLS/HTML" else "STEALTH MODE · 0 PACKETS TO TARGET"
-        val modeColor = if (report.activeProbeUsed) theme.warning else theme.info
-        val tvModeBadge = TextView(context).apply {
-            text = modeText
-            textSize = 9f
+        val tierPillText = if (report.safetyScore >= 85) "VERIFIED · SAFE" else report.riskTier.label
+        val tvTierPill = TextView(context).apply {
+            text = tierPillText
+            textSize = 8.5f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            setTextColor(modeColor)
-            setPadding((7 * dp).toInt(), (3 * dp).toInt(), (7 * dp).toInt(), (3 * dp).toInt())
-            background = ThemeStyler.pillDrawable(context, theme, ColorUtils.blendARGB(theme.surface, modeColor, 0.14f), modeColor)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = (5 * dp).toInt()
+            setTextColor(tierColor)
+            setPadding((6 * dp).toInt(), (3 * dp).toInt(), (6 * dp).toInt(), (3 * dp).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = if (theme.isEditorial) 3f * dp else 8f * dp
+                setColor(ColorUtils.blendARGB(theme.surface, tierColor, if (theme.isLight) 0.10f else 0.16f))
+                setStroke((1f * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(tierColor, 130))
             }
         }
-        heroRight.addView(tvTier)
-        heroRight.addView(tvTarget)
-        heroRight.addView(tvModeBadge)
+        titleRow.addView(tvDomain)
+        titleRow.addView(tvTierPill)
+        heroRight.addView(titleRow)
 
-        heroTop.addView(gauge, LinearLayout.LayoutParams((114 * dp).toInt(), (82 * dp).toInt()))
-        heroTop.addView(heroRight, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        heroCard.addView(heroTop)
-
-        // 3 Sub-Meter Bars (Phishing / Malware / Trust & Infra)
-        val subMetersRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = (10 * dp).toInt()
-            }
+        val timeFmt = SimpleDateFormat("HH:mm", Locale.US).format(Date(report.scannedAtMs))
+        val durStr = if (report.scanDurationMs > 0L) " · ${report.scanDurationMs} ms" else ""
+        val tvMeta = TextView(context).apply {
+            text = "Root: ${report.rootDomain} · Scanned $timeFmt$durStr"
+            textSize = 9.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(theme.textSecondary)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, (3 * dp).toInt(), 0, (7 * dp).toInt())
         }
-        subMetersRow.addView(makeSubMeter(context, "Phishing", report.phishingScore, theme, dp), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = (6 * dp).toInt() })
-        subMetersRow.addView(makeSubMeter(context, "Malware", report.malwareScore, theme, dp), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = (6 * dp).toInt() })
-        subMetersRow.addView(makeSubMeter(context, "Infra Risk", report.trustInfraScore, theme, dp), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        heroCard.addView(subMetersRow)
+        heroRight.addView(tvMeta)
 
-        // Diff banner if re-scanned
+        // 3 stacked precision micro-bars (Phishing, Malware, Trust & Infra)
+        val trustPct = (100 - report.trustInfraScore).coerceIn(0, 100)
+        heroRight.addView(makeStackedMicroBar(context, "Phishing", report.phishingScore, colorForRisk(report.phishingScore, theme), theme, dp))
+        heroRight.addView(makeStackedMicroBar(context, "Malware", report.malwareScore, colorForRisk(report.malwareScore, theme), theme, dp))
+        heroRight.addView(makeStackedMicroBar(context, "Trust & Infra", trustPct, blue, theme, dp, bottomGap = false))
+
+        heroSplit.addView(gauge, LinearLayout.LayoutParams((108 * dp).toInt(), (108 * dp).toInt()))
+        heroSplit.addView(heroRight, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        heroCard.addView(heroSplit)
+
         if (report.diffNotes.isNotEmpty()) {
             val tvDiff = TextView(context).apply {
                 text = "DIFF: " + report.diffNotes.joinToString(" · ")
-                textSize = 10f
+                textSize = 9.5f
                 typeface = Typeface.MONOSPACE
-                setTextColor(theme.info)
-                setPadding((8 * dp).toInt(), (6 * dp).toInt(), (8 * dp).toInt(), (6 * dp).toInt())
-                background = ThemeStyler.pillDrawable(context, theme, ColorUtils.blendARGB(theme.surface, theme.info, 0.12f), theme.info)
+                setTextColor(blue)
+                setPadding((8 * dp).toInt(), (5 * dp).toInt(), (8 * dp).toInt(), (5 * dp).toInt())
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 3f * dp
+                    setColor(ColorUtils.blendARGB(theme.surface, blue, 0.10f))
+                    setStroke((1 * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(blue, 120))
+                }
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = (8 * dp).toInt()
+                    topMargin = (9 * dp).toInt()
                 }
             }
             heroCard.addView(tvDiff)
         }
-
         container.addView(heroCard)
 
         // ======================================================================
-        // 2. RED FLAGS CARDS with Colored Left Severity Bar (#2)
+        // 2. COMPACT 4-BUTTON NEUTRAL HAIRLINE ACTION BAR
+        // ======================================================================
+        val actionBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (10 * dp).toInt()
+            }
+        }
+
+        fun makeGhostActBtn(label: String, textCol: Int, onClick: () -> Unit): TextView = TextView(context).apply {
+            text = label
+            textSize = 10f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(textCol)
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            maxLines = 1
+            setPadding((4 * dp).toInt(), (9 * dp).toInt(), (4 * dp).toInt(), (9 * dp).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = if (theme.isEditorial) 3f * dp else 9f * dp
+                setColor(theme.surface)
+                setStroke((1f * dp).toInt().coerceAtLeast(1), theme.outline)
+            }
+            setOnClickListener { onClick() }
+        }
+
+        val lp4 = { isLast: Boolean ->
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (!isLast) marginEnd = (6 * dp).toInt()
+            }
+        }
+
+        actionBar.addView(makeGhostActBtn("BLOCK", theme.danger) {
+            app.domainEngine.removeTemporaryAllow(report.rootDomain, includeSubdomains = true)
+            app.configStore.addBlacklist(report.rootDomain, includeSubdomains = true, note = "Blocked from Site Analysis")
+            app.activityLog.reclassifyDomain(report.rootDomain, DnsAction.BLOCKED, DnsReason.USER_BLACKLIST, true)
+            Toast.makeText(context, "Blocked *.${report.rootDomain}", Toast.LENGTH_SHORT).show()
+        }, lp4(false))
+
+        actionBar.addView(makeGhostActBtn("ALLOW", theme.accent) {
+            app.configStore.addWhitelist(report.domain, includeSubdomains = false, note = "Allowed from Site Analysis")
+            app.activityLog.reclassifyDomain(report.domain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, false)
+            Toast.makeText(context, "Allowed ${report.domain}", Toast.LENGTH_SHORT).show()
+        }, lp4(false))
+
+        actionBar.addView(makeGhostActBtn("RESCAN", theme.textPrimary) {
+            onRescanRequested?.invoke(report.activeProbeUsed)
+        }, lp4(false))
+
+        actionBar.addView(makeGhostActBtn("EXPORT MD", blue) {
+            val md = report.toMarkdownReport()
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("nullshield_forensics", md))
+            Toast.makeText(context, "Markdown copied · Opening Share…", Toast.LENGTH_SHORT).show()
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "NullShield Forensics · ${report.domain} (Safety ${report.safetyScore}/100)")
+                putExtra(Intent.EXTRA_TEXT, md)
+            }
+            runCatching { context.startActivity(Intent.createChooser(share, "Export Site Analysis (Markdown)")) }
+        }, lp4(true))
+
+        container.addView(actionBar)
+
+        // ======================================================================
+        // 3. COMPACT RED FLAGS STRIP (only when flags exist; tap jumps to tab)
         // ======================================================================
         var selectedTabIndex = 0
         val tabContentBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = (8 * dp).toInt()
+                topMargin = (10 * dp).toInt()
             }
         }
-        val tabChipViews = ArrayList<TextView>(5)
+        val tabChipViews = mutableListOf<TextView>()
         lateinit var switchSubTab: (Int) -> Unit
 
         if (report.redFlags.isNotEmpty()) {
-            if (theme.isEditorial) {
-                val flagsHdrRow = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding((2 * dp).toInt(), (2 * dp).toInt(), (2 * dp).toInt(), (6 * dp).toInt())
+            val rfHeader = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = (5 * dp).toInt()
                 }
-                flagsHdrRow.addView(TextView(context).apply {
-                    text = "${report.redFlags.size} RED FLAGS FOUND"
-                    textSize = 10.5f
-                    typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                    setTextColor(theme.textPrimary)
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                })
-                flagsHdrRow.addView(TextView(context).apply {
+            }
+            rfHeader.addView(TextView(context).apply {
+                text = "FINDINGS & ALERTS (${report.redFlags.size})"
+                textSize = 9.5f
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                setTextColor(theme.textTertiary)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            if (report.redFlags.size > 1) {
+                rfHeader.addView(TextView(context).apply {
                     text = "SWIPE ›"
-                    textSize = 10f
+                    textSize = 9f
                     typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                     setTextColor(theme.textSecondary)
                 })
-                container.addView(flagsHdrRow)
-
-                val cardW = (context.resources.displayMetrics.widthPixels * 0.78f).toInt()
-                val carouselRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-                report.redFlags.take(6).forEach { flag ->
-                    val sevColor = when (flag.severity) {
-                        RiskSeverity.CRITICAL -> theme.danger
-                        RiskSeverity.WARN -> theme.warning
-                        RiskSeverity.INFO -> theme.info
-                    }
-                    val code = when (flag.tabIndex) {
-                        1 -> "PH"
-                        2 -> "DN"
-                        3 -> "IN"
-                        4 -> "TL"
-                        else -> "CR"
-                    }
-                    val card = LinearLayout(context).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        isClickable = true
-                        isFocusable = true
-                        background = GradientDrawable().apply {
-                            shape = GradientDrawable.RECTANGLE
-                            cornerRadius = 3f * dp
-                            setColor(theme.surfaceVariant)
-                            setStroke((1 * dp).toInt().coerceAtLeast(1), theme.outline)
-                        }
-                        layoutParams = LinearLayout.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                            marginEnd = (8 * dp).toInt()
-                        }
-                        setOnClickListener { switchSubTab(flag.tabIndex) }
-                    }
-                    val bar = View(context).apply { setBackgroundColor(sevColor) }
-                    val circle = TextView(context).apply {
-                        text = code
-                        textSize = 9.5f
-                        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                        setTextColor(if (ColorUtils.calculateLuminance(sevColor) > 0.5) Color.BLACK else Color.WHITE)
-                        gravity = Gravity.CENTER
-                        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(sevColor) }
-                    }
-                    val txtCol = LinearLayout(context).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding((9 * dp).toInt(), (9 * dp).toInt(), (10 * dp).toInt(), (9 * dp).toInt())
-                    }
-                    txtCol.addView(TextView(context).apply {
-                        text = flag.title; textSize = 12f; setTypeface(typeface, Typeface.BOLD); setTextColor(theme.textPrimary)
-                        maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                    })
-                    txtCol.addView(TextView(context).apply {
-                        text = flag.detail; textSize = 10.5f; setTextColor(theme.textSecondary)
-                        maxLines = 2; ellipsize = TextUtils.TruncateAt.END
-                    })
-                    card.addView(bar, LinearLayout.LayoutParams((3 * dp).toInt(), ViewGroup.LayoutParams.MATCH_PARENT))
-                    card.addView(circle, LinearLayout.LayoutParams((28 * dp).toInt(), (28 * dp).toInt()).apply { marginStart = (9 * dp).toInt() })
-                    card.addView(txtCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    carouselRow.addView(card)
-                }
-                val peekScroll = HorizontalScrollView(context).apply {
-                    isHorizontalScrollBarEnabled = false
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = (8 * dp).toInt()
-                    }
-                    addView(carouselRow)
-                }
-                container.addView(peekScroll)
-            } else {
-                val flagsHdr = makeSectionLabel(context, "RED FLAGS (${report.redFlags.size})", theme, dp)
-                container.addView(flagsHdr)
-                report.redFlags.take(5).forEach { flag ->
-                    val sevColor = when (flag.severity) {
-                        RiskSeverity.CRITICAL -> theme.danger
-                        RiskSeverity.WARN -> theme.warning
-                        RiskSeverity.INFO -> theme.info
-                    }
-                    val row = LinearLayout(context).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        isClickable = true
-                        isFocusable = true
-                        background = GradientDrawable().apply {
-                            shape = GradientDrawable.RECTANGLE
-                            cornerRadius = if (theme.isEditorial) 3f * dp else 11f * dp
-                            setColor(ColorUtils.blendARGB(theme.surface, sevColor, if (theme.isLight) 0.08f else 0.14f))
-                            setStroke((1 * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(sevColor, 130))
-                        }
-                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                            bottomMargin = (6 * dp).toInt()
-                        }
-                        setOnClickListener { switchSubTab(flag.tabIndex) }
-                    }
-                    val bar = View(context).apply {
-                        background = GradientDrawable().apply {
-                            shape = GradientDrawable.RECTANGLE
-                            cornerRadii = floatArrayOf(11f * dp, 11f * dp, 0f, 0f, 0f, 0f, 11f * dp, 11f * dp)
-                            setColor(sevColor)
-                        }
-                    }
-                    val textCol = LinearLayout(context).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding((10 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt())
-                    }
-                    val tvFTitle = TextView(context).apply {
-                        text = flag.title
-                        textSize = 12f
-                        setTypeface(typeface, Typeface.BOLD)
-                        setTextColor(sevColor)
-                    }
-                    val tvFDetail = TextView(context).apply {
-                        text = flag.detail
-                        textSize = 10.5f
-                        setTextColor(theme.textSecondary)
-                    }
-                    textCol.addView(tvFTitle)
-                    textCol.addView(tvFDetail)
-                    row.addView(bar, LinearLayout.LayoutParams((4 * dp).toInt(), ViewGroup.LayoutParams.MATCH_PARENT))
-                    row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    container.addView(row)
-                }
             }
+            container.addView(rfHeader)
+
+            val hRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            val hScroll = HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = (10 * dp).toInt()
+                }
+                addView(hRow)
+            }
+            val cardW = if (report.redFlags.size == 1) ViewGroup.LayoutParams.MATCH_PARENT else (248 * dp).toInt()
+            report.redFlags.forEachIndexed { idx, flag ->
+                val sevCol = when (flag.severity) {
+                    RiskSeverity.CRITICAL -> theme.danger
+                    RiskSeverity.WARN -> theme.warning
+                    RiskSeverity.INFO -> blue
+                }
+                val itemRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    isClickable = true
+                    isFocusable = true
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = if (theme.isEditorial) 3f * dp else 10f * dp
+                        setColor(theme.surface)
+                        setStroke((1 * dp).toInt().coerceAtLeast(1), theme.outline)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        if (idx < report.redFlags.lastIndex) marginEnd = (7 * dp).toInt()
+                    }
+                    setOnClickListener { switchSubTab(flag.tabIndex) }
+                }
+                val stripe = View(context).apply { setBackgroundColor(sevCol) }
+                val bodyCol = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding((9 * dp).toInt(), (7 * dp).toInt(), (9 * dp).toInt(), (7 * dp).toInt())
+                }
+                bodyCol.addView(TextView(context).apply {
+                    text = "${flag.severity.name} · ${flag.title}"
+                    textSize = 11f
+                    typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                    setTextColor(if (flag.severity == RiskSeverity.CRITICAL) sevCol else theme.textPrimary)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                bodyCol.addView(TextView(context).apply {
+                    text = flag.detail
+                    textSize = 10f
+                    setTextColor(theme.textSecondary)
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(0, (2 * dp).toInt(), 0, 0)
+                })
+                itemRow.addView(stripe, LinearLayout.LayoutParams((3 * dp).toInt(), ViewGroup.LayoutParams.MATCH_PARENT))
+                itemRow.addView(bodyCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                hRow.addView(itemRow)
+            }
+            container.addView(hScroll)
         }
 
         // ======================================================================
-        // 3. 5 SUB-TABS WITH ALERT COUNT BADGES (#4)
+        // 4. 5 EDITORIAL UNDERLINE TABS (Overview, Phishing, DNS & Mail, Infra, TLS & Web)
         // ======================================================================
-        val tabTitles = listOf("Overview", "Phishing", "DNS & Mail", "Infra & WHOIS", "TLS & Web")
+        val tabTitles = listOf("Overview", "Phishing", "DNS & Mail", "Infra", "TLS & Web")
         val tabsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            background = ThemeStyler.editorialRowDividerDrawable(context, theme)
         }
         val tabsScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = (8 * dp).toInt()
-            }
+            isFillViewport = true
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             addView(tabsRow)
         }
 
@@ -314,35 +336,27 @@ object SiteReportViewRenderer {
                 val active = (i == selectedTabIndex)
                 val alerts = report.alertCountForTab(i)
                 val baseLabel = tabTitles[i]
-                tv.text = if (alerts > 0) "$baseLabel · $alerts" else baseLabel
+                tv.text = if (alerts > 0) "$baseLabel ($alerts)" else baseLabel
                 if (theme.isEditorial) {
                     tv.background = ThemeStyler.editorialTabDrawable(context, theme, active)
                     tv.setTextColor(when {
                         active -> theme.textPrimary
-                        alerts > 0 -> theme.danger
+                        alerts > 0 -> theme.warning
                         else -> theme.textSecondary
                     })
                 } else {
-                    val stroke = when {
-                        active -> theme.accent
-                        alerts > 0 -> theme.danger
-                        else -> theme.outline
-                    }
-                    val fill = if (active) ColorUtils.blendARGB(theme.surface, theme.accent, 0.22f) else theme.surface
+                    val stroke = if (active) theme.textPrimary else theme.outline
+                    val fill = if (active) theme.surfaceVariant else theme.surface
                     tv.background = ThemeStyler.pillDrawable(context, theme, fill, stroke)
-                    tv.setTextColor(when {
-                        active -> theme.accent
-                        alerts > 0 -> theme.danger
-                        else -> theme.textSecondary
-                    })
+                    tv.setTextColor(if (active) theme.textPrimary else theme.textSecondary)
                 }
             }
             tabContentBox.removeAllViews()
             when (selectedTabIndex) {
-                0 -> renderOverviewTab(context, tabContentBox, report, theme, dp)
+                0 -> renderOverviewTab(context, tabContentBox, app, report, theme, dp)
                 1 -> renderPhishingTab(context, tabContentBox, report, theme, dp)
                 2 -> renderDnsMailTab(context, tabContentBox, report, theme, dp)
-                3 -> renderInfraWhoisTab(context, tabContentBox, report, theme, dp)
+                3 -> renderInfraTab(context, tabContentBox, report, theme, dp)
                 4 -> renderTlsWebTab(context, tabContentBox, report, theme, dp, onRescanRequested)
             }
         }
@@ -350,13 +364,14 @@ object SiteReportViewRenderer {
         tabTitles.forEachIndexed { idx, label ->
             val chip = TextView(context).apply {
                 text = label
-                textSize = 11f
-                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                textSize = 11.5f
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER
                 isClickable = true
                 isFocusable = true
-                setPadding((11 * dp).toInt(), (7 * dp).toInt(), (11 * dp).toInt(), (7 * dp).toInt())
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = (6 * dp).toInt()
+                setPadding((10 * dp).toInt(), (9 * dp).toInt(), (10 * dp).toInt(), (9 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = if (theme.isEditorial) 0 else (4 * dp).toInt()
                 }
                 setOnClickListener { switchSubTab(idx) }
             }
@@ -368,199 +383,287 @@ object SiteReportViewRenderer {
         switchSubTab(0)
 
         // ======================================================================
-        // 4. BOTTOM ACTION BAR (#10): BLOCK * / ALLOW / TEMP 15m / PIN / RE-SCAN / EXPORT
+        // 5. COMPACT FOOTER UTILITY ROW (TEMP 15m / PIN / COPY MD)
         // ======================================================================
-        val actionCard = makeCard(context, theme, dp).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = (10 * dp).toInt()
-            }
-        }
-        val row1 = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        val row2 = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = (6 * dp).toInt()
-            }
-        }
-
-        fun makeActBtn(label: String, color: Int, onClick: () -> Unit): TextView = TextView(context).apply {
-            text = label
-            textSize = 10f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            setTextColor(color)
-            gravity = Gravity.CENTER
-            isClickable = true
-            isFocusable = true
-            setPadding((6 * dp).toInt(), (9 * dp).toInt(), (6 * dp).toInt(), (9 * dp).toInt())
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = if (theme.isEditorial) 3f * dp else 10f * dp
-                setColor(if (theme.isEditorial) theme.surfaceVariant else ColorUtils.blendARGB(theme.surface, color, 0.14f))
-                setStroke((1 * dp).toInt().coerceAtLeast(1), if (theme.isEditorial) theme.outline else color)
-            }
-            setOnClickListener { onClick() }
-        }
-
-        val lpBtn = { isLast: Boolean ->
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                if (!isLast) marginEnd = (5 * dp).toInt()
-            }
-        }
-
-        row1.addView(makeActBtn("BLOCK *", theme.danger) {
-            app.domainEngine.removeTemporaryAllow(report.rootDomain, includeSubdomains = true)
-            app.configStore.addBlacklist(report.rootDomain, includeSubdomains = true, note = "Blocked from Site Analysis")
-            app.activityLog.reclassifyDomain(report.rootDomain, DnsAction.BLOCKED, DnsReason.USER_BLACKLIST, true)
-            Toast.makeText(context, "Blocked *.${report.rootDomain}", Toast.LENGTH_SHORT).show()
-        }, lpBtn(false))
-
-        row1.addView(makeActBtn("ALLOW", theme.accent) {
-            app.configStore.addWhitelist(report.domain, includeSubdomains = false, note = "Allowed from Site Analysis")
-            app.activityLog.reclassifyDomain(report.domain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, false)
-            Toast.makeText(context, "Allowed ${report.domain}", Toast.LENGTH_SHORT).show()
-        }, lpBtn(false))
-
-        row1.addView(makeActBtn("TEMP 15m", theme.warning) {
-            app.domainEngine.addTemporaryAllow(report.domain, 15)
-            app.dnsCache.clear()
-            app.activityLog.reclassifyDomain(report.domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, false)
-            Toast.makeText(context, "Temporarily allowed (15m): ${report.domain}", Toast.LENGTH_SHORT).show()
-        }, lpBtn(false))
-
-        val isPinned = report.domain in app.configStore.current.watchlistDomains
-        row1.addView(makeActBtn(if (isPinned) "UNPIN" else "PIN ★", theme.info) {
-            val added = app.configStore.toggleWatchlistDomain(report.domain)
-            Toast.makeText(context, if (added) "Pinned ${report.domain}" else "Unpinned ${report.domain}", Toast.LENGTH_SHORT).show()
-        }, lpBtn(true))
-
-        row2.addView(makeActBtn("RE-SCAN / DIFF", theme.accent) {
-            onRescanRequested?.invoke(report.activeProbeUsed)
-        }, lpBtn(false))
-
-        row2.addView(makeActBtn("COPY MD", theme.textPrimary) {
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("nullshield_forensics", report.toMarkdownReport()))
-            Toast.makeText(context, "Markdown report copied", Toast.LENGTH_SHORT).show()
-        }, lpBtn(false))
-
-        row2.addView(makeActBtn("EXPORT", theme.info) {
-            val share = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "NullShield Forensics · ${report.domain} (Safety ${report.safetyScore}/100)")
-                putExtra(Intent.EXTRA_TEXT, report.toMarkdownReport())
-            }
-            runCatching { context.startActivity(Intent.createChooser(share, "Share Forensics Report")) }
-        }, lpBtn(true))
-
-        actionCard.addView(row1)
-        actionCard.addView(row2)
-        container.addView(actionCard)
-    }
-
-    // ==========================================================================
-    // SUB-TAB 0: OVERVIEW (2x2 Threat Matrix #6 + Lookalike Preview #5 + Quick Summary)
-    // ==========================================================================
-    private fun renderOverviewTab(ctx: Context, box: LinearLayout, r: SiteForensicsReport, theme: AppThemeSpec, dp: Float) {
-        // 2x2 Threat Intelligence Matrix (#6)
-        box.addView(makeSectionLabel(ctx, "2×2 THREAT INTELLIGENCE MATRIX", theme, dp))
-        val grid = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        val engines = r.threatMatrix
-        for (rowIdx in 0 until engines.size step 2) {
-            val row = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = (6 * dp).toInt()
-                }
-            }
-            for (c in 0..1) {
-                val item = engines.getOrNull(rowIdx + c) ?: continue
-                val col = when {
-                    item.isFlagged -> theme.danger
-                    item.status == "UNREACHABLE" -> theme.textTertiary
-                    else -> theme.accent
-                }
-                val cell = LinearLayout(ctx).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding((10 * dp).toInt(), (9 * dp).toInt(), (10 * dp).toInt(), (9 * dp).toInt())
-                    background = if (theme.isEditorial) {
-                        GradientDrawable().apply {
-                            shape = GradientDrawable.RECTANGLE
-                            cornerRadius = 2f * dp
-                            setColor(theme.surface)
-                            setStroke((1 * dp).toInt().coerceAtLeast(1), theme.outline)
-                        }
-                    } else {
-                        GradientDrawable().apply {
-                            shape = GradientDrawable.RECTANGLE
-                            cornerRadius = 12f * dp
-                            setColor(ColorUtils.blendARGB(theme.surface, col, if (theme.isLight) 0.06f else 0.12f))
-                            setStroke((1 * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(col, 145))
-                        }
-                    }
-                }
-                val tvName = TextView(ctx).apply {
-                    text = item.engineName.substringBefore(" (")
-                    textSize = 11f
-                    setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(theme.textPrimary)
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                }
-                val tvStat = TextView(ctx).apply {
-                    text = "${item.status} (${item.latencyMs}ms)"
-                    textSize = 10f
-                    typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                    setTextColor(col)
-                }
-                cell.addView(tvName)
-                cell.addView(tvStat)
-                if (item.detail.isNotBlank()) {
-                    cell.addView(TextView(ctx).apply {
-                        text = item.detail
-                        textSize = 9.5f
-                        setTextColor(theme.textSecondary)
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                    })
-                }
-                row.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (c == 0) marginEnd = (6 * dp).toInt()
-                })
-            }
-            grid.addView(row)
-        }
-        box.addView(grid)
-
-        // Quick Snapshot Card
-        val snap = makeCard(ctx, theme, dp)
-        snap.addView(makeKvLine(ctx, "Local Verdict", "${r.localAction} (${r.localLatencyMicros} µs) · ${r.localSourceName.ifBlank { r.localRuleDetail }}", theme))
-        snap.addView(makeKvLine(ctx, "Domain Age", r.domainAgeDays?.let { "${it} days (${r.rdapCreated})" } ?: (if (r.crtShFirstCertDate.isNotBlank()) "First cert: ${r.crtShFirstCertDate}" else "Unknown"), theme))
-        snap.addView(makeKvLine(ctx, "DNS & Mail Grade", "${r.dnsGrade} · DNSSEC=${if (r.dnssecValid) "ON" else "OFF"} · DMARC=${r.dmarcSummary}", theme))
-        snap.addView(makeKvLine(ctx, "TLS & Web Grade", if (r.activeProbeUsed) "${r.webGrade} · ${r.tlsProtocol} (${r.tlsIssuer})" else "Stealth Mode (tap TLS & Web for Active Probe)", theme))
-        if (r.ipClusters.isNotEmpty()) {
-            val ip0 = r.ipClusters.first()
-            snap.addView(makeKvLine(ctx, "Primary Server", "${ip0.ip} · AS${ip0.asn} ${ip0.org} (${ip0.country})", theme))
-        }
-        box.addView(snap)
-    }
-
-    // ==========================================================================
-    // SUB-TAB 1: PHISHING, LOOKALIKE & URL ANATOMY (#5)
-    // ==========================================================================
-    private fun renderPhishingTab(ctx: Context, box: LinearLayout, r: SiteForensicsReport, theme: AppThemeSpec, dp: Float) {
-        val card = makeCard(ctx, theme, dp)
-        card.addView(makeCardTitle(ctx, "Visual URL Anatomy", theme))
-
-        // Segmented URL Pills
-        val pillRow = LinearLayout(ctx).apply {
+        val utilRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = (6 * dp).toInt()
                 bottomMargin = (8 * dp).toInt()
+            }
+        }
+        val lp3 = { isLast: Boolean ->
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (!isLast) marginEnd = (6 * dp).toInt()
+            }
+        }
+        utilRow.addView(makeGhostActBtn("TEMP 15m", theme.warning) {
+            app.domainEngine.addTemporaryAllow(report.domain, 15)
+            app.dnsCache.clear()
+            app.activityLog.reclassifyDomain(report.domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, false)
+            Toast.makeText(context, "Temporarily allowed (15m): ${report.domain}", Toast.LENGTH_SHORT).show()
+        }, lp3(false))
+
+        val isPinned = report.domain in app.configStore.current.watchlistDomains
+        utilRow.addView(makeGhostActBtn(if (isPinned) "UNPIN" else "PIN ★", theme.textSecondary) {
+            val added = app.configStore.toggleWatchlistDomain(report.domain)
+            Toast.makeText(context, if (added) "Pinned ${report.domain}" else "Unpinned ${report.domain}", Toast.LENGTH_SHORT).show()
+        }, lp3(false))
+
+        utilRow.addView(makeGhostActBtn("COPY MD", theme.textSecondary) {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("nullshield_forensics", report.toMarkdownReport()))
+            Toast.makeText(context, "Markdown report copied", Toast.LENGTH_SHORT).show()
+        }, lp3(true))
+        container.addView(utilRow)
+    }
+
+    // ==========================================================================
+    // SUB-TAB 0: OVERVIEW (Local Verdict + Public Reputation + Threat Matrix + KPI Strip)
+    // ==========================================================================
+    private fun renderOverviewTab(
+        ctx: Context,
+        box: LinearLayout,
+        app: NullShieldApp,
+        r: SiteForensicsReport,
+        theme: AppThemeSpec,
+        dp: Float
+    ) {
+        val blue = iceBlue(theme)
+
+        // 1) LOCAL ENGINE VERDICT
+        box.addView(makeSectionLabel(ctx, "LOCAL ENGINE VERDICT", theme, dp))
+        val localCard = makeHairlineCard(ctx, theme, dp, padDp = 0)
+        val policyColor = if (r.localAction == "BLOCKED") theme.danger else theme.accent
+        val ruleTotal = app.domainEngine.compiledRuleCount.takeIf { it > 0 } ?: app.configStore.current.compiledRuleCount
+        val matchStr = when {
+            r.localSourceName.isNotBlank() -> r.localSourceName
+            r.localAction == "BLOCKED" -> r.localRuleDetail.ifBlank { "Matched local rule" }
+            else -> "None (${numFmt.format(ruleTotal)} rules)"
+        }
+        val lookupStr = if (r.localLatencyMicros >= 1000L) {
+            String.format(Locale.US, "%.2f ms", r.localLatencyMicros / 1000.0)
+        } else {
+            String.format(Locale.US, "%.2f ms", (r.localLatencyMicros / 1000.0).coerceAtLeast(0.01))
+        }
+        localCard.addView(makeTableRow(ctx, "Policy:", r.localAction, policyColor, theme, dp, dividerBelow = true))
+        localCard.addView(makeTableRow(ctx, "Filter Match:", matchStr, theme.textPrimary, theme, dp, dividerBelow = true))
+        localCard.addView(makeTableRow(ctx, "Lookup:", lookupStr, theme.textPrimary, theme, dp, dividerBelow = false))
+        box.addView(localCard)
+
+        // 2) PUBLIC REPUTATION & POPULARITY (Trustpilot + Tranco + urlscan.io + Quick Verify)
+        box.addView(makeSectionLabel(ctx, "PUBLIC REPUTATION & POPULARITY", theme, dp))
+        val repCard = makeHairlineCard(ctx, theme, dp, padDp = 0)
+        val rep = r.reputation
+
+        val (tpVal, tpCol) = when {
+            rep.trustpilotRating != null -> {
+                val fmt = String.format(Locale.US, "%.1f", rep.trustpilotRating)
+                val revStr = if (rep.trustpilotReviewCount > 0) " (${numFmt.format(rep.trustpilotReviewCount)} reviews)" else ""
+                val c = when {
+                    rep.trustpilotRating >= 3.8 -> theme.accent
+                    rep.trustpilotRating >= 2.5 -> theme.warning
+                    else -> theme.danger
+                }
+                "$fmt ★$revStr · VERIFIED" to c
+            }
+            rep.trustpilotStatus == "NO_PROFILE" -> "No profile found" to theme.textSecondary
+            else -> "Unavailable · Tap Quick Verify" to theme.textSecondary
+        }
+
+        val (trVal, trCol) = if (rep.trancoRank != null) {
+            val tier = when {
+                rep.trancoRank <= 100 -> "TOP 100 GLOBAL"
+                rep.trancoRank <= 1_000 -> "TOP 1K GLOBAL"
+                rep.trancoRank <= 10_000 -> "TOP 10K GLOBAL"
+                rep.trancoRank <= 100_000 -> "TOP 100K GLOBAL"
+                else -> "TOP 1M GLOBAL"
+            }
+            "#${numFmt.format(rep.trancoRank)} Worldwide · $tier" to blue
+        } else {
+            "Unranked (Outside Top 1M)" to theme.textSecondary
+        }
+
+        val (usVal, usCol) = when (rep.urlscanVerdict) {
+            "MALICIOUS" -> "FLAGGED · ${rep.urlscanMaliciousCount} malicious (${rep.urlscanTotalScans} scans)" to theme.danger
+            "CLEAN" -> "CLEAN · 0 malicious (${rep.urlscanTotalScans} scans)" to theme.accent
+            "NO_SCANS" -> "CLEAN · 0 public scans" to theme.textSecondary
+            else -> "Unavailable" to theme.textSecondary
+        }
+
+        repCard.addView(makeTableRow(ctx, "Trustpilot:", tpVal, tpCol, theme, dp, dividerBelow = true))
+        repCard.addView(makeTableRow(ctx, "Tranco Rank:", trVal, trCol, theme, dp, dividerBelow = true))
+        repCard.addView(makeTableRow(ctx, "urlscan.io:", usVal, usCol, theme, dp, dividerBelow = true))
+
+        // Quick Verify 1-Tap row
+        val qvRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((11 * dp).toInt(), (9 * dp).toInt(), (11 * dp).toInt(), (9 * dp).toInt())
+        }
+        qvRow.addView(TextView(ctx).apply {
+            text = "QUICK VERIFY:"
+            textSize = 9.5f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(theme.textTertiary)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = (8 * dp).toInt()
+            }
+        })
+        val qvScrollRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val encRoot = Uri.encode(r.rootDomain)
+        val links = listOf(
+            "Trustpilot ↗" to "https://www.trustpilot.com/review/$encRoot",
+            "ScamAdviser ↗" to "https://www.scamadviser.com/check-website/$encRoot",
+            "VirusTotal ↗" to "https://www.virustotal.com/gui/domain/$encRoot"
+        )
+        links.forEachIndexed { i, (lbl, url) ->
+            qvScrollRow.addView(TextView(ctx).apply {
+                text = lbl
+                textSize = 10f
+                typeface = Typeface.MONOSPACE
+                setTextColor(theme.textPrimary)
+                isClickable = true
+                isFocusable = true
+                setPadding((8 * dp).toInt(), (5 * dp).toInt(), (8 * dp).toInt(), (5 * dp).toInt())
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 3f * dp
+                    setColor(theme.surfaceVariant)
+                    setStroke((1 * dp).toInt().coerceAtLeast(1), theme.outline)
+                }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    if (i < links.lastIndex) marginEnd = (6 * dp).toInt()
+                }
+                setOnClickListener {
+                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                        .onFailure { Toast.makeText(ctx, "No browser found to open link", Toast.LENGTH_SHORT).show() }
+                }
+            })
+        }
+        qvRow.addView(HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(qvScrollRow)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        repCard.addView(qvRow)
+        box.addView(repCard)
+
+        // 3) MULTI-ENGINE THREAT MATRIX (crisp 2-column hairline grid)
+        box.addView(makeSectionLabel(ctx, "MULTI-ENGINE THREAT MATRIX", theme, dp))
+        val matrixCard = makeHairlineCard(ctx, theme, dp, padDp = 0)
+        val engines = r.threatMatrix
+        for (rowIdx in 0 until engines.size step 2) {
+            val isLastRow = (rowIdx + 2 >= engines.size)
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            for (c in 0..1) {
+                val item = engines.getOrNull(rowIdx + c)
+                val cell = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding((10 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt())
+                }
+                if (item != null) {
+                    val col = when {
+                        item.isFlagged -> theme.danger
+                        item.status == "UNREACHABLE" -> theme.textTertiary
+                        else -> theme.accent
+                    }
+                    cell.addView(TextView(ctx).apply {
+                        text = item.engineName.substringBefore(" (")
+                        textSize = 11f
+                        typeface = Typeface.MONOSPACE
+                        setTextColor(theme.textPrimary)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    cell.addView(TextView(ctx).apply {
+                        text = "${item.status} · ${item.latencyMs}ms"
+                        textSize = 9.5f
+                        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                        setTextColor(col)
+                        setPadding(0, (2 * dp).toInt(), 0, 0)
+                    })
+                }
+                row.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                if (c == 0) {
+                    row.addView(View(ctx).apply { setBackgroundColor(theme.outlineSubtle) },
+                        LinearLayout.LayoutParams((1 * dp).toInt().coerceAtLeast(1), ViewGroup.LayoutParams.MATCH_PARENT))
+                }
+            }
+            matrixCard.addView(row)
+            if (!isLastRow) {
+                matrixCard.addView(View(ctx).apply { setBackgroundColor(theme.outlineSubtle) },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (1 * dp).toInt().coerceAtLeast(1)))
+            }
+        }
+        box.addView(matrixCard)
+
+        // 4) KEY FINDINGS & TELEMETRY (4-column KPI strip separated by 1px hairlines)
+        box.addView(makeSectionLabel(ctx, "KEY FINDINGS & TELEMETRY", theme, dp))
+        val kpiCard = makeHairlineCard(ctx, theme, dp, padDp = 0)
+        val kpiRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+
+        val ageKpi = when {
+            r.domainAgeDays != null && r.domainAgeDays >= 365L -> String.format(Locale.US, "%.1f yrs", r.domainAgeDays / 365.25)
+            r.domainAgeDays != null -> "${r.domainAgeDays}d"
+            r.crtShFirstCertDate.isNotBlank() -> r.crtShFirstCertDate.take(4)
+            else -> "N/A"
+        }
+        val tlsKpi = when {
+            !r.activeProbeUsed -> "Stealth"
+            r.tlsProtocol.isNotBlank() && r.tlsExpiresDays != null -> "${r.tlsProtocol.removePrefix("TLSv")} · ${r.tlsExpiresDays}d"
+            r.tlsProtocol.isNotBlank() -> r.tlsProtocol.removePrefix("TLSv")
+            else -> "None"
+        }
+        val kpis = listOf(
+            "Domain Age" to ageKpi,
+            "DNS Grade" to r.dnsGrade,
+            "Web Grade" to if (r.activeProbeUsed) r.webGrade else "Stealth",
+            "TLS" to tlsKpi
+        )
+        kpis.forEachIndexed { idx, (lbl, v) ->
+            val col = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding((4 * dp).toInt(), (9 * dp).toInt(), (4 * dp).toInt(), (9 * dp).toInt())
+            }
+            col.addView(TextView(ctx).apply {
+                text = lbl
+                textSize = 9.5f
+                setTextColor(theme.textSecondary)
+                maxLines = 1
+            })
+            col.addView(TextView(ctx).apply {
+                text = v
+                textSize = 11.5f
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                setTextColor(blue)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, (3 * dp).toInt(), 0, 0)
+            })
+            kpiRow.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (idx < kpis.lastIndex) {
+                kpiRow.addView(View(ctx).apply { setBackgroundColor(theme.outlineSubtle) },
+                    LinearLayout.LayoutParams((1 * dp).toInt().coerceAtLeast(1), ViewGroup.LayoutParams.MATCH_PARENT))
+            }
+        }
+        kpiCard.addView(kpiRow)
+        box.addView(kpiCard)
+    }
+
+    // ==========================================================================
+    // SUB-TAB 1: PHISHING, LOOKALIKE & URL ANATOMY
+    // ==========================================================================
+    private fun renderPhishingTab(ctx: Context, box: LinearLayout, r: SiteForensicsReport, theme: AppThemeSpec, dp: Float) {
+        val blue = iceBlue(theme)
+        val card = makeHairlineCard(ctx, theme, dp, padDp = 12)
+        card.addView(makeDossierTitle(ctx, "URL ANATOMY & PHISHING HEURISTICS", theme, dp))
+
+        val pillRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = (8 * dp).toInt()
+                bottomMargin = (10 * dp).toInt()
             }
         }
         val an = r.anatomy
@@ -572,36 +675,38 @@ object SiteReportViewRenderer {
                 typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                 setTextColor(color)
                 setPadding((7 * dp).toInt(), (4 * dp).toInt(), (7 * dp).toInt(), (4 * dp).toInt())
-                background = ThemeStyler.pillDrawable(ctx, theme, ColorUtils.blendARGB(theme.surface, color, 0.16f), color)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 3f * dp
+                    setColor(ColorUtils.blendARGB(theme.surface, color, 0.14f))
+                    setStroke((1 * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(color, 130))
+                }
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     marginEnd = (4 * dp).toInt()
                 }
             })
         }
         if (an.userInfo.isNotEmpty()) addSeg("${an.userInfo}@", theme.danger)
-        if (an.subdomain.isNotEmpty()) addSeg(an.subdomain, if (an.subdomainDepth >= 3) theme.warning else theme.info)
+        if (an.subdomain.isNotEmpty()) addSeg(an.subdomain, if (an.subdomainDepth >= 3) theme.warning else blue)
         addSeg(an.rootLabel, if (r.lookalike != null) theme.danger else theme.textPrimary)
         if (an.tld.isNotEmpty()) addSeg(".${an.tld}", if (r.phishingScore >= 50) theme.warning else theme.accent)
-        val segScroll = HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(pillRow) }
-        card.addView(segScroll)
+        card.addView(HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(pillRow) })
 
-        // Lookalike Side-by-Side Highlight
         r.lookalike?.let { lk ->
             val cmpBox = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding((10 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt())
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 10f * dp
-                    setColor(ColorUtils.blendARGB(theme.surface, theme.danger, 0.16f))
+                    cornerRadius = 3f * dp
+                    setColor(ColorUtils.blendARGB(theme.surface, theme.danger, 0.12f))
                     setStroke((1 * dp).toInt().coerceAtLeast(1), theme.danger)
                 }
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = (8 * dp).toInt()
                 }
             }
-            val sb = SpannableStringBuilder("Suspect: ${r.domain}")
-            // Highlight digits or hyphens inside root label that mimic letters
+            val sb = SpannableStringBuilder("Suspect:  ${r.domain}")
             val rootStart = sb.indexOf(an.rootLabel)
             if (rootStart >= 0) {
                 for (i in an.rootLabel.indices) {
@@ -612,19 +717,19 @@ object SiteReportViewRenderer {
                     }
                 }
             }
-            cmpBox.addView(TextView(ctx).apply { text = "LOOKALIKE MATCH · ${lk.similarityPercent}% (${lk.technique})"; textSize = 10.5f; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); setTextColor(theme.danger) })
-            cmpBox.addView(TextView(ctx).apply { text = sb; textSize = 12f; typeface = Typeface.MONOSPACE; setTextColor(theme.textPrimary) })
-            cmpBox.addView(TextView(ctx).apply { text = "Official: ${lk.targetDomain} (${lk.targetBrand})"; textSize = 11.5f; typeface = Typeface.MONOSPACE; setTextColor(theme.accent) })
+            cmpBox.addView(TextView(ctx).apply { text = "LOOKALIKE MATCH · ${lk.similarityPercent}% (${lk.technique})"; textSize = 10f; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); setTextColor(theme.danger) })
+            cmpBox.addView(TextView(ctx).apply { text = sb; textSize = 11.5f; typeface = Typeface.MONOSPACE; setTextColor(theme.textPrimary) })
+            cmpBox.addView(TextView(ctx).apply { text = "Official: ${lk.targetDomain} (${lk.targetBrand})"; textSize = 11f; typeface = Typeface.MONOSPACE; setTextColor(theme.accent) })
             card.addView(cmpBox)
         }
 
         card.addView(makeKvLine(ctx, "Punycode / IDN", if (an.isPunycode) "YES -> ${an.unicodeDomain}" else "No (pure ASCII)", theme))
         card.addView(makeKvLine(ctx, "Shannon Entropy", "${String.format(Locale.US, "%.2f", r.entropy)} (${if (r.entropy >= 3.75) "HIGH DGA RISK" else "Normal"})", theme))
         card.addView(makeKvLine(ctx, "Subdomain Depth", "${an.subdomainDepth} level(s)", theme))
-        card.addView(makeKvLine(ctx, "Free Hosting / Tunnel", if (an.isAbusedFreeHost) "YES · ${an.abusedPlatformName}" else "No", theme))
+        card.addView(makeKvLine(ctx, "Free Hosting", if (an.isAbusedFreeHost) "YES · ${an.abusedPlatformName}" else "No", theme))
         card.addView(makeKvLine(ctx, "URL Shortener", if (an.isShortener) "YES (destination hidden)" else "No", theme))
         if (an.suspiciousKeywords.isNotEmpty()) {
-            card.addView(makeKvLine(ctx, "Trigger Keywords", an.suspiciousKeywords.joinToString(", "), theme))
+            card.addView(makeKvLine(ctx, "Trigger Terms", an.suspiciousKeywords.joinToString(", "), theme))
         }
         if (an.pathAndQuery.isNotEmpty()) {
             card.addView(makeKvLine(ctx, "Path / Query", an.pathAndQuery.take(120) + if (an.hasObfuscatedParams) " [OBFUSCATED]" else "", theme))
@@ -633,26 +738,31 @@ object SiteReportViewRenderer {
     }
 
     // ==========================================================================
-    // SUB-TAB 2: DNS, DNSSEC & EMAIL AUTH (#7 Grade + 2-Col Matrix + CNAME Flow)
+    // SUB-TAB 2: DNS & MAIL AUTHENTICATION
     // ==========================================================================
     private fun renderDnsMailTab(ctx: Context, box: LinearLayout, r: SiteForensicsReport, theme: AppThemeSpec, dp: Float) {
-        box.addView(makeGradeAndCheckMatrixCard(ctx, "DNSSEC & Email Auth Matrix", r.dnsGrade, r.dnsChecks, theme, dp))
+        val allChecks = r.dnsChecks + SecurityCheckItem(
+            "CNAME Cloaking",
+            if (r.cnameCloaked) "DETECTED" else "None detected",
+            passed = !r.cnameCloaked,
+            warnOnly = false
+        )
+        box.addView(makeEditorialChecklistCard(ctx, "DNS & MAIL AUTHENTICATION", r.dnsGrade, allChecks, theme, dp))
 
-        // CNAME Chain visual flow if present (#8)
         if (r.cnameChain.isNotEmpty()) {
-            val cCard = makeCard(ctx, theme, dp)
-            cCard.addView(makeCardTitle(ctx, "CNAME Resolution Chain" + if (r.cnameCloaked) " · CLOAKED!" else "", theme))
+            val cCard = makeHairlineCard(ctx, theme, dp, padDp = 12)
+            cCard.addView(makeDossierTitle(ctx, "CNAME RESOLUTION CHAIN" + if (r.cnameCloaked) " · CLOAKED" else "", theme, dp))
             val chain = listOf(r.domain) + r.cnameChain
             chain.forEachIndexed { idx, host ->
                 val isLast = (idx == chain.lastIndex)
-                val dotCol = if (r.cnameCloaked && idx > 0) theme.danger else theme.info
-                cCard.addView(makeFlowNodeRow(ctx, "${idx + 1}. $host", if (idx == 0) "QUERY" else if (r.cnameCloaked) "TRACKER CNAME" else "CNAME", dotCol, !isLast, theme, dp))
+                val dotCol = if (r.cnameCloaked && idx > 0) theme.danger else iceBlue(theme)
+                cCard.addView(makeFlowNodeRow(ctx, "${idx + 1}. $host", if (idx == 0) "QUERY" else if (r.cnameCloaked) "TRACKER" else "CNAME", dotCol, !isLast, theme, dp))
             }
             box.addView(cCard)
         }
 
-        val recCard = makeCard(ctx, theme, dp)
-        recCard.addView(makeCardTitle(ctx, "Complete DNS Records", theme))
+        val recCard = makeHairlineCard(ctx, theme, dp, padDp = 12)
+        recCard.addView(makeDossierTitle(ctx, "COMPLETE DNS RECORDS", theme, dp))
         recCard.addView(makeKvLine(ctx, "A (IPv4)", r.aRecords.ifEmpty { listOf("-") }.joinToString(", "), theme))
         recCard.addView(makeKvLine(ctx, "AAAA (IPv6)", r.aaaaRecords.ifEmpty { listOf("-") }.joinToString(", "), theme))
         recCard.addView(makeKvLine(ctx, "Min TTL", if (r.minTtlSec > 0) "${r.minTtlSec}s" + if (r.minTtlSec <= 60) " (FAST-FLUX)" else "" else "-", theme))
@@ -666,92 +776,161 @@ object SiteReportViewRenderer {
     }
 
     // ==========================================================================
-    // SUB-TAB 3: INFRASTRUCTURE, WHOIS/RDAP, CRT.SH & LIFECYCLE TIMELINE (#9)
+    // SUB-TAB 3: INFRASTRUCTURE, DOMAIN LIFECYCLE & RDAP
     // ==========================================================================
-    private fun renderInfraWhoisTab(ctx: Context, box: LinearLayout, r: SiteForensicsReport, theme: AppThemeSpec, dp: Float) {
-        // Domain Lifecycle Timeline (#9)
-        val lifeCard = makeCard(ctx, theme, dp)
-        lifeCard.addView(makeCardTitle(ctx, "Domain Lifecycle Timeline", theme))
+    private fun renderInfraTab(ctx: Context, box: LinearLayout, r: SiteForensicsReport, theme: AppThemeSpec, dp: Float) {
+        val blue = iceBlue(theme)
+        val lifeCard = makeHairlineCard(ctx, theme, dp, padDp = 12)
 
+        val hdr = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        hdr.addView(makeDossierTitle(ctx, "DOMAIN LIFECYCLE & RDAP", theme, dp).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        hdr.addView(TextView(ctx).apply {
+            text = "RDAP"
+            textSize = 9f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(theme.textSecondary)
+            setPadding((6 * dp).toInt(), (2 * dp).toInt(), (6 * dp).toInt(), (2 * dp).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 3f * dp
+                setColor(theme.surfaceVariant)
+                setStroke((1 * dp).toInt().coerceAtLeast(1), theme.outline)
+            }
+        })
+        lifeCard.addView(hdr)
+
+        // Connected 3-node horizontal timeline (Created -> Updated -> Expires)
         val isFresh = (r.domainAgeDays != null && r.domainAgeDays < 30L)
-        val barColor = if (isFresh) theme.danger else theme.accent
-        val timelineBar = LinearLayout(ctx).apply {
+        val timelineNodes = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = (8 * dp).toInt()
-                bottomMargin = (8 * dp).toInt()
+                topMargin = (10 * dp).toInt()
+                bottomMargin = (4 * dp).toInt()
+            }
+        }
+        fun makeNodeDot(col: Int): View = View(ctx).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(theme.surface)
+                setStroke((1.8f * dp).toInt().coerceAtLeast(2), col)
+            }
+        }
+        fun makeHLine(): View = View(ctx).apply { setBackgroundColor(theme.outline) }
+        timelineNodes.addView(makeNodeDot(if (isFresh) theme.danger else theme.textSecondary), LinearLayout.LayoutParams((10 * dp).toInt(), (10 * dp).toInt()))
+        timelineNodes.addView(makeHLine(), LinearLayout.LayoutParams(0, (1 * dp).toInt().coerceAtLeast(1), 1f))
+        timelineNodes.addView(makeNodeDot(theme.textSecondary), LinearLayout.LayoutParams((10 * dp).toInt(), (10 * dp).toInt()))
+        timelineNodes.addView(makeHLine(), LinearLayout.LayoutParams(0, (1 * dp).toInt().coerceAtLeast(1), 1f))
+        timelineNodes.addView(makeNodeDot(theme.textSecondary), LinearLayout.LayoutParams((10 * dp).toInt(), (10 * dp).toInt()))
+        lifeCard.addView(timelineNodes)
+
+        val dateRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (10 * dp).toInt()
             }
         }
         val milestones = listOf(
-            "Created" to (r.rdapCreated.ifBlank { "?" }),
-            "1st Cert" to (r.crtShFirstCertDate.ifBlank { "?" }),
-            "Updated" to (r.rdapUpdated.ifBlank { "?" }),
-            "Expires" to (r.rdapExpires.ifBlank { "?" })
+            Triple("Created:", r.rdapCreated.ifBlank { "N/A" }, Gravity.START),
+            Triple("Updated:", r.rdapUpdated.ifBlank { "N/A" }, Gravity.CENTER_HORIZONTAL),
+            Triple("Expires:", r.rdapExpires.ifBlank { "N/A" }, Gravity.END)
         )
-        milestones.forEachIndexed { idx, (lbl, dt) ->
-            val col = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-            }
-            val dot = View(ctx).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(if (idx == 0 && isFresh) theme.danger else barColor)
-                }
-            }
-            col.addView(dot, LinearLayout.LayoutParams((9 * dp).toInt(), (9 * dp).toInt()))
-            col.addView(TextView(ctx).apply { text = lbl; textSize = 9f; setTextColor(theme.textTertiary); setPadding(0, (3 * dp).toInt(), 0, 0) })
-            col.addView(TextView(ctx).apply { text = dt; textSize = 9.5f; typeface = Typeface.MONOSPACE; setTextColor(theme.textPrimary) })
-            timelineBar.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        milestones.forEach { (lbl, dt, grav) ->
+            val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = grav }
+            col.addView(TextView(ctx).apply { text = lbl; textSize = 9.5f; setTextColor(theme.textTertiary) })
+            col.addView(TextView(ctx).apply {
+                text = dt
+                textSize = 10.5f
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                setTextColor(if (lbl == "Created:" && isFresh) theme.danger else blue)
+            })
+            dateRow.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        lifeCard.addView(timelineBar)
+        lifeCard.addView(dateRow)
 
-        lifeCard.addView(makeKvLine(ctx, "Age", r.domainAgeDays?.let { "$it days" + if (it < 30L) " [FRESH <30D]" else "" } ?: "RDAP unavailable", theme))
-        if (r.rdapRegistrar.isNotBlank()) lifeCard.addView(makeKvLine(ctx, "Registrar", r.rdapRegistrar, theme))
-        if (r.rdapStatuses.isNotEmpty()) lifeCard.addView(makeKvLine(ctx, "EPP Status", r.rdapStatuses.joinToString(", "), theme))
-        lifeCard.addView(makeKvLine(ctx, "crt.sh Certs", "${r.crtShCertCount} historical cert(s)", theme))
+        val ageTxt = r.domainAgeDays?.let { d ->
+            val yrs = String.format(Locale.US, "%.1f yrs", d / 365.25)
+            "${numFmt.format(d)} days ($yrs)" + if (d < 30L) " [FRESH <30D]" else ""
+        } ?: "RDAP unavailable"
+        if (r.rdapRegistrar.isNotBlank()) lifeCard.addView(makeKvLine(ctx, "Registrar:", r.rdapRegistrar, theme))
+        lifeCard.addView(makeKvLine(ctx, "Domain Age:", ageTxt, theme))
+        val crtSummary = buildString {
+            append("${numFmt.format(r.crtShCertCount)} issued")
+            if (r.crtShSubdomains.isNotEmpty()) append(" · ${r.crtShSubdomains.size} subdomains")
+            if (r.crtShFirstCertDate.isNotBlank()) append(" · 1st: ${r.crtShFirstCertDate}")
+        }
+        lifeCard.addView(makeKvLine(ctx, "crt.sh Certs:", crtSummary, theme))
+        if (r.rdapStatuses.isNotEmpty()) lifeCard.addView(makeKvLine(ctx, "EPP Status:", r.rdapStatuses.joinToString(", "), theme))
         if (r.crtShSubdomains.isNotEmpty()) {
-            lifeCard.addView(makeKvLine(ctx, "CT Subdomains", r.crtShSubdomains.take(8).joinToString(", "), theme))
+            lifeCard.addView(makeKvLine(ctx, "Subdomains:", r.crtShSubdomains.take(8).joinToString(", "), theme))
         }
         box.addView(lifeCard)
 
-        // IP Clustering Cards
-        box.addView(makeSectionLabel(ctx, "IP CLUSTERS & GEOLOCATION (${r.ipClusters.size})", theme, dp))
+        // IP & NETWORK INFRASTRUCTURE
         if (r.ipClusters.isEmpty()) {
-            val c = makeCard(ctx, theme, dp)
-            c.addView(TextView(ctx).apply { text = "No public IP addresses resolved (domain blocked or NXDOMAIN)."; textSize = 12f; setTextColor(theme.textSecondary) })
+            val c = makeHairlineCard(ctx, theme, dp, padDp = 12)
+            c.addView(makeDossierTitle(ctx, "IP & NETWORK INFRASTRUCTURE", theme, dp))
+            c.addView(TextView(ctx).apply {
+                text = "No public IP addresses resolved (domain blocked or NXDOMAIN)."
+                textSize = 11.5f
+                setTextColor(theme.textSecondary)
+                setPadding(0, (6 * dp).toInt(), 0, 0)
+            })
             box.addView(c)
         } else {
-            r.ipClusters.forEach { ip ->
-                val c = makeCard(ctx, theme, dp)
+            r.ipClusters.forEachIndexed { idx, ip ->
+                val c = makeHairlineCard(ctx, theme, dp, padDp = 12)
+                if (idx == 0) c.addView(makeDossierTitle(ctx, "IP & NETWORK INFRASTRUCTURE", theme, dp))
                 val badgeCol = when {
                     ip.isPrivate -> theme.danger
                     ip.isProxyOrVpn -> theme.warning
-                    else -> theme.info
+                    else -> blue
                 }
-                val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                val top = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = (6 * dp).toInt()
+                        bottomMargin = (6 * dp).toInt()
+                    }
+                }
                 top.addView(TextView(ctx).apply {
-                    text = ip.ip; textSize = 13f; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); setTextColor(theme.textPrimary)
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    text = ip.ip
+                    textSize = 14f
+                    typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                    setTextColor(theme.textPrimary)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        marginEnd = (8 * dp).toInt()
+                    }
                 })
                 top.addView(TextView(ctx).apply {
-                    text = ip.infraType; textSize = 9f; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); setTextColor(badgeCol)
+                    text = ip.infraType
+                    textSize = 9f
+                    typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                    setTextColor(badgeCol)
                     setPadding((7 * dp).toInt(), (3 * dp).toInt(), (7 * dp).toInt(), (3 * dp).toInt())
-                    background = ThemeStyler.pillDrawable(ctx, theme, ColorUtils.blendARGB(theme.surface, badgeCol, 0.14f), badgeCol)
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = 3f * dp
+                        setColor(ColorUtils.blendARGB(theme.surface, badgeCol, 0.14f))
+                        setStroke((1 * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(badgeCol, 120))
+                    }
                 })
                 c.addView(top)
-                if (ip.asn > 0 || ip.org.isNotBlank()) c.addView(makeKvLine(ctx, "ASN / Org", "AS${ip.asn} · ${ip.org}", theme))
+                if (ip.asn > 0 || ip.org.isNotBlank()) c.addView(makeKvLine(ctx, "ASN:", "AS${ip.asn} · ${ip.org}", theme))
                 val loc = listOf(ip.city, ip.country).filter { it.isNotBlank() }.joinToString(", ")
-                if (loc.isNotBlank()) c.addView(makeKvLine(ctx, "Location", loc, theme))
-                if (ip.ptrHost.isNotBlank()) c.addView(makeKvLine(ctx, "Reverse PTR", ip.ptrHost, theme))
+                if (loc.isNotBlank()) c.addView(makeKvLine(ctx, "Location:", loc, theme))
+                if (ip.ptrHost.isNotBlank()) c.addView(makeKvLine(ctx, "PTR:", ip.ptrHost, theme))
+                c.addView(makeKvLineColored(ctx, "Proxy/VPN:", if (ip.isProxyOrVpn) "YES (Flagged)" else "No", if (ip.isProxyOrVpn) theme.warning else theme.accent, theme))
                 box.addView(c)
             }
         }
     }
 
     // ==========================================================================
-    // SUB-TAB 4: TLS, SECURITY HEADERS, REDIRECT FLOW (#8) & HTML PHISHING SCAN
+    // SUB-TAB 4: TLS CERTIFICATE, REDIRECT CHAIN & WEB HEADERS
     // ==========================================================================
     private fun renderTlsWebTab(
         ctx: Context,
@@ -761,29 +940,30 @@ object SiteReportViewRenderer {
         dp: Float,
         onRescanRequested: ((activeProbe: Boolean) -> Unit)?
     ) {
+        val blue = iceBlue(theme)
         if (!r.activeProbeUsed) {
-            val stealthCard = makeCard(ctx, theme, dp)
-            stealthCard.addView(makeCardTitle(ctx, "Stealth Mode Active (0 Packets Sent)", theme))
+            val stealthCard = makeHairlineCard(ctx, theme, dp, padDp = 14)
+            stealthCard.addView(makeDossierTitle(ctx, "STEALTH MODE ACTIVE · 0 PACKETS SENT", theme, dp))
             stealthCard.addView(TextView(ctx).apply {
-                text = "Active HTTP, TLS certificate, redirect unshortening, and JS-free HTML phishing checks were skipped so the target server is not alerted.\n\nTap below to run an Active Probe now."
-                textSize = 12f
+                text = "Active HTTP, TLS certificate, redirect chain, security headers, and JS-free HTML phishing checks were skipped so the target server is not contacted.\n\nRun an Active Probe below for complete TLS & Web telemetry."
+                textSize = 11.5f
                 setTextColor(theme.textSecondary)
-                setPadding(0, (6 * dp).toInt(), 0, (10 * dp).toInt())
+                setPadding(0, (8 * dp).toInt(), 0, (12 * dp).toInt())
             })
             val btnProbe = TextView(ctx).apply {
                 text = "RUN ACTIVE PROBE NOW"
-                textSize = 11.5f
+                textSize = 11f
                 typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                val onAccent = if (ColorUtils.calculateLuminance(theme.accent) > 0.45) Color.parseColor("#041510") else Color.WHITE
-                setTextColor(onAccent)
+                setTextColor(theme.textPrimary)
                 gravity = Gravity.CENTER
                 isClickable = true
                 isFocusable = true
                 setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = if (theme.isEditorial) 3f * dp else 11f * dp
-                    setColor(theme.accent)
+                    cornerRadius = if (theme.isEditorial) 3f * dp else 10f * dp
+                    setColor(theme.surfaceVariant)
+                    setStroke((1 * dp).toInt().coerceAtLeast(1), theme.outline)
                 }
                 setOnClickListener { onRescanRequested?.invoke(true) }
             }
@@ -792,59 +972,112 @@ object SiteReportViewRenderer {
             return
         }
 
-        // Security Headers Grade + 2-Col Matrix (#7)
-        box.addView(makeGradeAndCheckMatrixCard(ctx, "HTTP Security Headers", r.webGrade, r.webHeaderChecks, theme, dp))
+        // 1) TLS CERTIFICATE & REDIRECT CHAIN
+        val tlsCard = makeHairlineCard(ctx, theme, dp, padDp = 12)
+        tlsCard.addView(makeDossierTitle(ctx, "TLS CERTIFICATE & REDIRECT CHAIN", theme, dp))
 
-        // Vertical Node Redirect Chain (#8)
         if (r.redirectChain.isNotEmpty()) {
-            val rdCard = makeCard(ctx, theme, dp)
-            rdCard.addView(makeCardTitle(ctx, "Redirect Node Flow (${r.redirectChain.size} hop)", theme))
+            val chainBox = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, (8 * dp).toInt(), 0, (8 * dp).toInt())
+            }
             r.redirectChain.forEachIndexed { idx, node ->
                 val isLast = (idx == r.redirectChain.lastIndex)
-                val col = when {
+                val codeCol = when {
                     node.isBlockedLocally -> theme.danger
                     !node.isHttps -> theme.warning
                     isLast -> theme.accent
-                    else -> theme.info
+                    else -> blue
                 }
-                val tag = "[${node.statusCode} ${if (node.isHttps) "HTTPS" else "HTTP"}]" + if (isLast) " TARGET" else ""
-                rdCard.addView(makeFlowNodeRow(ctx, "${node.step}. ${node.host}", tag, col, !isLast, theme, dp))
+                val hopRow = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                hopRow.addView(TextView(ctx).apply {
+                    text = node.statusCode.toString()
+                    textSize = 11f
+                    typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                    setTextColor(codeCol)
+                    layoutParams = LinearLayout.LayoutParams((32 * dp).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+                })
+                hopRow.addView(TextView(ctx).apply {
+                    text = node.url.ifBlank { "${if (node.isHttps) "https" else "http"}://${node.host}" }
+                    textSize = 11f
+                    typeface = Typeface.MONOSPACE
+                    setTextColor(theme.textPrimary)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                if (isLast) {
+                    val badgeTxt = if (node.isHttps) "HTTPS" else "HTTP"
+                    val badgeCol = if (node.isHttps) theme.accent else theme.warning
+                    hopRow.addView(TextView(ctx).apply {
+                        text = badgeTxt
+                        textSize = 8.5f
+                        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                        setTextColor(badgeCol)
+                        setPadding((6 * dp).toInt(), (2 * dp).toInt(), (6 * dp).toInt(), (2 * dp).toInt())
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = 3f * dp
+                            setColor(ColorUtils.blendARGB(theme.surface, badgeCol, 0.14f))
+                            setStroke((1 * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(badgeCol, 130))
+                        }
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            marginStart = (6 * dp).toInt()
+                        }
+                    })
+                }
+                chainBox.addView(hopRow)
+                if (!isLast) {
+                    chainBox.addView(TextView(ctx).apply {
+                        text = "↓"
+                        textSize = 11f
+                        typeface = Typeface.MONOSPACE
+                        setTextColor(theme.textTertiary)
+                        setPadding((8 * dp).toInt(), (1 * dp).toInt(), 0, (1 * dp).toInt())
+                    })
+                }
             }
-            box.addView(rdCard)
+            tlsCard.addView(chainBox)
         }
 
-        // TLS Certificate & SANs
-        val tlsCard = makeCard(ctx, theme, dp)
-        tlsCard.addView(makeCardTitle(ctx, "TLS Certificate & Footprint", theme))
-        tlsCard.addView(makeKvLine(ctx, "Protocol / Cipher", "${r.tlsProtocol.ifBlank { "?" }} · ${r.tlsCipher.ifBlank { "-" }}", theme))
-        tlsCard.addView(makeKvLine(ctx, "Subject / Issuer", "${r.tlsSubjectCn.ifBlank { "-" }} / ${r.tlsIssuer.ifBlank { "-" }}", theme))
-        tlsCard.addView(makeKvLine(ctx, "Expiry", r.tlsExpiresDays?.let { "${it} days remaining" } ?: "Unknown", theme))
-        tlsCard.addView(makeKvLine(ctx, "SAN Domains", "${r.tlsSanCount} total" + if (r.tlsSanSample.isNotEmpty()) " (${r.tlsSanSample.take(4).joinToString(", ")})" else "", theme))
-        if (r.serverBanner.isNotBlank()) tlsCard.addView(makeKvLine(ctx, "Server Stack", r.serverBanner, theme))
+        tlsCard.addView(makeKvLine(ctx, "Protocol:", "${r.tlsProtocol.ifBlank { "?" }} · ${r.tlsCipher.ifBlank { "-" }}", theme))
+        tlsCard.addView(makeKvLine(ctx, "Issuer:", r.tlsIssuer.ifBlank { "-" }, theme))
+        val expStr = buildString {
+            append(r.tlsExpiresDays?.let { "$it days" } ?: "Unknown")
+            append(" · ${r.tlsSanCount} SANs")
+        }
+        tlsCard.addView(makeKvLine(ctx, "Expires:", expStr, theme))
+        if (r.serverBanner.isNotBlank()) tlsCard.addView(makeKvLine(ctx, "Server:", r.serverBanner, theme))
         val metaFiles = listOfNotNull(
             r.hasRobotsTxt?.let { "robots.txt=${if (it) "YES" else "NO"}" },
             r.hasSecurityTxt?.let { "security.txt=${if (it) "YES" else "NO"}" }
         ).joinToString(" · ")
-        if (metaFiles.isNotBlank()) tlsCard.addView(makeKvLine(ctx, "Metadata Files", metaFiles, theme))
+        if (metaFiles.isNotBlank()) tlsCard.addView(makeKvLine(ctx, "Metadata:", metaFiles, theme))
         box.addView(tlsCard)
 
-        // Passive HTML Phishing Scanner
-        val htmlCard = makeCard(ctx, theme, dp)
-        htmlCard.addView(makeCardTitle(ctx, "Passive HTML Phishing Scan (No JS)", theme))
-        htmlCard.addView(makeKvLine(ctx, "Page <title>", r.htmlTitle.ifBlank { "(none)" }, theme))
+        // 2) HTTP SECURITY HEADERS
+        box.addView(makeEditorialChecklistCard(ctx, "HTTP SECURITY HEADERS", r.webGrade, r.webHeaderChecks, theme, dp))
+
+        // 3) PASSIVE HTML PHISHING SCAN
+        val htmlCard = makeHairlineCard(ctx, theme, dp, padDp = 12)
+        htmlCard.addView(makeDossierTitle(ctx, "PASSIVE HTML PHISHING SCAN (NO JS)", theme, dp))
+        htmlCard.addView(makeKvLine(ctx, "Page <title>:", r.htmlTitle.ifBlank { "(none)" }, theme))
         if (r.htmlTitleBrandMismatch.isNotBlank()) {
-            htmlCard.addView(makeKvLine(ctx, "Brand Mismatch", "⚠ ${r.htmlTitleBrandMismatch}", theme))
+            htmlCard.addView(makeKvLineColored(ctx, "Brand Mismatch:", r.htmlTitleBrandMismatch, theme.danger, theme))
         }
-        htmlCard.addView(makeKvLine(ctx, "Password Form", if (r.htmlHasPasswordForm) "DETECTED" else "No", theme))
-        htmlCard.addView(makeKvLine(ctx, "Card / Banking Form", if (r.htmlHasCardForm) "⚠ DETECTED" else "No", theme))
-        htmlCard.addView(makeKvLine(ctx, "Exfiltration Hooks", r.htmlExfilTargets.ifEmpty { listOf("None detected") }.joinToString(", "), theme))
+        htmlCard.addView(makeKvLineColored(ctx, "Password Form:", if (r.htmlHasPasswordForm) "DETECTED" else "No", if (r.htmlHasPasswordForm) theme.warning else theme.accent, theme))
+        htmlCard.addView(makeKvLineColored(ctx, "Card / Banking:", if (r.htmlHasCardForm) "DETECTED" else "No", if (r.htmlHasCardForm) theme.danger else theme.accent, theme))
+        htmlCard.addView(makeKvLine(ctx, "Exfil Hooks:", r.htmlExfilTargets.ifEmpty { listOf("None detected") }.joinToString(", "), theme))
         box.addView(htmlCard)
     }
 
     // ==========================================================================
-    // SHARED VISUAL BUILDING BLOCKS
+    // SHARED EDITORIAL BUILDING BLOCKS
     // ==========================================================================
-    private fun makeGradeAndCheckMatrixCard(
+    private fun makeEditorialChecklistCard(
         ctx: Context,
         title: String,
         grade: String,
@@ -852,76 +1085,176 @@ object SiteReportViewRenderer {
         theme: AppThemeSpec,
         dp: Float
     ): LinearLayout {
-        val card = makeCard(ctx, theme, dp)
-        val hdr = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val gradeColor = when {
-            grade.startsWith("A") -> theme.accent
-            grade == "B" -> theme.info
+        val blue = iceBlue(theme)
+        val card = makeHairlineCard(ctx, theme, dp, padDp = 12)
+        val hdr = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (8 * dp).toInt()
+            }
+        }
+        hdr.addView(makeDossierTitle(ctx, title, theme, dp).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val gradeCol = when {
+            grade.startsWith("A") || grade == "B" -> blue
             grade == "C" -> theme.warning
             else -> theme.danger
         }
-        val tvGrade = TextView(ctx).apply {
+        hdr.addView(TextView(ctx).apply {
             text = grade
-            textSize = 18f
+            textSize = 12.5f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            setTextColor(gradeColor)
+            setTextColor(gradeCol)
             gravity = Gravity.CENTER
+            setPadding((9 * dp).toInt(), (4 * dp).toInt(), (9 * dp).toInt(), (4 * dp).toInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = if (theme.isEditorial) 3f * dp else 11f * dp
-                setColor(ColorUtils.blendARGB(theme.surface, gradeColor, 0.16f))
-                setStroke((1.5f * dp).toInt().coerceAtLeast(1), gradeColor)
+                cornerRadius = 3f * dp
+                setColor(ColorUtils.blendARGB(theme.surface, gradeCol, 0.14f))
+                setStroke((1 * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(gradeCol, 130))
             }
-        }
-        val tvTitle = TextView(ctx).apply {
-            text = title
-            textSize = 13.5f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(theme.textPrimary)
-            setPadding((10 * dp).toInt(), 0, 0, 0)
-        }
-        hdr.addView(tvGrade, LinearLayout.LayoutParams((44 * dp).toInt(), (40 * dp).toInt()))
-        hdr.addView(tvTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        })
         card.addView(hdr)
 
-        // 2-Column Check Matrix (#7)
-        for (i in checks.indices step 2) {
+        checks.forEach { item ->
+            val col = when {
+                item.passed -> theme.accent
+                item.warnOnly -> theme.warning
+                else -> theme.danger
+            }
+            val icon = if (item.passed) "✓" else if (item.warnOnly) "!" else "✕"
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = (6 * dp).toInt()
-                }
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, (3.5f * dp).toInt(), 0, (3.5f * dp).toInt())
             }
-            for (c in 0..1) {
-                val item = checks.getOrNull(i + c) ?: continue
-                val col = when {
-                    item.passed -> theme.accent
-                    item.warnOnly -> theme.warning
-                    else -> theme.danger
-                }
-                val icon = if (item.passed) "✓" else if (item.warnOnly) "!" else "✕"
-                val pill = TextView(ctx).apply {
-                    text = "$icon ${item.label}: ${item.statusText}"
-                    textSize = 10f
-                    typeface = Typeface.MONOSPACE
-                    setTextColor(col)
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    setPadding((8 * dp).toInt(), (6 * dp).toInt(), (8 * dp).toInt(), (6 * dp).toInt())
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = if (theme.isEditorial) 3f * dp else 9f * dp
-                        setColor(ColorUtils.blendARGB(theme.surface, col, if (theme.isLight) 0.06f else 0.13f))
-                        setStroke((1 * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(col, 130))
-                    }
-                }
-                row.addView(pill, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (c == 0) marginEnd = (5 * dp).toInt()
-                })
-            }
+            row.addView(TextView(ctx).apply {
+                text = icon
+                textSize = 11f
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                setTextColor(col)
+                layoutParams = LinearLayout.LayoutParams((18 * dp).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+            })
+            row.addView(TextView(ctx).apply {
+                text = "${item.label}:"
+                textSize = 11f
+                typeface = Typeface.MONOSPACE
+                setTextColor(theme.textSecondary)
+                layoutParams = LinearLayout.LayoutParams((108 * dp).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+            })
+            row.addView(TextView(ctx).apply {
+                text = item.statusText
+                textSize = 11f
+                typeface = Typeface.MONOSPACE
+                setTextColor(theme.textPrimary)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
             card.addView(row)
         }
         return card
+    }
+
+    private fun makeStackedMicroBar(
+        ctx: Context,
+        label: String,
+        pct: Int,
+        barColor: Int,
+        theme: AppThemeSpec,
+        dp: Float,
+        bottomGap: Boolean = true
+    ): LinearLayout {
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                if (bottomGap) bottomMargin = (5 * dp).toInt()
+            }
+        }
+        val topRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        topRow.addView(TextView(ctx).apply {
+            text = label
+            textSize = 9.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(theme.textSecondary)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        topRow.addView(TextView(ctx).apply {
+            text = "$pct%"
+            textSize = 9.5f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(if (pct > 0) barColor else theme.textSecondary)
+        })
+        box.addView(topRow)
+
+        val track = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 2f * dp
+                setColor(theme.surfaceVariant)
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (4.5f * dp).toInt().coerceAtLeast(4)).apply {
+                topMargin = (2.5f * dp).toInt()
+            }
+        }
+        val fillW = pct.coerceIn(0, 100).toFloat()
+        if (fillW > 0f) {
+            val drawW = fillW.coerceAtLeast(3f)
+            track.addView(View(ctx).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 2f * dp
+                    setColor(barColor)
+                }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, drawW))
+            if (drawW < 100f) {
+                track.addView(View(ctx), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 100f - drawW))
+            }
+        }
+        box.addView(track)
+        return box
+    }
+
+    private fun makeTableRow(
+        ctx: Context,
+        key: String,
+        value: String,
+        valueColor: Int,
+        theme: AppThemeSpec,
+        dp: Float,
+        dividerBelow: Boolean
+    ): LinearLayout {
+        val wrapper = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((11 * dp).toInt(), (8.5f * dp).toInt(), (11 * dp).toInt(), (8.5f * dp).toInt())
+        }
+        row.addView(TextView(ctx).apply {
+            text = key
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(theme.textSecondary)
+            layoutParams = LinearLayout.LayoutParams((104 * dp).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        })
+        row.addView(TextView(ctx).apply {
+            text = value
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(valueColor)
+            gravity = Gravity.END
+            setTextIsSelectable(true)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        wrapper.addView(row)
+        if (dividerBelow) {
+            wrapper.addView(View(ctx).apply { setBackgroundColor(theme.outlineSubtle) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (1 * dp).toInt().coerceAtLeast(1)))
+        }
+        return wrapper
     }
 
     private fun makeFlowNodeRow(
@@ -937,31 +1270,20 @@ object SiteReportViewRenderer {
         val spine = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding((4 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt(), 0)
+            setPadding((4 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), 0)
         }
-        val dot = View(ctx).apply {
+        spine.addView(View(ctx).apply {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
-        }
-        spine.addView(dot, LinearLayout.LayoutParams((9 * dp).toInt(), (9 * dp).toInt()))
+        }, LinearLayout.LayoutParams((8 * dp).toInt(), (8 * dp).toInt()))
         if (drawConnectorBelow) {
-            val line = View(ctx).apply { setBackgroundColor(ColorUtils.setAlphaComponent(theme.outline, 180)) }
-            spine.addView(line, LinearLayout.LayoutParams((2 * dp).toInt(), (20 * dp).toInt()).apply { topMargin = (2 * dp).toInt() })
+            spine.addView(View(ctx).apply { setBackgroundColor(theme.outline) },
+                LinearLayout.LayoutParams((1.5f * dp).toInt().coerceAtLeast(1), (18 * dp).toInt()).apply { topMargin = (2 * dp).toInt() })
         }
 
         val info = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding((9 * dp).toInt(), (7 * dp).toInt(), (9 * dp).toInt(), (7 * dp).toInt())
-            background = if (theme.isEditorial) {
-                ThemeStyler.editorialRowDividerDrawable(ctx, theme)
-            } else {
-                GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = if (theme.isEditorial) 3f * dp else 9f * dp
-                    setColor(theme.surfaceVariant)
-                    setStroke((1 * dp).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(color, 135))
-                }
-            }
+            setPadding((4 * dp).toInt(), (5 * dp).toInt(), (4 * dp).toInt(), (5 * dp).toInt())
         }
         info.addView(TextView(ctx).apply {
             text = title; textSize = 11f; typeface = Typeface.MONOSPACE; setTextColor(theme.textPrimary)
@@ -974,44 +1296,23 @@ object SiteReportViewRenderer {
         })
 
         outer.addView(spine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        outer.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { bottomMargin = (5 * dp).toInt() })
+        outer.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         return outer
     }
 
-    private fun makeSubMeter(ctx: Context, label: String, pct: Int, theme: AppThemeSpec, dp: Float): LinearLayout {
-        val col = colorForRisk(pct, theme)
-        val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        box.addView(TextView(ctx).apply {
-            text = "$label: $pct%"
-            textSize = 9.5f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            setTextColor(theme.textSecondary)
-        })
-        val track = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = 999f; setColor(theme.surfaceVariant) }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (6 * dp).toInt()).apply { topMargin = (3 * dp).toInt() }
-        }
-        val fillWeight = pct.coerceIn(4, 100).toFloat()
-        val emptyWeight = (100f - fillWeight).coerceAtLeast(0f)
-        track.addView(View(ctx).apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = 999f; setColor(col) }
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, fillWeight))
-        if (emptyWeight > 0f) {
-            track.addView(View(ctx), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, emptyWeight))
-        }
-        box.addView(track)
-        return box
-    }
-
-    private fun makeCard(ctx: Context, theme: AppThemeSpec, dp: Float): LinearLayout {
+    private fun makeHairlineCard(ctx: Context, theme: AppThemeSpec, dp: Float, padDp: Int): LinearLayout {
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            val p = (12 * dp).toInt()
+            val p = (padDp * dp).toInt()
             setPadding(p, p, p, p)
-            background = ThemeStyler.cardDrawable(ctx, theme)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = if (theme.isEditorial) 3f * dp else theme.cardCornerDp * dp
+                setColor(theme.surface)
+                setStroke((1f * dp).toInt().coerceAtLeast(1), theme.outline)
+            }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = (8 * dp).toInt()
+                bottomMargin = (10 * dp).toInt()
             }
         }
     }
@@ -1019,30 +1320,35 @@ object SiteReportViewRenderer {
     private fun makeSectionLabel(ctx: Context, text: String, theme: AppThemeSpec, dp: Float): TextView {
         return TextView(ctx).apply {
             this.text = text
-            textSize = 10f
+            textSize = 9.5f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             setTextColor(theme.textTertiary)
-            setPadding((2 * dp).toInt(), (4 * dp).toInt(), 0, (5 * dp).toInt())
+            setPadding((2 * dp).toInt(), (2 * dp).toInt(), 0, (5 * dp).toInt())
         }
     }
 
-    private fun makeCardTitle(ctx: Context, text: String, theme: AppThemeSpec): TextView {
+    private fun makeDossierTitle(ctx: Context, text: String, theme: AppThemeSpec, dp: Float): TextView {
         return TextView(ctx).apply {
             this.text = text
-            textSize = 13.5f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(theme.textPrimary)
+            textSize = 10.5f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(theme.textSecondary)
+            setPadding(0, 0, 0, (4 * dp).toInt())
         }
     }
 
-    private fun makeKvLine(ctx: Context, key: String, value: String, theme: AppThemeSpec): LinearLayout {
+    private fun makeKvLine(ctx: Context, key: String, value: String, theme: AppThemeSpec): LinearLayout =
+        makeKvLineColored(ctx, key, value, theme.textPrimary, theme)
+
+    private fun makeKvLineColored(ctx: Context, key: String, value: String, valueColor: Int, theme: AppThemeSpec): LinearLayout {
         val dp = ctx.resources.displayMetrics.density
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, (4 * dp).toInt(), 0, (2 * dp).toInt())
+            setPadding(0, (3.5f * dp).toInt(), 0, (2 * dp).toInt())
             addView(TextView(ctx).apply {
                 text = key
                 textSize = 11f
+                typeface = Typeface.MONOSPACE
                 setTextColor(theme.textTertiary)
                 layoutParams = LinearLayout.LayoutParams((108 * dp).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
             })
@@ -1050,7 +1356,7 @@ object SiteReportViewRenderer {
                 text = value
                 textSize = 11f
                 typeface = Typeface.MONOSPACE
-                setTextColor(theme.textPrimary)
+                setTextColor(valueColor)
                 setTextIsSelectable(true)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })

@@ -139,8 +139,8 @@ object ThemeStyler {
         val dp = context.resources.displayMetrics.density
         return EditorialBottomLineDrawable(
             bgColor = Color.TRANSPARENT,
-            lineColor = if (active) theme.accent else Color.TRANSPARENT,
-            lineHeightPx = if (active) (2.5f * dp).coerceAtLeast(2f) else 0f
+            lineColor = if (active) theme.textPrimary else Color.TRANSPARENT,
+            lineHeightPx = if (active) (2f * dp).coerceAtLeast(2f) else 0f
         )
     }
 

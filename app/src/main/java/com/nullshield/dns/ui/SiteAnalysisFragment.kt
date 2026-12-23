@@ -210,9 +210,7 @@ class SiteAnalysisFragment : Fragment() {
             text = "SCAN"
             textSize = 11f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            val scanBg = currentTheme.accent
-            val onAccent = if (ColorUtils.calculateLuminance(scanBg) > 0.45) Color.parseColor("#041510") else Color.WHITE
-            setTextColor(onAccent)
+            setTextColor(currentTheme.textPrimary)
             gravity = Gravity.CENTER
             isClickable = true
             isFocusable = true
@@ -220,7 +218,8 @@ class SiteAnalysisFragment : Fragment() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = if (currentTheme.isEditorial) 3f * dp else 11f * dp
-                setColor(scanBg)
+                setColor(currentTheme.surfaceVariant)
+                setStroke((1f * dp).toInt().coerceAtLeast(1), currentTheme.outline)
             }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 marginStart = (8 * dp).toInt()
@@ -308,14 +307,14 @@ class SiteAnalysisFragment : Fragment() {
             }
         }
         btnBackToFeed = TextView(ctx).apply {
-            text = "← FEED"
-            textSize = 10.5f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            setTextColor(currentTheme.accent)
+            text = "‹  Feed"
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(currentTheme.textPrimary)
             isClickable = true
             isFocusable = true
-            setPadding((10 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), (6 * dp).toInt())
-            background = ThemeStyler.pillDrawable(ctx, currentTheme, currentTheme.accentContainer, currentTheme.accent)
+            setPadding((2 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), (6 * dp).toInt())
+            background = if (currentTheme.isEditorial) null else ThemeStyler.pillDrawable(ctx, currentTheme, currentTheme.surfaceVariant, currentTheme.outline)
             setOnClickListener { showFeedView() }
         }
         tvReportModeHint = TextView(ctx).apply {
@@ -372,12 +371,12 @@ class SiteAnalysisFragment : Fragment() {
                             rootLayout.setBackgroundColor(next.bg)
                             tvTitle.setTextColor(next.textPrimary)
                             ThemeStyler.styleEditText(etSearch, next)
-                            val scanBg = next.accent
-                            btnScanCustom.setTextColor(if (ColorUtils.calculateLuminance(scanBg) > 0.45) Color.parseColor("#041510") else Color.WHITE)
+                            btnScanCustom.setTextColor(next.textPrimary)
                             btnScanCustom.background = GradientDrawable().apply {
                                 shape = GradientDrawable.RECTANGLE
                                 cornerRadius = if (next.isEditorial) 3f * dp else 11f * dp
-                                setColor(scanBg)
+                                setColor(next.surfaceVariant)
+                                setStroke((1f * dp).toInt().coerceAtLeast(1), next.outline)
                             }
                             btnBackToFeed.setTextColor(if (next.isEditorial) next.textPrimary else next.accent)
                             btnBackToFeed.background = if (next.isEditorial) null else ThemeStyler.pillDrawable(requireContext(), next, next.accentContainer, next.accent)
@@ -523,7 +522,9 @@ class SiteAnalysisFragment : Fragment() {
         tvSubtitle.visibility = View.GONE
         feedScroll.visibility = View.GONE
         reportHeaderRow.visibility = View.VISIBLE
-        tvReportModeHint.text = "Scanned ${DateUtils.getRelativeTimeSpanString(report.scannedAtMs, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)}"
+        val modeTag = if (report.activeProbeUsed) "ACTIVE PROBE" else "STEALTH"
+        val durTag = if (report.scanDurationMs > 0L) " · ${report.scanDurationMs}ms" else ""
+        tvReportModeHint.text = "$modeTag$durTag · ${DateUtils.getRelativeTimeSpanString(report.scannedAtMs, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)}"
         scanProgress.visibility = View.GONE
         reportScroll.visibility = View.VISIBLE
         reportScroll.scrollTo(0, 0)

@@ -634,8 +634,10 @@ class HomeFragment : Fragment() {
         binding.ivActiveDnsIcon.setColorFilter(dnsIconColor)
         binding.pbBlockRate.progressBackgroundTintList = ColorStateList.valueOf(theme.surfaceVariant)
         binding.tvLatencyStats.setTextColor(if (theme.isLight) 0xFF0284C7.toInt() else 0xFF38BDF8.toInt())
+        val assistBtnColor = if (theme.isLight) 0xFF1D6FA5.toInt() else 0xFF58A6FF.toInt()
+        binding.btnSafeMode10.setTextColor(assistBtnColor)
+        binding.btnWhatBroke.setTextColor(assistBtnColor)
         if (theme.isEditorial) {
-            binding.btnWhatBroke.setTextColor(theme.textSecondary)
             binding.tvBlockedToday.setTextColor(theme.danger)
             binding.tvCacheHitRate.setTextColor(theme.textPrimary)
             binding.tvTotalQueries.setTextColor(theme.textPrimary)

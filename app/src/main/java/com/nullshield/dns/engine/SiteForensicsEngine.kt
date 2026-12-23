@@ -104,6 +104,17 @@ data class SecurityCheckItem(
     val warnOnly: Boolean = false
 )
 
+data class PublicReputationInfo(
+    val trustpilotRating: Double? = null,
+    val trustpilotReviewCount: Int = 0,
+    val trustpilotStatus: String = "UNCHECKED", // VERIFIED, NO_PROFILE, UNAVAILABLE, UNCHECKED
+    val trancoRank: Int? = null,
+    val urlscanVerdict: String = "UNAVAILABLE", // CLEAN, MALICIOUS, NO_SCANS, UNAVAILABLE
+    val urlscanTotalScans: Int = 0,
+    val urlscanMaliciousCount: Int = 0,
+    val urlscanLatencyMs: Long = 0L
+)
+
 data class SiteForensicsReport(
     val scannedAtMs: Long,
     val domain: String,
@@ -166,7 +177,9 @@ data class SiteForensicsReport(
     val htmlHasPasswordForm: Boolean,
     val htmlHasCardForm: Boolean,
     val htmlExfilTargets: List<String>,
-    val diffNotes: List<String> = emptyList()
+    val diffNotes: List<String> = emptyList(),
+    val scanDurationMs: Long = 0L,
+    val reputation: PublicReputationInfo = PublicReputationInfo()
 ) {
     val safetyScore: Int
         get() = (100 - overallScore).coerceIn(0, 100)
@@ -187,6 +200,23 @@ data class SiteForensicsReport(
             redFlags.forEach { appendLine("- [${it.severity.name}] ${it.title}: ${it.detail}") }
             appendLine()
         }
+        appendLine("## Public Reputation & Popularity")
+        val tpTxt = when {
+            reputation.trustpilotRating != null -> "${String.format(Locale.US, "%.1f", reputation.trustpilotRating)} / 5.0 (${reputation.trustpilotReviewCount} reviews)"
+            reputation.trustpilotStatus == "NO_PROFILE" -> "No Trustpilot profile found"
+            else -> "Unavailable (check manually)"
+        }
+        appendLine("- Trustpilot: $tpTxt (https://www.trustpilot.com/review/$rootDomain)")
+        appendLine("- Tranco Global Rank: ${reputation.trancoRank?.let { "#$it Worldwide" } ?: "Unranked (Outside Top 1M)"}")
+        val usTxt = when (reputation.urlscanVerdict) {
+            "MALICIOUS" -> "FLAGGED (${reputation.urlscanMaliciousCount} malicious / ${reputation.urlscanTotalScans} scans)"
+            "CLEAN" -> "CLEAN (0 malicious / ${reputation.urlscanTotalScans} scans)"
+            "NO_SCANS" -> "No public scans yet"
+            else -> "Unavailable"
+        }
+        appendLine("- Community (urlscan.io): $usTxt")
+        appendLine("- Quick Verify: https://www.scamadviser.com/check-website/$rootDomain | https://www.virustotal.com/gui/domain/$rootDomain")
+        appendLine()
         appendLine("## Threat Intelligence")
         threatMatrix.forEach { appendLine("- ${it.engineName}: ${it.status} (${it.latencyMs}ms) ${it.detail}".trim()) }
         if (urlhausTags.isNotEmpty()) appendLine("- URLhaus tags: ${urlhausTags.joinToString(", ")}")
@@ -350,6 +380,17 @@ data class SiteForensicsReport(
                 put("tech", lk.technique); put("hi", lk.highlightedSuspect)
             })
         }
+        o.put("scanDurationMs", scanDurationMs)
+        o.put("reputation", JSONObject().apply {
+            put("tpRating", reputation.trustpilotRating ?: -1.0)
+            put("tpCount", reputation.trustpilotReviewCount)
+            put("tpStatus", reputation.trustpilotStatus)
+            put("trancoRank", reputation.trancoRank ?: -1)
+            put("usVerdict", reputation.urlscanVerdict)
+            put("usTotal", reputation.urlscanTotalScans)
+            put("usMal", reputation.urlscanMaliciousCount)
+            put("usMs", reputation.urlscanLatencyMs)
+        })
         return o
     }
 
@@ -487,7 +528,22 @@ data class SiteForensicsReport(
                 htmlTitleBrandMismatch = o.optString("htmlTitleBrandMismatch"),
                 htmlHasPasswordForm = o.optBoolean("htmlHasPasswordForm"),
                 htmlHasCardForm = o.optBoolean("htmlHasCardForm"),
-                htmlExfilTargets = readStrList(o.optJSONArray("htmlExfilTargets"))
+                htmlExfilTargets = readStrList(o.optJSONArray("htmlExfilTargets")),
+                scanDurationMs = o.optLong("scanDurationMs", 0L),
+                reputation = o.optJSONObject("reputation")?.let { rep ->
+                    val rVal = rep.optDouble("tpRating", -1.0)
+                    val trVal = rep.optInt("trancoRank", -1)
+                    PublicReputationInfo(
+                        trustpilotRating = if (rVal > 0.0) rVal else null,
+                        trustpilotReviewCount = rep.optInt("tpCount", 0),
+                        trustpilotStatus = rep.optString("tpStatus", "UNCHECKED"),
+                        trancoRank = if (trVal > 0) trVal else null,
+                        urlscanVerdict = rep.optString("usVerdict", "UNAVAILABLE"),
+                        urlscanTotalScans = rep.optInt("usTotal", 0),
+                        urlscanMaliciousCount = rep.optInt("usMal", 0),
+                        urlscanLatencyMs = rep.optLong("usMs", 0L)
+                    )
+                } ?: PublicReputationInfo()
             )
         }
     }
@@ -630,6 +686,7 @@ object SiteForensicsEngine {
         activeProbe: Boolean,
         previousReport: SiteForensicsReport? = null
     ): SiteForensicsReport? = coroutineScope {
+        val scanStartMs = System.currentTimeMillis()
         val anatomy = parseUrlAnatomy(rawInput) ?: return@coroutineScope null
         val domain = buildString {
             if (anatomy.subdomain.isNotEmpty()) { append(anatomy.subdomain); append('.') }
@@ -678,6 +735,9 @@ object SiteForensicsEngine {
         val dnsMtaStsDef = async { fetchDnsJson("_mta-sts.$rootDomain", "TXT") }
         val rdapDef = async { fetchJson("https://rdap.org/domain/$rootDomain", acceptDnsJson = false) }
         val crtShDef = async { fetchCrtShInfo(rootDomain) }
+        val trustpilotDef = async { fetchTrustpilotInfo(rootDomain) }
+        val trancoDef = async { fetchTrancoRank(rootDomain) }
+        val urlscanDef = async { fetchUrlscanInfo(rootDomain) }
 
         val dnsA = dnsADef.await()
         val dnsAaaa = dnsAaaaDef.await()
@@ -715,6 +775,20 @@ object SiteForensicsEngine {
         val rdap = rdapDef.await()
         val crtInfo = crtShDef.await()
         val webProbe = activeWebDef?.await()
+        val tpRes = trustpilotDef.await()
+        val trancoRank = trancoDef.await()
+        val usRes = urlscanDef.await()
+
+        val reputation = PublicReputationInfo(
+            trustpilotRating = tpRes.rating,
+            trustpilotReviewCount = tpRes.reviewCount,
+            trustpilotStatus = tpRes.status,
+            trancoRank = trancoRank,
+            urlscanVerdict = usRes.verdict,
+            urlscanTotalScans = usRes.totalScans,
+            urlscanMaliciousCount = usRes.maliciousCount,
+            urlscanLatencyMs = usRes.latencyMs
+        )
 
         val localCheck = ThreatEngineCheck(
             engineName = "NullShield Engine",
@@ -723,7 +797,38 @@ object SiteForensicsEngine {
             latencyMs = (localExplain.elapsedMicros / 1000L),
             detail = localSource.ifBlank { localExplain.reason.name }
         )
-        val threatMatrix = listOf(localCheck, cfCheck, q9Check, urlhausCheck)
+        val urlscanCheck = ThreatEngineCheck(
+            engineName = "urlscan.io Community",
+            status = when (usRes.verdict) {
+                "MALICIOUS" -> "THREAT"
+                "CLEAN" -> "CLEAN"
+                "NO_SCANS" -> "CLEAN"
+                else -> "UNREACHABLE"
+            },
+            isFlagged = usRes.maliciousCount > 0,
+            latencyMs = usRes.latencyMs,
+            detail = when (usRes.verdict) {
+                "MALICIOUS" -> "${usRes.maliciousCount}/${usRes.totalScans} flagged"
+                "CLEAN" -> "${usRes.totalScans} public scans"
+                "NO_SCANS" -> "0 prior scans"
+                else -> "API timeout"
+            }
+        )
+        val heuristicsFlagged = (lookalike != null) || anatomy.isPunycode || anatomy.isIpLiteral ||
+            anatomy.suspiciousKeywords.size >= 2 || entropy >= 3.85
+        val heuristicsCheck = ThreatEngineCheck(
+            engineName = "Local Heuristics",
+            status = if (heuristicsFlagged) "SUSPICIOUS" else "CLEAN",
+            isFlagged = heuristicsFlagged,
+            latencyMs = 1L,
+            detail = when {
+                lookalike != null -> "Lookalike ${lookalike.similarityPercent}%"
+                anatomy.isPunycode -> "IDN / Punycode"
+                anatomy.suspiciousKeywords.isNotEmpty() -> "${anatomy.suspiciousKeywords.size} trigger term(s)"
+                else -> "Entropy ${String.format(Locale.US, "%.2f", entropy)}"
+            }
+        )
+        val threatMatrix = listOf(localCheck, cfCheck, q9Check, urlhausCheck, urlscanCheck, heuristicsCheck)
 
         val dnssecValid = dnsA?.optBoolean("AD", false) == true
         val minTtlSec = extractMinTtl(dnsA)
@@ -962,6 +1067,59 @@ object SiteForensicsEngine {
             }
         }
 
+        // Public Reputation mild scoring adjustments (Trustpilot, Tranco, urlscan.io)
+        if (reputation.urlscanMaliciousCount > 0) {
+            malScore += minOf(35, 14 + reputation.urlscanMaliciousCount * 5)
+            phishScore += minOf(25, 10 + reputation.urlscanMaliciousCount * 4)
+            redFlags.add(
+                RedFlag(
+                    if (reputation.urlscanMaliciousCount >= 3) RiskSeverity.CRITICAL else RiskSeverity.WARN,
+                    "urlscan.io Malicious Reports (${reputation.urlscanMaliciousCount})",
+                    "${reputation.urlscanMaliciousCount} malicious verdict(s) across ${reputation.urlscanTotalScans} public scans",
+                    tabIndex = 0
+                )
+            )
+        }
+        val tpRating = reputation.trustpilotRating
+        if (tpRating != null && reputation.trustpilotReviewCount >= 5) {
+            val fmtTp = String.format(Locale.US, "%.1f", tpRating)
+            when {
+                tpRating < 2.0 -> {
+                    trustPenalty += 18
+                    phishScore += 10
+                    redFlags.add(
+                        RedFlag(
+                            RiskSeverity.WARN,
+                            "Very Low Trustpilot Score ($fmtTp ★)",
+                            "Rated $fmtTp/5 across ${reputation.trustpilotReviewCount} public reviews",
+                            tabIndex = 0
+                        )
+                    )
+                }
+                tpRating < 2.5 -> {
+                    trustPenalty += 10
+                    redFlags.add(
+                        RedFlag(
+                            RiskSeverity.WARN,
+                            "Low Trustpilot Score ($fmtTp ★)",
+                            "Rated $fmtTp/5 across ${reputation.trustpilotReviewCount} public reviews",
+                            tabIndex = 0
+                        )
+                    )
+                }
+                tpRating >= 4.0 && reputation.trustpilotReviewCount >= 25 -> {
+                    trustPenalty = (trustPenalty - 6).coerceAtLeast(0)
+                }
+            }
+        }
+        val trRank = reputation.trancoRank
+        if (trRank != null) {
+            when {
+                trRank <= 10_000 -> trustPenalty = (trustPenalty - 10).coerceAtLeast(0)
+                trRank <= 100_000 -> trustPenalty = (trustPenalty - 5).coerceAtLeast(0)
+            }
+        }
+
         phishScore = phishScore.coerceIn(0, 100)
         malScore = malScore.coerceIn(0, 100)
         trustPenalty = trustPenalty.coerceIn(0, 100)
@@ -1040,7 +1198,9 @@ object SiteForensicsEngine {
             htmlTitleBrandMismatch = webProbe?.htmlTitleBrandMismatch ?: "",
             htmlHasPasswordForm = webProbe?.htmlHasPasswordForm ?: false,
             htmlHasCardForm = webProbe?.htmlHasCardForm ?: false,
-            htmlExfilTargets = webProbe?.htmlExfilTargets ?: emptyList()
+            htmlExfilTargets = webProbe?.htmlExfilTargets ?: emptyList(),
+            scanDurationMs = (System.currentTimeMillis() - scanStartMs).coerceAtLeast(1L),
+            reputation = reputation
         )
         val diffs = if (previousReport != null) computeDiff(previousReport, draft) else emptyList()
         draft.copy(diffNotes = diffs)
@@ -1705,4 +1865,106 @@ object SiteForensicsEngine {
         }
         return ent
     }
+
+    private data class TrustpilotRaw(val rating: Double?, val reviewCount: Int, val status: String)
+    private data class UrlscanRaw(val verdict: String, val totalScans: Int, val maliciousCount: Int, val latencyMs: Long)
+
+    private fun fetchTrustpilotInfo(rootDomain: String): TrustpilotRaw {
+        var conn: HttpURLConnection? = null
+        return try {
+            val encoded = URLEncoder.encode(rootDomain, "UTF-8")
+            conn = (URL("https://www.trustpilot.com/review/$encoded").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 3200
+                readTimeout = 3500
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
+                setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+            }
+            val code = conn.responseCode
+            if (code == 404) return TrustpilotRaw(null, 0, "NO_PROFILE")
+            if (code !in 200..299) return TrustpilotRaw(null, 0, "UNAVAILABLE")
+
+            val html = readBoundedText(conn, 240_000)
+            // Extract JSON-LD aggregateRating values safely
+            val ratingRegex = Regex(""""ratingValue"\s*:\s*"?([0-9]+(?:\.[0-9]+)?)"?""")
+            val countRegex = Regex(""""reviewCount"\s*:\s*"?([0-9]+)"?""")
+            val trustScoreRegex = Regex(""""trustScore"\s*:\s*([0-9]+(?:\.[0-9]+)?)""")
+            val numReviewsRegex = Regex(""""numberOfReviews"\s*:\s*([0-9]+)""")
+
+            val rMatch = ratingRegex.find(html) ?: trustScoreRegex.find(html)
+            val cMatch = countRegex.find(html) ?: numReviewsRegex.find(html)
+            val rating = rMatch?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.takeIf { it in 0.1..5.0 }
+            val count = cMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+
+            if (rating != null) {
+                TrustpilotRaw(rating, count, "VERIFIED")
+            } else if (html.contains("be the first to write a review", ignoreCase = true) ||
+                html.contains("hasn't received any reviews", ignoreCase = true)
+            ) {
+                TrustpilotRaw(null, 0, "NO_PROFILE")
+            } else {
+                TrustpilotRaw(null, 0, "UNAVAILABLE")
+            }
+        } catch (_: Exception) {
+            TrustpilotRaw(null, 0, "UNAVAILABLE")
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
+    }
+
+    private fun fetchTrancoRank(rootDomain: String): Int? {
+        return try {
+            val encoded = URLEncoder.encode(rootDomain, "UTF-8")
+            val json = fetchJson("https://tranco-list.eu/api/ranks/domain/$encoded", acceptDnsJson = false) ?: return null
+            val ranks = json.optJSONArray("ranks") ?: return null
+            if (ranks.length() == 0) return null
+            val latest = ranks.optJSONObject(0) ?: return null
+            val rank = latest.optInt("rank", -1)
+            if (rank > 0) rank else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun fetchUrlscanInfo(rootDomain: String): UrlscanRaw {
+        val t0 = System.currentTimeMillis()
+        var conn: HttpURLConnection? = null
+        return try {
+            val q = URLEncoder.encode("domain:$rootDomain", "UTF-8")
+            conn = (URL("https://urlscan.io/api/v1/search/?q=$q&size=20").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 3500
+                readTimeout = 3500
+                instanceFollowRedirects = true
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "NullShield/3.10")
+            }
+            val code = conn.responseCode
+            val ms = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+            if (code !in 200..299) return UrlscanRaw("UNAVAILABLE", 0, 0, ms)
+            val json = JSONObject(readBoundedText(conn, 180_000))
+            val total = json.optInt("total", 0)
+            val results = json.optJSONArray("results")
+            if (total <= 0 || results == null || results.length() == 0) {
+                return UrlscanRaw("NO_SCANS", 0, 0, ms)
+            }
+            var malCount = 0
+            for (i in 0 until results.length()) {
+                val item = results.optJSONObject(i) ?: continue
+                val verdicts = item.optJSONObject("verdicts")
+                val overall = verdicts?.optJSONObject("overall")
+                val stats = item.optJSONObject("stats")
+                if (overall?.optBoolean("malicious", false) == true || (stats?.optInt("malicious", 0) ?: 0) > 0) {
+                    malCount++
+                }
+            }
+            val verdict = if (malCount > 0) "MALICIOUS" else "CLEAN"
+            UrlscanRaw(verdict, total, malCount, ms)
+        } catch (_: Exception) {
+            UrlscanRaw("UNAVAILABLE", 0, 0, (System.currentTimeMillis() - t0).coerceAtLeast(1L))
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
+    }
+
 }

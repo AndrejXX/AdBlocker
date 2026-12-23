@@ -10,6 +10,8 @@ import android.view.View
 import androidx.core.graphics.ColorUtils
 import com.nullshield.dns.ui.theme.AppThemeCatalog
 import com.nullshield.dns.ui.theme.AppThemeSpec
+import kotlin.math.cos
+import kotlin.math.sin
 
 class RiskGaugeView @JvmOverloads constructor(
     context: Context,
@@ -28,11 +30,19 @@ class RiskGaugeView @JvmOverloads constructor(
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
+    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
     private val scorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     }
-    private val denomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val slashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+    }
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     }
@@ -50,10 +60,9 @@ class RiskGaugeView @JvmOverloads constructor(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val dp = resources.displayMetrics.density
-        val defaultW = (118 * dp).toInt()
-        val defaultH = (86 * dp).toInt()
-        val w = resolveSize(defaultW, widthMeasureSpec)
-        val h = resolveSize(defaultH, heightMeasureSpec)
+        val defaultSize = (110 * dp).toInt()
+        val w = resolveSize(defaultSize, widthMeasureSpec)
+        val h = resolveSize(defaultSize, heightMeasureSpec)
         setMeasuredDimension(w, h)
     }
 
@@ -64,18 +73,15 @@ class RiskGaugeView @JvmOverloads constructor(
         if (w <= 0f || h <= 0f) return
 
         val dp = resources.displayMetrics.density
-        val strokeW = 9.5f * dp
-        val pad = strokeW * 0.7f
-        val diameter = minOf(w - pad * 2f, (h - pad) * 1.62f)
-        val cx = w / 2f
-        val cy = h * 0.74f
-        val r = diameter / 2f
-        arcRect.set(cx - r, cy - r, cx + r, cy + r)
+        val strokeW = 5.5f * dp
+        val outerPad = strokeW * 0.9f
+        val size = minOf(w, h) - outerPad * 2f
+        if (size <= 0f) return
 
-        // Background horseshoe track (220 deg)
-        trackPaint.strokeWidth = strokeW
-        trackPaint.color = ColorUtils.setAlphaComponent(theme.outline, 130)
-        canvas.drawArc(arcRect, 160f, 220f, false, trackPaint)
+        val cx = w / 2f
+        val cy = h / 2f
+        val r = size / 2f
+        arcRect.set(cx - r, cy - r, cx + r, cy + r)
 
         val activeColor = when {
             safetyScore >= 85 -> theme.accent
@@ -84,17 +90,50 @@ class RiskGaugeView @JvmOverloads constructor(
             else -> theme.danger
         }
 
-        val sweep = (220f * (safetyScore.coerceAtLeast(3) / 100f)).coerceAtMost(220f)
+        // Subtle inner radial tick ring (48 ticks)
+        val tickOuter = r - 6.5f * dp
+        val tickInner = r - 11.5f * dp
+        tickPaint.strokeWidth = 1.0f * dp
+        val activeTicks = ((safetyScore / 100f) * 48f).toInt().coerceIn(0, 48)
+        for (i in 0 until 48) {
+            val deg = -90.0 + i * (360.0 / 48.0)
+            val rad = Math.toRadians(deg)
+            val cosA = cos(rad).toFloat()
+            val sinA = sin(rad).toFloat()
+            tickPaint.color = if (i < activeTicks) {
+                ColorUtils.setAlphaComponent(activeColor, 85)
+            } else {
+                ColorUtils.setAlphaComponent(theme.outline, 95)
+            }
+            canvas.drawLine(
+                cx + tickInner * cosA, cy + tickInner * sinA,
+                cx + tickOuter * cosA, cy + tickOuter * sinA,
+                tickPaint
+            )
+        }
+
+        // Full circular track
+        trackPaint.strokeWidth = strokeW
+        trackPaint.color = ColorUtils.setAlphaComponent(theme.outline, 130)
+        canvas.drawArc(arcRect, -90f, 360f, false, trackPaint)
+
+        // Active score arc
+        val sweep = (360f * (safetyScore.coerceAtLeast(2) / 100f)).coerceAtMost(360f)
         arcPaint.strokeWidth = strokeW
         arcPaint.color = activeColor
-        canvas.drawArc(arcRect, 160f, sweep, false, arcPaint)
+        canvas.drawArc(arcRect, -90f, sweep, false, arcPaint)
 
-        scorePaint.textSize = 23f * dp
-        scorePaint.color = activeColor
-        canvas.drawText(safetyScore.toString(), cx, cy - 3f * dp, scorePaint)
+        // Score number + /100 + SAFETY SCORE
+        scorePaint.textSize = 24f * dp
+        scorePaint.color = theme.textPrimary
+        canvas.drawText(safetyScore.toString(), cx, cy + 2f * dp, scorePaint)
 
-        denomPaint.textSize = 8.5f * dp
-        denomPaint.color = theme.textTertiary
-        canvas.drawText("SAFETY /100", cx, cy + 12f * dp, denomPaint)
+        slashPaint.textSize = 9.5f * dp
+        slashPaint.color = theme.textSecondary
+        canvas.drawText("/100", cx, cy + 14.5f * dp, slashPaint)
+
+        labelPaint.textSize = 6.8f * dp
+        labelPaint.color = theme.textTertiary
+        canvas.drawText("SAFETY SCORE", cx, cy + 24.5f * dp, labelPaint)
     }
 }
