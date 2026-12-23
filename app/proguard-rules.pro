@@ -31,3 +31,6 @@
 
 # Preserve ViewBinding classes
 -keep class com.nullshield.dns.databinding.** { *; }
+
+# Keep engine class/member names readable in crash reports without disabling R8 optimization
+-keepnames class com.nullshield.dns.engine.** { *; }

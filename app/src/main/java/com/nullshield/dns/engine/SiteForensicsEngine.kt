@@ -6,6 +6,7 @@ import com.nullshield.dns.data.DnsAction
 import com.nullshield.dns.data.DnsProtocol
 import com.nullshield.dns.data.UpstreamPreset
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import org.json.JSONArray
 import org.json.JSONObject
@@ -680,30 +681,113 @@ object SiteForensicsEngine {
         return diffs
     }
 
-    suspend fun analyze(
+    private data class CoreDnsRaw(
+        val dnsA: JSONObject?,
+        val dnsAaaa: JSONObject?,
+        val dnsNs: JSONObject?,
+        val dnsCaa: JSONObject?
+    )
+
+    private data class MailDnsRaw(
+        val dnsMx: JSONObject?,
+        val dnsTxt: JSONObject?,
+        val dnsDmarc: JSONObject?,
+        val dnsMtaSts: JSONObject?
+    )
+
+    private data class ThreatRawBundle(
+        val cfRaw: RawDnsThreatProbe,
+        val q9Raw: RawDnsThreatProbe,
+        val urlhausPair: Pair<ThreatEngineCheck, List<String>>
+    )
+
+    private data class WhoisCertsRaw(
+        val rdap: JSONObject?,
+        val crtInfo: CrtShResult
+    )
+
+    private data class ReputationRawBundle(
+        val tpRes: TrustpilotRaw,
+        val trancoRank: Int?,
+        val usRes: UrlscanRaw
+    )
+
+    private data class ParsedDnsInfo(
+        val aRecords: List<String>,
+        val aaaaRecords: List<String>,
+        val cnameChain: List<String>,
+        val mxRecords: List<String>,
+        val nsRecords: List<String>,
+        val txtRecords: List<String>,
+        val caaRecords: List<String>,
+        val domainExists: Boolean,
+        val dnssecValid: Boolean,
+        val minTtlSec: Int,
+        val cnameCloaked: Boolean,
+        val hasMail: Boolean,
+        val spfPassed: Boolean,
+        val spfSummary: String,
+        val dmarcPolicy: String,
+        val dmarcPassed: Boolean,
+        val dnsChecks: List<SecurityCheckItem>,
+        val dnsGrade: String
+    )
+
+    private data class RdapParsedInfo(
+        val created: String,
+        val updated: String,
+        val expires: String,
+        val ageDays: Long?,
+        val registrar: String,
+        val statuses: List<String>
+    )
+
+    private data class RiskAssessment(
+        val phishScore: Int,
+        val malScore: Int,
+        val trustPenalty: Int,
+        val overallScore: Int,
+        val riskTier: RiskTier,
+        val sortedFlags: List<RedFlag>
+    )
+
+    private fun buildCanonicalDomain(anatomy: UrlAnatomy): String = buildString {
+        if (anatomy.subdomain.isNotEmpty()) { append(anatomy.subdomain); append('.') }
+        append(anatomy.rootLabel)
+        if (anatomy.tld.isNotEmpty()) { append('.'); append(anatomy.tld) }
+    }.lowercase(Locale.ROOT)
+
+    private suspend fun fetchCoreDnsRecords(domain: String, rootDomain: String): CoreDnsRaw = coroutineScope {
+        val aDef = async { fetchDnsJson(domain, "A") }
+        val aaaaDef = async { fetchDnsJson(domain, "AAAA") }
+        val nsDef = async { fetchDnsJson(rootDomain, "NS") }
+        val caaDef = async { fetchDnsJson(rootDomain, "CAA") }
+        CoreDnsRaw(
+            dnsA = aDef.await(),
+            dnsAaaa = aaaaDef.await(),
+            dnsNs = nsDef.await(),
+            dnsCaa = caaDef.await()
+        )
+    }
+
+    private suspend fun fetchMailDnsRecords(rootDomain: String): MailDnsRaw = coroutineScope {
+        val mxDef = async { fetchDnsJson(rootDomain, "MX") }
+        val txtDef = async { fetchDnsJson(rootDomain, "TXT") }
+        val dmarcDef = async { fetchDnsJson("_dmarc.$rootDomain", "TXT") }
+        val mtaStsDef = async { fetchDnsJson("_mta-sts.$rootDomain", "TXT") }
+        MailDnsRaw(
+            dnsMx = mxDef.await(),
+            dnsTxt = txtDef.await(),
+            dnsDmarc = dmarcDef.await(),
+            dnsMtaSts = mtaStsDef.await()
+        )
+    }
+
+    private suspend fun fetchThreatRaw(
         app: NullShieldApp,
-        rawInput: String,
-        activeProbe: Boolean,
-        previousReport: SiteForensicsReport? = null
-    ): SiteForensicsReport? = coroutineScope {
-        val scanStartMs = System.currentTimeMillis()
-        val anatomy = parseUrlAnatomy(rawInput) ?: return@coroutineScope null
-        val domain = buildString {
-            if (anatomy.subdomain.isNotEmpty()) { append(anatomy.subdomain); append('.') }
-            append(anatomy.rootLabel)
-            if (anatomy.tld.isNotEmpty()) { append('.'); append(anatomy.tld) }
-        }.lowercase(Locale.ROOT)
-        val rootDomain = DomainEngine.extractRootDomain(domain).ifBlank { domain }
-
-        val localExplain = app.domainEngine.explain(domain)
-        val localSource = if (localExplain.action == DnsAction.BLOCKED) {
-            app.domainEngine.findMatchingSourceName(domain, app.configStore.current.sources).orEmpty()
-        } else ""
-
-        val entropy = computeEntropy(rootDomain.substringBefore('.'))
-        val lookalike = detectLookalike(domain, rootDomain)
-
-        // Parallel passive OSINT & DNS queries (always 0 packets to target server!)
+        domain: String,
+        rootDomain: String
+    ): ThreatRawBundle = coroutineScope {
         val cfDef = async {
             probeDnsThreatRaw(
                 domain = domain,
@@ -725,113 +809,59 @@ object SiteForensicsEngine {
             )
         }
         val urlhausDef = async { checkUrlhausWithFallback(app, domain, rootDomain) }
-        val dnsADef = async { fetchDnsJson(domain, "A") }
-        val dnsAaaaDef = async { fetchDnsJson(domain, "AAAA") }
-        val dnsMxDef = async { fetchDnsJson(rootDomain, "MX") }
-        val dnsNsDef = async { fetchDnsJson(rootDomain, "NS") }
-        val dnsTxtDef = async { fetchDnsJson(rootDomain, "TXT") }
-        val dnsCaaDef = async { fetchDnsJson(rootDomain, "CAA") }
-        val dnsDmarcDef = async { fetchDnsJson("_dmarc.$rootDomain", "TXT") }
-        val dnsMtaStsDef = async { fetchDnsJson("_mta-sts.$rootDomain", "TXT") }
+        ThreatRawBundle(
+            cfRaw = cfDef.await(),
+            q9Raw = q9Def.await(),
+            urlhausPair = urlhausDef.await()
+        )
+    }
+
+    private suspend fun fetchWhoisCerts(rootDomain: String): WhoisCertsRaw = coroutineScope {
         val rdapDef = async { fetchJson("https://rdap.org/domain/$rootDomain", acceptDnsJson = false) }
-        val crtShDef = async { fetchCrtShInfo(rootDomain) }
-        val trustpilotDef = async { fetchTrustpilotInfo(rootDomain) }
+        val crtDef = async { fetchCrtShInfo(rootDomain) }
+        WhoisCertsRaw(rdap = rdapDef.await(), crtInfo = crtDef.await())
+    }
+
+    private suspend fun fetchReputationRaw(rootDomain: String): ReputationRawBundle = coroutineScope {
+        val tpDef = async { fetchTrustpilotInfo(rootDomain) }
         val trancoDef = async { fetchTrancoRank(rootDomain) }
-        val urlscanDef = async { fetchUrlscanInfo(rootDomain) }
+        val usDef = async { fetchUrlscanInfo(rootDomain) }
+        ReputationRawBundle(
+            tpRes = tpDef.await(),
+            trancoRank = trancoDef.await(),
+            usRes = usDef.await()
+        )
+    }
 
-        val dnsA = dnsADef.await()
-        val dnsAaaa = dnsAaaaDef.await()
-        val dnsMx = dnsMxDef.await()
-        val dnsNs = dnsNsDef.await()
-        val dnsTxt = dnsTxtDef.await()
-        val dnsCaa = dnsCaaDef.await()
-        val dnsDmarc = dnsDmarcDef.await()
-        val dnsMtaSts = dnsMtaStsDef.await()
+    private suspend fun fetchIpClusters(
+        domain: String,
+        aRecords: List<String>,
+        aaaaRecords: List<String>
+    ): List<IpClusterInfo> = coroutineScope {
+        val uniqueIps = (aRecords + aaaaRecords).ifEmpty {
+            runCatching { listOfNotNull(InetAddress.getByName(domain).hostAddress) }.getOrDefault(emptyList())
+        }.distinct().take(3)
+        uniqueIps.map { ip -> async { inspectIp(ip) } }.awaitAll()
+    }
 
-        val aRecords = extractAnswers(dnsA, setOf(1))
-        val aaaaRecords = extractAnswers(dnsAaaa, setOf(28))
-        val cnameChain = (extractAnswers(dnsA, setOf(5)) + extractAnswers(dnsAaaa, setOf(5))).distinct()
-        val mxRecords = extractAnswers(dnsMx, setOf(15)).take(5)
-        val nsRecords = extractAnswers(dnsNs, setOf(2)).take(5)
-        val txtRecords = extractAnswers(dnsTxt, setOf(16)).take(6)
-        val caaRecords = extractAnswers(dnsCaa, setOf(257)).take(4)
-        val dmarcRecords = extractAnswers(dnsDmarc, setOf(16))
-        val mtaStsRecords = extractAnswers(dnsMtaSts, setOf(16))
+    private fun parseDnsAndMail(
+        app: NullShieldApp,
+        core: CoreDnsRaw,
+        mail: MailDnsRaw
+    ): ParsedDnsInfo {
+        val aRecords = extractAnswers(core.dnsA, setOf(1))
+        val aaaaRecords = extractAnswers(core.dnsAaaa, setOf(28))
+        val cnameChain = (extractAnswers(core.dnsA, setOf(5)) + extractAnswers(core.dnsAaaa, setOf(5))).distinct()
+        val mxRecords = extractAnswers(mail.dnsMx, setOf(15)).take(5)
+        val nsRecords = extractAnswers(core.dnsNs, setOf(2)).take(5)
+        val txtRecords = extractAnswers(mail.dnsTxt, setOf(16)).take(6)
+        val caaRecords = extractAnswers(core.dnsCaa, setOf(257)).take(4)
+        val dmarcRecords = extractAnswers(mail.dnsDmarc, setOf(16))
+        val mtaStsRecords = extractAnswers(mail.dnsMtaSts, setOf(16))
 
         val domainExists = aRecords.isNotEmpty() || aaaaRecords.isNotEmpty() || cnameChain.isNotEmpty() || nsRecords.isNotEmpty()
-        val isCdnHintByName = CDN_HOST_HINTS.any { h -> domain.contains(h) || rootDomain.contains(h) }
-
-        // Optional Active Probe (ONLY when user enabled Active mode!)
-        val activeWebDef = if (activeProbe) async { runActiveWebProbe(app, rawInput, domain, rootDomain, isCdnHintByName) } else null
-
-        val cfCheck = finalizeDnsThreatCheck(cfDef.await(), domainExists)
-        val q9Check = finalizeDnsThreatCheck(q9Def.await(), domainExists)
-        val (rawUrlhausCheck, urlhausTags) = urlhausDef.await()
-        val urlhausCheck = if (rawUrlhausCheck.status == "NX_CANDIDATE") {
-            if (domainExists) rawUrlhausCheck.copy(status = "THREAT", isFlagged = true)
-            else rawUrlhausCheck.copy(status = "CLEAN", isFlagged = false)
-        } else rawUrlhausCheck
-
-        val rdap = rdapDef.await()
-        val crtInfo = crtShDef.await()
-        val webProbe = activeWebDef?.await()
-        val tpRes = trustpilotDef.await()
-        val trancoRank = trancoDef.await()
-        val usRes = urlscanDef.await()
-
-        val reputation = PublicReputationInfo(
-            trustpilotRating = tpRes.rating,
-            trustpilotReviewCount = tpRes.reviewCount,
-            trustpilotStatus = tpRes.status,
-            trancoRank = trancoRank,
-            urlscanVerdict = usRes.verdict,
-            urlscanTotalScans = usRes.totalScans,
-            urlscanMaliciousCount = usRes.maliciousCount,
-            urlscanLatencyMs = usRes.latencyMs
-        )
-
-        val localCheck = ThreatEngineCheck(
-            engineName = "NullShield Engine",
-            status = localExplain.action.name,
-            isFlagged = localExplain.action == DnsAction.BLOCKED,
-            latencyMs = (localExplain.elapsedMicros / 1000L),
-            detail = localSource.ifBlank { localExplain.reason.name }
-        )
-        val urlscanCheck = ThreatEngineCheck(
-            engineName = "urlscan.io Community",
-            status = when (usRes.verdict) {
-                "MALICIOUS" -> "THREAT"
-                "CLEAN" -> "CLEAN"
-                "NO_SCANS" -> "CLEAN"
-                else -> "UNREACHABLE"
-            },
-            isFlagged = usRes.maliciousCount > 0,
-            latencyMs = usRes.latencyMs,
-            detail = when (usRes.verdict) {
-                "MALICIOUS" -> "${usRes.maliciousCount}/${usRes.totalScans} flagged"
-                "CLEAN" -> "${usRes.totalScans} public scans"
-                "NO_SCANS" -> "0 prior scans"
-                else -> "API timeout"
-            }
-        )
-        val heuristicsFlagged = (lookalike != null) || anatomy.isPunycode || anatomy.isIpLiteral ||
-            anatomy.suspiciousKeywords.size >= 2 || entropy >= 3.85
-        val heuristicsCheck = ThreatEngineCheck(
-            engineName = "Local Heuristics",
-            status = if (heuristicsFlagged) "SUSPICIOUS" else "CLEAN",
-            isFlagged = heuristicsFlagged,
-            latencyMs = 1L,
-            detail = when {
-                lookalike != null -> "Lookalike ${lookalike.similarityPercent}%"
-                anatomy.isPunycode -> "IDN / Punycode"
-                anatomy.suspiciousKeywords.isNotEmpty() -> "${anatomy.suspiciousKeywords.size} trigger term(s)"
-                else -> "Entropy ${String.format(Locale.US, "%.2f", entropy)}"
-            }
-        )
-        val threatMatrix = listOf(localCheck, cfCheck, q9Check, urlhausCheck, urlscanCheck, heuristicsCheck)
-
-        val dnssecValid = dnsA?.optBoolean("AD", false) == true
-        val minTtlSec = extractMinTtl(dnsA)
+        val dnssecValid = core.dnsA?.optBoolean("AD", false) == true
+        val minTtlSec = extractMinTtl(core.dnsA)
         val cnameCloaked = cnameChain.any { app.domainEngine.evaluate(it).action == DnsAction.BLOCKED }
 
         val hasMail = mxRecords.isNotEmpty()
@@ -873,21 +903,37 @@ object SiteForensicsEngine {
             (if (dnssecValid) 20 else 0) + (if (spfPassed) 25 else 0) + (if (dmarcPassed) 25 else 0) +
                 (if (caaRecords.isNotEmpty()) 15 else 0) + (if (hasMtaSts) 15 else 0)
         }
-        val dnsGrade = scoreToGrade(dnsPts)
 
-        // IP Clustering (up to 3 IPs in parallel)
-        val uniqueIps = (aRecords + aaaaRecords).ifEmpty {
-            runCatching { listOfNotNull(InetAddress.getByName(domain).hostAddress) }.getOrDefault(emptyList())
-        }.distinct().take(3)
-        val ipClusters = uniqueIps.map { ip -> async { inspectIp(ip) } }.map { it.await() }
+        return ParsedDnsInfo(
+            aRecords = aRecords,
+            aaaaRecords = aaaaRecords,
+            cnameChain = cnameChain,
+            mxRecords = mxRecords,
+            nsRecords = nsRecords,
+            txtRecords = txtRecords,
+            caaRecords = caaRecords,
+            domainExists = domainExists,
+            dnssecValid = dnssecValid,
+            minTtlSec = minTtlSec,
+            cnameCloaked = cnameCloaked,
+            hasMail = hasMail,
+            spfPassed = spfPassed,
+            spfSummary = spfSummary,
+            dmarcPolicy = dmarcPolicy,
+            dmarcPassed = dmarcPassed,
+            dnsChecks = dnsChecks,
+            dnsGrade = scoreToGrade(dnsPts)
+        )
+    }
 
-        // RDAP Parsing
+    private fun parseRdap(rdap: JSONObject?): RdapParsedInfo {
         var rdapCreated = ""
         var rdapUpdated = ""
         var rdapExpires = ""
         var domainAgeDays: Long? = null
         var rdapRegistrar = ""
         val rdapStatuses = mutableListOf<String>()
+
         rdap?.optJSONArray("status")?.let { arr ->
             for (i in 0 until minOf(arr.length(), 6)) rdapStatuses.add(arr.optString(i))
         }
@@ -926,8 +972,72 @@ object SiteForensicsEngine {
                 }
             }
         }
+        return RdapParsedInfo(rdapCreated, rdapUpdated, rdapExpires, domainAgeDays, rdapRegistrar, rdapStatuses)
+    }
 
-        // Scoring + Red Flags Engine
+    private fun buildThreatMatrix(
+        localCheck: ThreatEngineCheck,
+        cfCheck: ThreatEngineCheck,
+        q9Check: ThreatEngineCheck,
+        urlhausCheck: ThreatEngineCheck,
+        usRes: UrlscanRaw,
+        anatomy: UrlAnatomy,
+        lookalike: LookalikeMatch?,
+        entropy: Double
+    ): List<ThreatEngineCheck> {
+        val urlscanCheck = ThreatEngineCheck(
+            engineName = "urlscan.io Community",
+            status = when (usRes.verdict) {
+                "MALICIOUS" -> "THREAT"
+                "CLEAN" -> "CLEAN"
+                "NO_SCANS" -> "CLEAN"
+                else -> "UNREACHABLE"
+            },
+            isFlagged = usRes.maliciousCount > 0,
+            latencyMs = usRes.latencyMs,
+            detail = when (usRes.verdict) {
+                "MALICIOUS" -> "${usRes.maliciousCount}/${usRes.totalScans} flagged"
+                "CLEAN" -> "${usRes.totalScans} public scans"
+                "NO_SCANS" -> "0 prior scans"
+                else -> "API timeout"
+            }
+        )
+        val heuristicsFlagged = (lookalike != null) || anatomy.isPunycode || anatomy.isIpLiteral ||
+            anatomy.suspiciousKeywords.size >= 2 || entropy >= 3.85
+        val heuristicsCheck = ThreatEngineCheck(
+            engineName = "Local Heuristics",
+            status = if (heuristicsFlagged) "SUSPICIOUS" else "CLEAN",
+            isFlagged = heuristicsFlagged,
+            latencyMs = 1L,
+            detail = when {
+                lookalike != null -> "Lookalike ${lookalike.similarityPercent}%"
+                anatomy.isPunycode -> "IDN / Punycode"
+                anatomy.suspiciousKeywords.isNotEmpty() -> "${anatomy.suspiciousKeywords.size} trigger term(s)"
+                else -> "Entropy ${String.format(Locale.US, "%.2f", entropy)}"
+            }
+        )
+        return listOf(localCheck, cfCheck, q9Check, urlhausCheck, urlscanCheck, heuristicsCheck)
+    }
+
+    private fun computeRiskAssessment(
+        domain: String,
+        rootDomain: String,
+        anatomy: UrlAnatomy,
+        lookalike: LookalikeMatch?,
+        entropy: Double,
+        isCdnHintByName: Boolean,
+        localCheck: ThreatEngineCheck,
+        cfCheck: ThreatEngineCheck,
+        q9Check: ThreatEngineCheck,
+        urlhausCheck: ThreatEngineCheck,
+        urlhausTags: List<String>,
+        parsedDns: ParsedDnsInfo,
+        rdapInfo: RdapParsedInfo,
+        crtInfo: CrtShResult,
+        ipClusters: List<IpClusterInfo>,
+        reputation: PublicReputationInfo,
+        webProbe: ActiveWebProbeResult?
+    ): RiskAssessment {
         val redFlags = mutableListOf<RedFlag>()
         var phishScore = 0
         var malScore = 0
@@ -973,7 +1083,6 @@ object SiteForensicsEngine {
             redFlags.add(RedFlag(RiskSeverity.WARN, "High-Abuse TLD (.${anatomy.tld})", "Extension heavily abused in disposable scam & phishing campaigns", tabIndex = 3))
         }
 
-        // Malware & Threat Matrix scoring
         if (localCheck.isFlagged) {
             malScore += 45
             redFlags.add(RedFlag(RiskSeverity.CRITICAL, "Blocked by NullShield Local Engine", localCheck.detail, tabIndex = 0))
@@ -994,7 +1103,7 @@ object SiteForensicsEngine {
             malScore += 20
             redFlags.add(RedFlag(RiskSeverity.WARN, "High Domain Entropy (${String.format(Locale.US, "%.2f", entropy)})", "Randomly generated label pattern typical of DGA / C2 malware", tabIndex = 1))
         }
-        if (cnameCloaked) {
+        if (parsedDns.cnameCloaked) {
             malScore += 25
             redFlags.add(RedFlag(RiskSeverity.WARN, "CNAME Cloaking Detected", "Disguised tracker hidden behind CNAME chain", tabIndex = 2))
         }
@@ -1003,21 +1112,20 @@ object SiteForensicsEngine {
             redFlags.add(RedFlag(RiskSeverity.CRITICAL, "DNS Rebinding / Private IP", "External hostname resolves to private LAN or loopback IP", tabIndex = 3))
         }
 
-        // Trust & Infrastructure scoring
-        val effectiveAgeDays = domainAgeDays ?: crtInfo.firstCertAgeDays
+        val effectiveAgeDays = rdapInfo.ageDays ?: crtInfo.firstCertAgeDays
         if (effectiveAgeDays != null && effectiveAgeDays < 30L) {
             phishScore += 30
             trustPenalty += 35
-            val srcNote = if (domainAgeDays != null) "Registered ${domainAgeDays}d ago" else "First SSL cert ${effectiveAgeDays}d ago (crt.sh)"
+            val srcNote = if (rdapInfo.ageDays != null) "Registered ${rdapInfo.ageDays}d ago" else "First SSL cert ${effectiveAgeDays}d ago (crt.sh)"
             redFlags.add(RedFlag(RiskSeverity.CRITICAL, "FRESH DOMAIN (<30 days)", "$srcNote — #1 indicator of phishing/scam kits", tabIndex = 3))
         } else if (effectiveAgeDays != null && effectiveAgeDays < 180L) {
             trustPenalty += 15
             redFlags.add(RedFlag(RiskSeverity.INFO, "Relatively New Domain (${effectiveAgeDays}d)", "Registered less than 6 months ago", tabIndex = 3))
         }
-        if (rdapStatuses.any { it.contains("Hold", ignoreCase = true) }) {
+        if (rdapInfo.statuses.any { it.contains("Hold", ignoreCase = true) }) {
             trustPenalty += 40
             malScore += 25
-            redFlags.add(RedFlag(RiskSeverity.CRITICAL, "RDAP Domain Hold / Suspended", "Status: ${rdapStatuses.joinToString(", ")}", tabIndex = 3))
+            redFlags.add(RedFlag(RiskSeverity.CRITICAL, "RDAP Domain Hold / Suspended", "Status: ${rdapInfo.statuses.joinToString(", ")}", tabIndex = 3))
         }
         val isCdnOrAssetHost = isCdnHintByName ||
             ipClusters.any { it.infraType == "CDN" } ||
@@ -1027,19 +1135,18 @@ object SiteForensicsEngine {
             effectiveAgeDays == null || effectiveAgeDays < 180L ||
                 lookalike != null || localCheck.isFlagged || cfCheck.isFlagged || q9Check.isFlagged || urlhausCheck.isFlagged
             )
-        if (minTtlSec in 1..60 && isSuspiciousForFastFlux) {
+        if (parsedDns.minTtlSec in 1..60 && isSuspiciousForFastFlux) {
             trustPenalty += 15
-            redFlags.add(RedFlag(RiskSeverity.WARN, "Fast-Flux Low TTL (${minTtlSec}s)", "Ultra-short DNS TTL on young/untrusted host often used to evade takedowns", tabIndex = 2))
+            redFlags.add(RedFlag(RiskSeverity.WARN, "Fast-Flux Low TTL (${parsedDns.minTtlSec}s)", "Ultra-short DNS TTL on young/untrusted host often used to evade takedowns", tabIndex = 2))
         }
-        if (!dnssecValid) trustPenalty += 5
-        if (hasMail && !spfPassed) trustPenalty += 15
-        if (hasMail && !dmarcPassed) trustPenalty += 15
+        if (!parsedDns.dnssecValid) trustPenalty += 5
+        if (parsedDns.hasMail && !parsedDns.spfPassed) trustPenalty += 15
+        if (parsedDns.hasMail && !parsedDns.dmarcPassed) trustPenalty += 15
         if (ipClusters.any { it.isProxyOrVpn }) {
             trustPenalty += 20
             redFlags.add(RedFlag(RiskSeverity.WARN, "Proxy / VPN / Anonymized Host", "Server IP flagged as proxy/VPN/Tor exit", tabIndex = 3))
         }
 
-        // Active Web Probe findings
         if (webProbe != null) {
             if (webProbe.htmlTitleBrandMismatch.isNotBlank()) {
                 phishScore += 45
@@ -1067,7 +1174,6 @@ object SiteForensicsEngine {
             }
         }
 
-        // Public Reputation mild scoring adjustments (Trustpilot, Tranco, urlscan.io)
         if (reputation.urlscanMaliciousCount > 0) {
             malScore += minOf(35, 14 + reputation.urlscanMaliciousCount * 5)
             phishScore += minOf(25, 10 + reputation.urlscanMaliciousCount * 4)
@@ -1124,7 +1230,6 @@ object SiteForensicsEngine {
         malScore = malScore.coerceIn(0, 100)
         trustPenalty = trustPenalty.coerceIn(0, 100)
 
-        // Overall weighted risk score (dominated by highest severe threat so phishing/malware isn't diluted)
         val peak = maxOf(phishScore, malScore)
         val overall = maxOf(peak, ((phishScore * 0.45) + (malScore * 0.40) + (trustPenalty * 0.15)).toInt()).coerceIn(0, 100)
         val riskTier = when {
@@ -1135,19 +1240,109 @@ object SiteForensicsEngine {
             else -> RiskTier.SAFE
         }
 
-        val sortedFlags = redFlags.sortedBy { it.severity.ordinal }
+        return RiskAssessment(
+            phishScore = phishScore,
+            malScore = malScore,
+            trustPenalty = trustPenalty,
+            overallScore = overall,
+            riskTier = riskTier,
+            sortedFlags = redFlags.sortedBy { it.severity.ordinal }
+        )
+    }
 
-        val draft = SiteForensicsReport(
+    private fun assembleReport(
+        app: NullShieldApp,
+        scanStartMs: Long,
+        activeProbe: Boolean,
+        anatomy: UrlAnatomy,
+        domain: String,
+        rootDomain: String,
+        isCdnHintByName: Boolean,
+        parsedDns: ParsedDnsInfo,
+        threatRaw: ThreatRawBundle,
+        whoisRaw: WhoisCertsRaw,
+        repRaw: ReputationRawBundle,
+        ipClusters: List<IpClusterInfo>,
+        webProbe: ActiveWebProbeResult?
+    ): SiteForensicsReport {
+        val localExplain = app.domainEngine.explain(domain)
+        val localSource = if (localExplain.action == DnsAction.BLOCKED) {
+            app.domainEngine.findMatchingSourceName(domain, app.configStore.current.sources).orEmpty()
+        } else ""
+
+        val entropy = computeEntropy(rootDomain.substringBefore('.'))
+        val lookalike = detectLookalike(domain, rootDomain)
+
+        val cfCheck = finalizeDnsThreatCheck(threatRaw.cfRaw, parsedDns.domainExists)
+        val q9Check = finalizeDnsThreatCheck(threatRaw.q9Raw, parsedDns.domainExists)
+        val (rawUrlhausCheck, urlhausTags) = threatRaw.urlhausPair
+        val urlhausCheck = if (rawUrlhausCheck.status == "NX_CANDIDATE") {
+            if (parsedDns.domainExists) rawUrlhausCheck.copy(status = "THREAT", isFlagged = true)
+            else rawUrlhausCheck.copy(status = "CLEAN", isFlagged = false)
+        } else rawUrlhausCheck
+
+        val reputation = PublicReputationInfo(
+            trustpilotRating = repRaw.tpRes.rating,
+            trustpilotReviewCount = repRaw.tpRes.reviewCount,
+            trustpilotStatus = repRaw.tpRes.status,
+            trancoRank = repRaw.trancoRank,
+            urlscanVerdict = repRaw.usRes.verdict,
+            urlscanTotalScans = repRaw.usRes.totalScans,
+            urlscanMaliciousCount = repRaw.usRes.maliciousCount,
+            urlscanLatencyMs = repRaw.usRes.latencyMs
+        )
+
+        val localCheck = ThreatEngineCheck(
+            engineName = "NullShield Engine",
+            status = localExplain.action.name,
+            isFlagged = localExplain.action == DnsAction.BLOCKED,
+            latencyMs = (localExplain.elapsedMicros / 1000L),
+            detail = localSource.ifBlank { localExplain.reason.name }
+        )
+
+        val threatMatrix = buildThreatMatrix(
+            localCheck = localCheck,
+            cfCheck = cfCheck,
+            q9Check = q9Check,
+            urlhausCheck = urlhausCheck,
+            usRes = repRaw.usRes,
+            anatomy = anatomy,
+            lookalike = lookalike,
+            entropy = entropy
+        )
+
+        val rdapInfo = parseRdap(whoisRaw.rdap)
+        val risk = computeRiskAssessment(
+            domain = domain,
+            rootDomain = rootDomain,
+            anatomy = anatomy,
+            lookalike = lookalike,
+            entropy = entropy,
+            isCdnHintByName = isCdnHintByName,
+            localCheck = localCheck,
+            cfCheck = cfCheck,
+            q9Check = q9Check,
+            urlhausCheck = urlhausCheck,
+            urlhausTags = urlhausTags,
+            parsedDns = parsedDns,
+            rdapInfo = rdapInfo,
+            crtInfo = whoisRaw.crtInfo,
+            ipClusters = ipClusters,
+            reputation = reputation,
+            webProbe = webProbe
+        )
+
+        return SiteForensicsReport(
             scannedAtMs = System.currentTimeMillis(),
             domain = domain,
             rootDomain = rootDomain,
             activeProbeUsed = activeProbe,
-            overallScore = overall,
-            riskTier = riskTier,
-            phishingScore = phishScore,
-            malwareScore = malScore,
-            trustInfraScore = trustPenalty,
-            redFlags = sortedFlags,
+            overallScore = risk.overallScore,
+            riskTier = risk.riskTier,
+            phishingScore = risk.phishScore,
+            malwareScore = risk.malScore,
+            trustInfraScore = risk.trustPenalty,
+            redFlags = risk.sortedFlags,
             anatomy = anatomy,
             lookalike = lookalike,
             entropy = entropy,
@@ -1157,29 +1352,29 @@ object SiteForensicsEngine {
             localLatencyMicros = localExplain.elapsedMicros,
             threatMatrix = threatMatrix,
             urlhausTags = urlhausTags,
-            dnsGrade = dnsGrade,
-            dnsChecks = dnsChecks,
-            aRecords = aRecords,
-            aaaaRecords = aaaaRecords,
-            cnameChain = cnameChain,
-            cnameCloaked = cnameCloaked,
-            mxRecords = mxRecords,
-            nsRecords = nsRecords,
-            caaRecords = caaRecords,
-            txtRecords = txtRecords,
-            minTtlSec = minTtlSec,
-            dnssecValid = dnssecValid,
-            spfSummary = spfSummary,
-            dmarcSummary = dmarcPolicy,
-            rdapCreated = rdapCreated,
-            rdapUpdated = rdapUpdated,
-            rdapExpires = rdapExpires,
-            domainAgeDays = domainAgeDays,
-            rdapRegistrar = rdapRegistrar,
-            rdapStatuses = rdapStatuses,
-            crtShFirstCertDate = crtInfo.firstCertDate,
-            crtShCertCount = crtInfo.certCount,
-            crtShSubdomains = crtInfo.subdomains,
+            dnsGrade = parsedDns.dnsGrade,
+            dnsChecks = parsedDns.dnsChecks,
+            aRecords = parsedDns.aRecords,
+            aaaaRecords = parsedDns.aaaaRecords,
+            cnameChain = parsedDns.cnameChain,
+            cnameCloaked = parsedDns.cnameCloaked,
+            mxRecords = parsedDns.mxRecords,
+            nsRecords = parsedDns.nsRecords,
+            caaRecords = parsedDns.caaRecords,
+            txtRecords = parsedDns.txtRecords,
+            minTtlSec = parsedDns.minTtlSec,
+            dnssecValid = parsedDns.dnssecValid,
+            spfSummary = parsedDns.spfSummary,
+            dmarcSummary = parsedDns.dmarcPolicy,
+            rdapCreated = rdapInfo.created,
+            rdapUpdated = rdapInfo.updated,
+            rdapExpires = rdapInfo.expires,
+            domainAgeDays = rdapInfo.ageDays,
+            rdapRegistrar = rdapInfo.registrar,
+            rdapStatuses = rdapInfo.statuses,
+            crtShFirstCertDate = whoisRaw.crtInfo.firstCertDate,
+            crtShCertCount = whoisRaw.crtInfo.certCount,
+            crtShSubdomains = whoisRaw.crtInfo.subdomains,
             ipClusters = ipClusters,
             webGrade = webProbe?.webGrade ?: "STEALTH",
             webHeaderChecks = webProbe?.headerChecks ?: emptyList(),
@@ -1201,6 +1396,55 @@ object SiteForensicsEngine {
             htmlExfilTargets = webProbe?.htmlExfilTargets ?: emptyList(),
             scanDurationMs = (System.currentTimeMillis() - scanStartMs).coerceAtLeast(1L),
             reputation = reputation
+        )
+    }
+
+    suspend fun analyze(
+        app: NullShieldApp,
+        rawInput: String,
+        activeProbe: Boolean,
+        previousReport: SiteForensicsReport? = null
+    ): SiteForensicsReport? = coroutineScope {
+        val scanStartMs = System.currentTimeMillis()
+        val anatomy = parseUrlAnatomy(rawInput) ?: return@coroutineScope null
+        val domain = buildCanonicalDomain(anatomy)
+        val rootDomain = DomainEngine.extractRootDomain(domain).ifBlank { domain }
+        val isCdnHintByName = CDN_HOST_HINTS.any { h -> domain.contains(h) || rootDomain.contains(h) }
+
+        val coreDnsDef = async { fetchCoreDnsRecords(domain, rootDomain) }
+        val mailDnsDef = async { fetchMailDnsRecords(rootDomain) }
+        val threatDef = async { fetchThreatRaw(app, domain, rootDomain) }
+        val whoisDef = async { fetchWhoisCerts(rootDomain) }
+        val repDef = async { fetchReputationRaw(rootDomain) }
+        val activeWebDef = if (activeProbe) {
+            async { runActiveWebProbe(app, rawInput, domain, rootDomain, isCdnHintByName) }
+        } else null
+
+        val coreDns = coreDnsDef.await()
+        val mailDns = mailDnsDef.await()
+        val parsedDns = parseDnsAndMail(app, coreDns, mailDns)
+        val ipClustersDef = async { fetchIpClusters(domain, parsedDns.aRecords, parsedDns.aaaaRecords) }
+
+        val threatRaw = threatDef.await()
+        val whoisRaw = whoisDef.await()
+        val repRaw = repDef.await()
+        val ipClusters = ipClustersDef.await()
+        val webProbe = activeWebDef?.await()
+
+        val draft = assembleReport(
+            app = app,
+            scanStartMs = scanStartMs,
+            activeProbe = activeProbe,
+            anatomy = anatomy,
+            domain = domain,
+            rootDomain = rootDomain,
+            isCdnHintByName = isCdnHintByName,
+            parsedDns = parsedDns,
+            threatRaw = threatRaw,
+            whoisRaw = whoisRaw,
+            repRaw = repRaw,
+            ipClusters = ipClusters,
+            webProbe = webProbe
         )
         val diffs = if (previousReport != null) computeDiff(previousReport, draft) else emptyList()
         draft.copy(diffNotes = diffs)
