@@ -261,6 +261,47 @@ class HomeFragment : Fragment() {
             renderInsights(app.activityLog.stats.value, activeTheme())
         }
 
+        binding.btnRefreshTopInsights.setOnClickListener {
+            app.activityLog.forceRefreshFlows()
+            lastInsightsSignature = ""
+            renderInsights(app.activityLog.stats.value, activeTheme())
+            Toast.makeText(requireContext(), "Top insights refreshed", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnClearTopInsights.setOnClickListener {
+            NullShieldDialogBuilder(requireContext())
+                .setTitle("Clear Top Insights?")
+                .setMessage("Reset today's counters, 7-day history, and Top Domains / Apps statistics?")
+                .setPositiveButton("Clear") { _, _ ->
+                    app.activityLog.resetStats()
+                    lastInsightsSignature = ""
+                    com.nullshield.dns.widget.NullShieldWidgetProvider.refreshAll(requireContext())
+                    Toast.makeText(requireContext(), "Top insights cleared", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+
+        binding.btnRefreshRecentBlocked.setOnClickListener {
+            app.activityLog.forceRefreshFlows()
+            lastRecentSignature = ""
+            renderRecentBlocked(app.activityLog.entries.value, activeTheme())
+            Toast.makeText(requireContext(), "Recent blocked refreshed", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnClearRecentBlocked.setOnClickListener {
+            NullShieldDialogBuilder(requireContext())
+                .setTitle("Clear Recent Blocked?")
+                .setMessage("Clear all entries from the active DNS activity log?")
+                .setPositiveButton("Clear") { _, _ ->
+                    app.activityLog.clearLog()
+                    lastRecentSignature = ""
+                    Toast.makeText(requireContext(), "DNS log cleared", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+
         binding.btnViewAllLogs.setOnClickListener {
             (activity as? MainActivity)?.navigateToLogs(blockedOnly = false)
         }
@@ -300,18 +341,39 @@ class HomeFragment : Fragment() {
             NullShieldDialogBuilder(ctx)
                 .setTitle("RAM DNS Cache (0 entries)")
                 .setMessage("No cached DNS records yet. Hit rate: $hitRate")
+                .setNeutralButton("Refresh") { _, _ -> showLiveRamCacheDialog() }
                 .setPositiveButton("Close", null)
                 .show()
             return
         }
-        val options = entries.take(40).map { e ->
-            val staleTag = if (e.isStale) " · STALE" else ""
+        val options = mutableListOf(
             StyledOptionItem(
-                id = e.domain,
-                title = e.domain,
-                subtitle = "${e.qtypeName} · TTL ${e.remainingTtlSec}s$staleTag",
-                description = "Tap to evict this domain from RAM cache",
-                topBadge = "EVICT"
+                id = "__refresh_cache__",
+                title = "Refresh RAM Cache",
+                description = "Reload live cached domains and remaining TTL",
+                topBadge = "REFRESH",
+                isActionRow = true,
+                actionIconRes = R.drawable.ic_refresh
+            ),
+            StyledOptionItem(
+                id = "__clear_cache__",
+                title = "Clear Entire RAM Cache",
+                description = "Remove all $totalCached cached DNS records",
+                topBadge = "CLEAR",
+                isActionRow = true,
+                actionIconRes = R.drawable.ic_delete
+            )
+        )
+        entries.take(40).forEach { e ->
+            val staleTag = if (e.isStale) " · STALE" else ""
+            options.add(
+                StyledOptionItem(
+                    id = e.domain,
+                    title = e.domain,
+                    subtitle = "${e.qtypeName} · TTL ${e.remainingTtlSec}s$staleTag",
+                    description = "Tap to evict this domain from RAM cache",
+                    topBadge = "EVICT"
+                )
             )
         }
         StyledDialogHelper.showSingleChoice(
@@ -325,6 +387,23 @@ class HomeFragment : Fragment() {
             selectedId = "",
             instantSelect = true,
             cancelButtonText = "Close",
+            onActionRowClick = { action ->
+                when (action.id) {
+                    "__refresh_cache__" -> showLiveRamCacheDialog()
+                    "__clear_cache__" -> {
+                        NullShieldDialogBuilder(ctx)
+                            .setTitle("Clear RAM DNS Cache?")
+                            .setMessage("Remove all $totalCached cached DNS records from memory?")
+                            .setPositiveButton("Clear") { _, _ ->
+                                app.dnsCache.clear()
+                                updateCacheEntriesMeta()
+                                Toast.makeText(ctx, "RAM DNS cache cleared", Toast.LENGTH_SHORT).show()
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                }
+            },
             onApply = { chosen ->
                 val removed = app.dnsCache.removeDomain(chosen.id)
                 Toast.makeText(ctx, "Evicted ${chosen.id} ($removed record(s))", Toast.LENGTH_SHORT).show()

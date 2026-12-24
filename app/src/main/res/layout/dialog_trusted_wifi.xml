@@ -67,13 +67,44 @@
         android:textSize="10sp"
         android:textStyle="bold" />
 
-    <TextView
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:text="Saved networks (tap to remove):"
-        android:textColor="@color/ba_text_secondary"
-        android:textSize="11sp" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Saved networks (tap to remove):"
+            android:textColor="@color/ba_text_secondary"
+            android:textSize="11sp" />
+
+        <ImageButton
+            android:id="@+id/btnRefreshTrustedWifi"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/bg_pill_neutral"
+            android:contentDescription="Refresh saved Wi-Fi list"
+            android:padding="5dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_refresh"
+            android:tag="pill" />
+
+        <ImageButton
+            android:id="@+id/btnClearTrustedWifi"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:background="@drawable/bg_pill_neutral"
+            android:contentDescription="Clear all saved Wi-Fi networks"
+            android:padding="5dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_delete"
+            android:tag="pill" />
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/containerTrustedSsids"

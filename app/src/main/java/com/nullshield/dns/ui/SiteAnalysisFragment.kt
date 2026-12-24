@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.HorizontalScrollView
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -71,7 +72,10 @@ class SiteAnalysisFragment : Fragment() {
     private lateinit var btnScanCustom: TextView
     private lateinit var feedFiltersScroll: HorizontalScrollView
     private val feedChipViews = ArrayList<TextView>(5)
+    private lateinit var feedSubRow: LinearLayout
     private lateinit var tvSubtitle: TextView
+    private lateinit var btnRefreshSite: ImageButton
+    private lateinit var btnClearSite: ImageButton
     private lateinit var feedScroll: ScrollView
     private lateinit var containerFeed: LinearLayout
 
@@ -206,6 +210,7 @@ class SiteAnalysisFragment : Fragment() {
                 if (activeReport == null) renderFeed()
             }
         }
+        ThemeStyler.attachSearchClearButton(etSearch, currentTheme)
         btnScanCustom = TextView(ctx).apply {
             text = "SCAN"
             textSize = 11f
@@ -272,16 +277,90 @@ class SiteAnalysisFragment : Fragment() {
         }
         rootLayout.addView(feedFiltersScroll)
 
-        tvSubtitle = TextView(ctx).apply {
-            text = "Tap any URL for full Risk, Phishing, WHOIS & DNS Forensics"
-            textSize = 11f
-            setTextColor(currentTheme.textSecondary)
+        feedSubRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = (7 * dp).toInt()
                 bottomMargin = (6 * dp).toInt()
             }
         }
-        rootLayout.addView(tvSubtitle)
+        tvSubtitle = TextView(ctx).apply {
+            text = "Tap any URL for full Risk, Phishing, WHOIS & DNS Forensics"
+            textSize = 11f
+            setTextColor(currentTheme.textSecondary)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = (6 * dp).toInt()
+            }
+        }
+        btnRefreshSite = ImageButton(ctx).apply {
+            setImageResource(R.drawable.ic_refresh)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Refresh site feed"
+            val p = (6 * dp).toInt()
+            setPadding(p, p, p, p)
+            background = ThemeStyler.pillDrawable(ctx, currentTheme)
+            setColorFilter(currentTheme.textSecondary)
+            layoutParams = LinearLayout.LayoutParams((30 * dp).toInt(), (30 * dp).toInt()).apply {
+                marginEnd = (5 * dp).toInt()
+            }
+            setOnClickListener {
+                app.activityLog.forceRefreshFlows()
+                recentUrls = app.activityLog.stats.value.recentUrls
+                savedHistory = app.siteHistoryStore.loadAll()
+                renderFeed()
+                Toast.makeText(ctx, "Site feed refreshed", Toast.LENGTH_SHORT).show()
+            }
+        }
+        btnClearSite = ImageButton(ctx).apply {
+            setImageResource(R.drawable.ic_delete)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Clear site list"
+            val p = (6 * dp).toInt()
+            setPadding(p, p, p, p)
+            background = ThemeStyler.pillDrawable(ctx, currentTheme)
+            setColorFilter(currentTheme.textSecondary)
+            layoutParams = LinearLayout.LayoutParams((30 * dp).toInt(), (30 * dp).toInt())
+            setOnClickListener {
+                if (feedMode == FeedMode.HISTORY) {
+                    if (savedHistory.isEmpty()) {
+                        Toast.makeText(ctx, "History is already empty", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    NullShieldDialogBuilder(ctx)
+                        .setTitle("Clear Saved Reports?")
+                        .setMessage("Delete all ${savedHistory.size} saved offline Site Analysis reports?")
+                        .setPositiveButton("Clear") { _, _ ->
+                            app.siteHistoryStore.clear()
+                            savedHistory = emptyList()
+                            renderFeed()
+                            Toast.makeText(ctx, "Saved history cleared", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                } else {
+                    if (recentUrls.isEmpty()) {
+                        Toast.makeText(ctx, "Feed is already empty", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    NullShieldDialogBuilder(ctx)
+                        .setTitle("Clear Recent Site Feed?")
+                        .setMessage("Clear recent domains from the active DNS log buffer?")
+                        .setPositiveButton("Clear") { _, _ ->
+                            app.activityLog.clearLog()
+                            recentUrls = emptyList()
+                            renderFeed()
+                            Toast.makeText(ctx, "Site feed cleared", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+            }
+        }
+        feedSubRow.addView(tvSubtitle)
+        feedSubRow.addView(btnRefreshSite)
+        feedSubRow.addView(btnClearSite)
+        rootLayout.addView(feedSubRow)
 
         // ======================================================================
         // FEED CONTAINER
@@ -371,6 +450,12 @@ class SiteAnalysisFragment : Fragment() {
                             rootLayout.setBackgroundColor(next.bg)
                             tvTitle.setTextColor(next.textPrimary)
                             ThemeStyler.styleEditText(etSearch, next)
+                            ThemeStyler.attachSearchClearButton(etSearch, next)
+                            tvSubtitle.setTextColor(next.textSecondary)
+                            btnRefreshSite.background = ThemeStyler.pillDrawable(requireContext(), next)
+                            btnRefreshSite.setColorFilter(next.textSecondary)
+                            btnClearSite.background = ThemeStyler.pillDrawable(requireContext(), next)
+                            btnClearSite.setColorFilter(next.textSecondary)
                             btnScanCustom.setTextColor(next.textPrimary)
                             btnScanCustom.background = GradientDrawable().apply {
                                 shape = GradientDrawable.RECTANGLE
@@ -476,7 +561,7 @@ class SiteAnalysisFragment : Fragment() {
         scanProgress.visibility = View.GONE
         reportScroll.visibility = View.GONE
         feedFiltersScroll.visibility = View.VISIBLE
-        tvSubtitle.visibility = View.VISIBLE
+        feedSubRow.visibility = View.VISIBLE
         feedScroll.visibility = View.VISIBLE
         savedHistory = app.siteHistoryStore.loadAll()
         renderFeed()
@@ -486,7 +571,7 @@ class SiteAnalysisFragment : Fragment() {
         val ctx = requireContext()
         scanJob?.cancel()
         feedFiltersScroll.visibility = View.GONE
-        tvSubtitle.visibility = View.GONE
+        feedSubRow.visibility = View.GONE
         feedScroll.visibility = View.GONE
         reportHeaderRow.visibility = View.VISIBLE
         tvReportModeHint.text = if (useActiveProbe) "Active Probe running…" else "Stealth OSINT scan…"
@@ -519,7 +604,7 @@ class SiteAnalysisFragment : Fragment() {
         if (!isAdded) return
         val ctx = requireContext()
         feedFiltersScroll.visibility = View.GONE
-        tvSubtitle.visibility = View.GONE
+        feedSubRow.visibility = View.GONE
         feedScroll.visibility = View.GONE
         reportHeaderRow.visibility = View.VISIBLE
         val modeTag = if (report.activeProbeUsed) "ACTIVE PROBE" else "STEALTH"

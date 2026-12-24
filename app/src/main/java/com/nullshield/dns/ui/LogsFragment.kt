@@ -48,7 +48,7 @@ import java.util.Locale
 
 class LogsFragment : Fragment() {
 
-    private enum class LogFilter { ALL, BLOCKED, ALLOWED }
+    private enum class LogFilter { ALL, BLOCKED, ALLOWED, URLS }
     private enum class GroupMode { LIVE, GROUPED, ROOT }
     private enum class QuickFilter(val label: String) { NONE("ALL+"), NEW_ONLY("NEW"), SLOW(">150ms"), CNAME("CNAME"), TLD("TLD"), SCREEN_OFF("OFF-SCR"), PINNED("PIN") }
 
@@ -159,6 +159,7 @@ class LogsFragment : Fragment() {
             currentFilter = when (id) {
                 R.id.chipFilterBlocked -> LogFilter.BLOCKED
                 R.id.chipFilterAllowed -> LogFilter.ALLOWED
+                R.id.chipFilterUrls -> LogFilter.URLS
                 else -> LogFilter.ALL
             }
             applyFilter()
@@ -221,7 +222,21 @@ class LogsFragment : Fragment() {
             applyFilter()
         }
 
-        binding.btnClearLog.setOnClickListener { app.activityLog.clearLog() }
+        binding.btnClearLog.setOnClickListener {
+            if (allEntries.isEmpty()) {
+                Toast.makeText(requireContext(), "Log is already empty", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            NullShieldDialogBuilder(requireContext())
+                .setTitle("Clear DNS Logs?")
+                .setMessage("Remove all ${allEntries.size} entries from the live DNS log buffer?")
+                .setPositiveButton("Clear") { _, _ ->
+                    app.activityLog.clearLog()
+                    Toast.makeText(requireContext(), "DNS logs cleared", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
 
         applyTheme(currentTheme)
         updateGroupButtonLabel()
@@ -285,6 +300,7 @@ class LogsFragment : Fragment() {
 
     private fun applyTheme(theme: AppThemeSpec) {
         ThemeStyler.applyToHierarchy(binding.root, theme, applyRootBackground = true)
+        ThemeStyler.attachSearchClearButton(binding.etSearchLog, theme)
         binding.btnToggleGrouped.background = ThemeStyler.pillDrawable(requireContext(), theme)
         updateGroupButtonLabel()
         binding.btnExportLogs.background = ThemeStyler.pillDrawable(requireContext(), theme)
@@ -351,6 +367,7 @@ class LogsFragment : Fragment() {
                 LogFilter.ALL -> true
                 LogFilter.BLOCKED -> entry.action == DnsAction.BLOCKED
                 LogFilter.ALLOWED -> entry.action == DnsAction.ALLOWED
+                LogFilter.URLS -> entry.queryType == "A" || entry.queryType == "AAAA" || entry.queryType == "HTTPS" || entry.queryType == "CNAME"
             }
             val matchesApp = selectedAppPkg.isBlank() || entry.appPackage == selectedAppPkg
             val matchesQuery = searchQuery.isEmpty() ||
@@ -371,7 +388,8 @@ class LogsFragment : Fragment() {
         lastFilteredRaw = filtered
         val tid = currentTheme.id
 
-        val rows: List<DisplayRow> = when (groupMode) {
+        val effectiveMode = if (currentFilter == LogFilter.URLS && groupMode == GroupMode.LIVE) GroupMode.GROUPED else groupMode
+        val rows: List<DisplayRow> = when (effectiveMode) {
             GroupMode.LIVE -> filtered.map {
                 DisplayRow(
                     key = "live:${it.id}",

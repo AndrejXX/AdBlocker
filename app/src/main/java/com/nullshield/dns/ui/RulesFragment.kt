@@ -84,6 +84,8 @@ class RulesFragment : Fragment() {
     private var appsLoaded = false
     private var appSearchQuery = ""
     private var ruleSearchQuery = ""
+    private var rewriteSearchQuery = ""
+    private var ruleOptionsExpanded = false
     private var selectedRuleExpiryDays = 0
     private val selectedBulkRules = LinkedHashSet<String>()
     private val selectedBulkApps = LinkedHashSet<String>()
@@ -162,6 +164,88 @@ class RulesFragment : Fragment() {
             Toast.makeText(requireContext(), "List refreshed", Toast.LENGTH_SHORT).show()
         }
 
+        binding.btnClearRulesList.setOnClickListener {
+            val cfg = app.configStore.current
+            when (currentTab) {
+                RulesTab.APPS -> {
+                    val customCount = cfg.excludedPackages.size + cfg.blockedPackages.size + cfg.lightPackages.size + cfg.appCustomDnsMap.size
+                    if (customCount == 0) {
+                        Toast.makeText(requireContext(), "All apps already use default FULL mode", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    NullShieldDialogBuilder(requireContext())
+                        .setTitle("Reset All App Policies?")
+                        .setMessage("Restore all apps to default FULL filtering and clear per-app custom DNS?")
+                        .setPositiveButton("Reset") { _, _ ->
+                            app.configStore.resetAllAppPolicies()
+                            scheduleDebouncedVpnReload()
+                            renderCurrentData()
+                            Toast.makeText(requireContext(), "All app policies reset to FULL", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+                RulesTab.WHITELIST -> {
+                    if (cfg.userWhitelist.isEmpty()) {
+                        Toast.makeText(requireContext(), "Whitelist is already empty", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    NullShieldDialogBuilder(requireContext())
+                        .setTitle("Clear Whitelist?")
+                        .setMessage("Delete all ${cfg.userWhitelist.size} whitelist rules?")
+                        .setPositiveButton("Clear") { _, _ ->
+                            app.configStore.clearWhitelist()
+                            clearBulkSelection()
+                            Toast.makeText(requireContext(), "Whitelist cleared", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+                RulesTab.BLACKLIST -> {
+                    if (cfg.userBlacklist.isEmpty()) {
+                        Toast.makeText(requireContext(), "Blacklist is already empty", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    NullShieldDialogBuilder(requireContext())
+                        .setTitle("Clear Blacklist?")
+                        .setMessage("Delete all ${cfg.userBlacklist.size} blacklist rules?")
+                        .setPositiveButton("Clear") { _, _ ->
+                            app.configStore.clearBlacklist()
+                            clearBulkSelection()
+                            Toast.makeText(requireContext(), "Blacklist cleared", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+                RulesTab.REWRITES -> {
+                    if (cfg.dnsRewrites.isEmpty()) {
+                        Toast.makeText(requireContext(), "DNS Rewrites list is already empty", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    NullShieldDialogBuilder(requireContext())
+                        .setTitle("Clear DNS Rewrites?")
+                        .setMessage("Delete all ${cfg.dnsRewrites.size} local DNS rewrite entries?")
+                        .setPositiveButton("Clear") { _, _ ->
+                            app.configStore.clearRewrites()
+                            Toast.makeText(requireContext(), "DNS rewrites cleared", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+            }
+        }
+
+        binding.btnToggleRuleOptions.setOnClickListener {
+            ruleOptionsExpanded = !ruleOptionsExpanded
+            binding.panelDomainRuleOptions.visibility = if (ruleOptionsExpanded) View.VISIBLE else View.GONE
+            binding.btnToggleRuleOptions.text = if (ruleOptionsExpanded) "OPT ▴" else "OPT ▾"
+        }
+
+        binding.btnRefreshTempAllows.setOnClickListener {
+            renderTempAllowBanner(app.domainEngine.tempAllowCount.value)
+            Toast.makeText(requireContext(), "Temporary allows refreshed", Toast.LENGTH_SHORT).show()
+        }
+
         binding.btnOpenRuleTester.setOnClickListener { DomainTesterDialog.show(requireContext(), app) }
 
         binding.helpRuleExpiry.setOnClickListener { HelpDialog.show(requireContext(), HelpDialog.RULE_EXPIRY_TITLE, HelpDialog.RULE_EXPIRY_MSG) }
@@ -176,13 +260,25 @@ class RulesFragment : Fragment() {
             renderCurrentData()
         }
 
+        binding.etSearchRewrites.doAfterTextChanged { txt ->
+            rewriteSearchQuery = txt?.toString()?.trim()?.lowercase(Locale.ROOT) ?: ""
+            renderCurrentData()
+        }
+
         binding.btnBulkCancel.setOnClickListener { clearBulkSelection() }
         binding.btnBulkApply.setOnClickListener { handleBulkAction() }
 
         binding.btnClearTempAllows.setOnClickListener {
-            app.domainEngine.clearAllTemporaryAllows()
-            app.dnsCache.clear()
-            Toast.makeText(requireContext(), "Cleared all temporary allows", Toast.LENGTH_SHORT).show()
+            NullShieldDialogBuilder(requireContext())
+                .setTitle("Clear Temporary Allows?")
+                .setMessage("Revoke all active temporary domain allows immediately?")
+                .setPositiveButton("Clear") { _, _ ->
+                    app.domainEngine.clearAllTemporaryAllows()
+                    app.dnsCache.clear()
+                    Toast.makeText(requireContext(), "Cleared all temporary allows", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
         }
 
         binding.cardTempAllows.setOnClickListener { showActiveTempAllowsDialog() }
@@ -315,9 +411,13 @@ class RulesFragment : Fragment() {
 
     private fun applyTheme(theme: AppThemeSpec) {
         ThemeStyler.applyToHierarchy(binding.root, theme, applyRootBackground = true)
+        ThemeStyler.attachSearchClearButton(binding.etSearchDomainRules, theme)
+        ThemeStyler.attachSearchClearButton(binding.etSearchRewrites, theme)
+        ThemeStyler.attachSearchClearButton(binding.etSearchApps, theme)
         binding.tvTempAllowsInfo.setTextColor(theme.warning)
         binding.btnClearTempAllows.background = ThemeStyler.pillDrawable(requireContext(), theme)
         binding.btnClearTempAllows.setTextColor(theme.textPrimary)
+        binding.btnToggleRuleOptions.setTextColor(theme.textSecondary)
     }
 
     private fun scheduleDebouncedVpnReload() {
@@ -590,8 +690,13 @@ class RulesFragment : Fragment() {
                 binding.tvEmptyRules.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
             }
             RulesTab.REWRITES -> {
-                rewriteAdapter.submitList(cfg.dnsRewrites.map { RewriteRowModel(it, tid) })
-                binding.tvEmptyRewrites.visibility = if (cfg.dnsRewrites.isEmpty()) View.VISIBLE else View.GONE
+                val filtered = cfg.dnsRewrites.filter {
+                    rewriteSearchQuery.isEmpty() ||
+                        it.domain.contains(rewriteSearchQuery, true) ||
+                        it.ip.contains(rewriteSearchQuery, true)
+                }
+                rewriteAdapter.submitList(filtered.map { RewriteRowModel(it, tid) })
+                binding.tvEmptyRewrites.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
             }
             RulesTab.APPS -> {
                 binding.tvExcludedAppsCount.text = "${cfg.lightPackages.size} light · ${cfg.excludedPackages.size} bypassed · ${cfg.blockedPackages.size} blocked"

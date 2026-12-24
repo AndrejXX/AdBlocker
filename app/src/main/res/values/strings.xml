@@ -4,7 +4,7 @@
 
     <!-- Floating Capsule Tabs (5) -->
     <string name="nav_home">Home</string>
-    <string name="nav_filters">Filters</string>
+    <string name="nav_filters">Filter</string>
     <string name="nav_rules">Rules</string>
     <string name="nav_logs">Logs</string>
     <string name="nav_settings">Settings</string>

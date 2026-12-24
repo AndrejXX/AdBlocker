@@ -34,6 +34,17 @@
             android:src="@drawable/ic_refresh"
             android:tag="pill" />
 
+        <ImageButton
+            android:id="@+id/btnClearRulesList"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_pill_neutral"
+            android:contentDescription="Clear current list"
+            android:padding="7dp"
+            android:src="@drawable/ic_delete"
+            android:tag="pill" />
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnOpenRuleTester"
             style="@style/Widget.Material3.Button.OutlinedButton"
@@ -205,22 +216,39 @@
 
                 <ImageView
                     android:id="@+id/helpDomainRules"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
                     android:layout_marginStart="4dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
                     android:contentDescription="Domain, wildcard, and regex help"
                     android:focusable="true"
-                    android:padding="5dp"
+                    android:padding="4dp"
                     android:src="@drawable/ic_help_circle" />
+
+                <TextView
+                    android:id="@+id/btnToggleRuleOptions"
+                    style="@style/BaMonoCounter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/bg_pill_neutral"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="8dp"
+                    android:tag="pill"
+                    android:text="OPT ▾"
+                    android:textColor="@color/ba_text_secondary"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnAddDomain"
                     android:layout_width="wrap_content"
-                    android:layout_height="42dp"
+                    android:layout_height="40dp"
                     android:layout_marginStart="6dp"
-                    android:minWidth="60dp"
+                    android:minWidth="56dp"
                     android:minHeight="0dp"
                     android:paddingHorizontal="12dp"
                     android:text="@string/add_rule"
@@ -235,6 +263,13 @@
                     android:gravity="center"
                     android:includeFontPadding="false" />
             </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/panelDomainRuleOptions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -331,6 +366,7 @@
                     android:gravity="center"
                     android:includeFontPadding="false" />
             </LinearLayout>
+            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
@@ -355,6 +391,18 @@
                 android:textColor="@color/ba_orange"
                 android:textSize="12sp"
                 android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/btnRefreshTempAllows"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_pill_neutral"
+                android:contentDescription="Refresh temporary allows"
+                android:padding="5dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_refresh"
+                android:tag="pill" />
 
             <TextView
                 android:id="@+id/btnClearTempAllows"
@@ -519,6 +567,21 @@
             android:text="Map local hostnames directly to LAN IPv4/IPv6 addresses (e.g. nas.local -> 192.168.1.50)."
             android:textColor="@color/ba_text_secondary"
             android:textSize="11sp" />
+
+        <EditText
+            android:id="@+id/etSearchRewrites"
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:layout_marginBottom="6dp"
+            android:background="@drawable/bg_ba_input"
+            android:hint="Search DNS rewrites (domain or IP)…"
+            android:imeOptions="actionSearch"
+            android:inputType="textNoSuggestions"
+            android:paddingHorizontal="12dp"
+            android:singleLine="true"
+            android:textColor="@color/ba_text_primary"
+            android:textColorHint="@color/ba_text_tertiary"
+            android:textSize="12sp" />
 
         <androidx.recyclerview.widget.RecyclerView
             android:scrollbars="none"

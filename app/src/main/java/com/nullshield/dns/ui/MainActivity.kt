@@ -84,26 +84,26 @@ class MainActivity : AppCompatActivity() {
 
         tabContainers = listOf(
             binding.tabHome,
-            binding.tabFilters,
-            binding.tabRules,
-            binding.tabSite,
             binding.tabLogs,
+            binding.tabSite,
+            binding.tabRules,
+            binding.tabFilters,
             binding.tabSettings
         )
         tabIcons = listOf(
             binding.ivTabHome,
-            binding.ivTabFilters,
-            binding.ivTabRules,
-            binding.ivTabSite,
             binding.ivTabLogs,
+            binding.ivTabSite,
+            binding.ivTabRules,
+            binding.ivTabFilters,
             binding.ivTabSettings
         )
         tabLabels = listOf(
             binding.tvTabHome,
-            binding.tvTabFilters,
-            binding.tvTabRules,
-            binding.tvTabSite,
             binding.tvTabLogs,
+            binding.tvTabSite,
+            binding.tvTabRules,
+            binding.tvTabFilters,
             binding.tvTabSettings
         )
 
@@ -501,10 +501,10 @@ class MainActivity : AppCompatActivity() {
         private const val LOCK_GRACE_MS = 30_000L
 
         const val TAB_HOME = 0
-        const val TAB_FILTERS = 1
-        const val TAB_RULES = 2
-        const val TAB_SITE = 3
-        const val TAB_LOGS = 4
+        const val TAB_LOGS = 1
+        const val TAB_SITE = 2
+        const val TAB_RULES = 3
+        const val TAB_FILTERS = 4
         const val TAB_SETTINGS = 5
     }
 

@@ -227,6 +227,7 @@ class SettingsFragment : Fragment() {
                         if (theme.id != lastThemeId) {
                             lastThemeId = theme.id
                             ThemeStyler.applyToHierarchy(binding.settingsScrollRoot, theme, applyRootBackground = true)
+            ThemeStyler.attachSearchClearButton(binding.etSearchSettings, theme)
                         }
                         renderConfig(cfg, theme)
                         applySettingsLayout(cfg, theme)
@@ -1017,6 +1018,34 @@ class SettingsFragment : Fragment() {
             }
         }
 
+        dlg.btnRefreshTrustedWifi.background = ThemeStyler.pillDrawable(ctx, theme)
+        dlg.btnRefreshTrustedWifi.setColorFilter(theme.textSecondary)
+        dlg.btnClearTrustedWifi.background = ThemeStyler.pillDrawable(ctx, theme)
+        dlg.btnClearTrustedWifi.setColorFilter(theme.textSecondary)
+        dlg.btnRefreshTrustedWifi.setOnClickListener {
+            RuntimeState.refreshSystemNetworkFlags(ctx)
+            rebuildSsidRows()
+            Toast.makeText(ctx, "Trusted Wi-Fi list refreshed", Toast.LENGTH_SHORT).show()
+        }
+        dlg.btnClearTrustedWifi.setOnClickListener {
+            val count = app.configStore.current.trustedWifiSsids.size
+            if (count == 0) {
+                Toast.makeText(ctx, "No saved Wi-Fi networks to clear", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            NullShieldDialogBuilder(ctx)
+                .setTitle("Clear Trusted Wi-Fi List?")
+                .setMessage("Remove all $count saved trusted Wi-Fi network(s)?")
+                .setPositiveButton("Clear") { _, _ ->
+                    app.configStore.clearTrustedWifis()
+                    RuntimeState.refreshSystemNetworkFlags(ctx)
+                    rebuildSsidRows()
+                    Toast.makeText(ctx, "Trusted Wi-Fi list cleared", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+
         dlg.switchTrustedWifiEnabled.setOnCheckedChangeListener { _, isChecked ->
             app.configStore.update { it.copy(trustedWifiEnabled = isChecked) }
             RuntimeState.refreshSystemNetworkFlags(ctx)
@@ -1263,6 +1292,17 @@ class SettingsFragment : Fragment() {
                     .show()
             }
             .setPositiveButton("Add New") { _, _ -> showCustomDnsDialog(existing = null) }
+            .setNeutralButton("Clear All") { _, _ ->
+                NullShieldDialogBuilder(requireContext())
+                    .setTitle("Clear Custom DNS Profiles?")
+                    .setMessage("Delete all ${profiles.size} saved custom DNS profile(s)?")
+                    .setPositiveButton("Clear") { _, _ ->
+                        app.configStore.clearCustomDnsProfiles()
+                        Toast.makeText(requireContext(), "Custom DNS profiles cleared", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
             .setNegativeButton("Close", null)
             .show()
     }
@@ -1754,14 +1794,35 @@ class SettingsFragment : Fragment() {
     private fun showWatchlistManagerDialog() {
         val ctx = requireContext()
         val cfg = app.configStore.current
+        val totalPinned = cfg.watchlistDomains.size + cfg.watchlistApps.size
         val options = mutableListOf(
-            StyledOptionItem("__toggle_notify__", if (cfg.watchlistNotifyEnabled) "Disable Watchlist Alerts" else "Enable Watchlist Alerts", description = "Silent notification whenever a pinned domain or app connects", topBadge = if (cfg.watchlistNotifyEnabled) "ALERTS ON" else "MUTED", topBadgeHighlight = cfg.watchlistNotifyEnabled)
+            StyledOptionItem("__toggle_notify__", if (cfg.watchlistNotifyEnabled) "Disable Watchlist Alerts" else "Enable Watchlist Alerts", description = "Silent notification whenever a pinned domain or app connects", topBadge = if (cfg.watchlistNotifyEnabled) "ALERTS ON" else "MUTED", topBadgeHighlight = cfg.watchlistNotifyEnabled),
+            StyledOptionItem("__refresh_wl__", "Refresh Watchlist", description = "Reload pinned domains and apps", topBadge = "REFRESH", isActionRow = true, actionIconRes = R.drawable.ic_refresh)
         )
+        if (totalPinned > 0) {
+            options.add(StyledOptionItem("__clear_wl__", "Clear All Pinned ($totalPinned)", description = "Unpin all domains and apps from Watchlist", topBadge = "CLEAR", isActionRow = true, actionIconRes = R.drawable.ic_delete))
+        }
         cfg.watchlistDomains.sorted().forEach { d -> options.add(StyledOptionItem("dom:$d", d, description = "Pinned domain · Tap to remove", topBadge = "DOMAIN")) }
         cfg.watchlistApps.sorted().forEach { p -> options.add(StyledOptionItem("app:$p", p, description = "Pinned app · Tap to remove", topBadge = "APP")) }
         StyledDialogHelper.showSingleChoice(
             context = ctx, theme = AppThemeCatalog.resolveEffective(requireContext(), cfg), title = "Watchlist Manager", subtitle = "PINNED DOMAINS & APPS",
-            headerPill = "${cfg.watchlistDomains.size + cfg.watchlistApps.size} PINNED", iconRes = R.drawable.ic_warning, options = options, selectedId = "", instantSelect = true, cancelButtonText = "Close",
+            headerPill = "$totalPinned PINNED", iconRes = R.drawable.ic_warning, options = options, selectedId = "", instantSelect = true, cancelButtonText = "Close",
+            onActionRowClick = { action ->
+                when (action.id) {
+                    "__refresh_wl__" -> showWatchlistManagerDialog()
+                    "__clear_wl__" -> {
+                        NullShieldDialogBuilder(ctx)
+                            .setTitle("Clear Watchlist?")
+                            .setMessage("Unpin all $totalPinned pinned domain(s) and app(s)?")
+                            .setPositiveButton("Clear") { _, _ ->
+                                app.configStore.clearWatchlist()
+                                Toast.makeText(ctx, "Watchlist cleared", Toast.LENGTH_SHORT).show()
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                }
+            },
             onApply = { chosen ->
                 when {
                     chosen.id == "__toggle_notify__" -> app.configStore.update { it.copy(watchlistNotifyEnabled = !it.watchlistNotifyEnabled) }

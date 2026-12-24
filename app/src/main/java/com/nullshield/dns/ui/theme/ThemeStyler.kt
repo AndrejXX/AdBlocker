@@ -16,6 +16,12 @@ import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import java.util.WeakHashMap
+import androidx.core.content.ContextCompat
+import android.view.MotionEvent
+import android.text.TextWatcher
+import android.text.Editable
+import android.annotation.SuppressLint
 import android.widget.ImageButton
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
@@ -235,10 +241,56 @@ object ThemeStyler {
         btn.iconTint = ColorStateList.valueOf(theme.textPrimary)
     }
 
+    private val searchClearWatchers = WeakHashMap<EditText, TextWatcher>()
+
     fun styleEditText(et: EditText, theme: AppThemeSpec) {
         et.background = inputDrawable(et.context, theme)
         et.setTextColor(theme.textPrimary)
         et.setHintTextColor(theme.textTertiary)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    fun attachSearchClearButton(et: EditText, theme: AppThemeSpec) {
+        val ctx = et.context
+        val dp = ctx.resources.displayMetrics.density
+        val iconSize = (18 * dp).toInt()
+        val clearDrawable = ContextCompat.getDrawable(ctx, R.drawable.ic_clear)?.mutate()?.apply {
+            setTint(theme.textSecondary)
+            setBounds(0, 0, iconSize, iconSize)
+        }
+
+        fun updateIcon() {
+            val hasText = !et.text.isNullOrEmpty()
+            et.setCompoundDrawablesRelative(null, null, if (hasText) clearDrawable else null, null)
+            et.compoundDrawablePadding = (6 * dp).toInt()
+        }
+
+        searchClearWatchers[et]?.let { et.removeTextChangedListener(it) }
+        val watcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) = updateIcon()
+        }
+        searchClearWatchers[et] = watcher
+        et.addTextChangedListener(watcher)
+        updateIcon()
+
+        et.setOnTouchListener { v, event ->
+            if (event.action == MotionEvent.ACTION_UP && !et.text.isNullOrEmpty()) {
+                val endDrawable = et.compoundDrawablesRelative[2]
+                if (endDrawable != null) {
+                    val touchZone = (et.paddingEnd + endDrawable.bounds.width() + (16 * dp).toInt())
+                    val isRtl = et.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                    val hit = if (isRtl) event.x <= touchZone else event.x >= (et.width - touchZone)
+                    if (hit) {
+                        et.text?.clear()
+                        v.performClick()
+                        return@setOnTouchListener true
+                    }
+                }
+            }
+            false
+        }
     }
 
     /**
@@ -273,7 +325,7 @@ object ThemeStyler {
                 val activeTint = when (view.id) {
                     R.id.chipFilterBlocked, R.id.chipTabBlacklist, R.id.chipCatSecurity -> theme.danger
                     R.id.chipProfileStrict, R.id.chipCatTelemetry -> theme.warning
-                    R.id.chipProfileCustom, R.id.chipTabApps, R.id.chipCatAds -> theme.info
+                    R.id.chipProfileCustom, R.id.chipTabApps, R.id.chipCatAds, R.id.chipFilterUrls -> theme.info
                     R.id.chipTabRewrites, R.id.chipCatSpecialty -> if (theme.isEditorial) theme.info else theme.accentSecondary
                     else -> theme.accent
                 }
@@ -294,9 +346,9 @@ object ThemeStyler {
                 }
             }
             is ImageButton -> {
-                if (view.id == R.id.btnClearLog) {
+                if (view.id == R.id.btnClearLog || view.id == R.id.btnClearRulesList) {
                     view.background = pillDrawable(ctx, theme)
-                    view.setColorFilter(theme.textPrimary)
+                    view.setColorFilter(theme.textSecondary)
                 } else {
                     view.setColorFilter(theme.textSecondary)
                 }

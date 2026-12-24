@@ -1324,6 +1324,7 @@
                     style="@style/BaMonoCounter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
                     android:background="@drawable/bg_pill_neutral"
                     android:clickable="true"
                     android:focusable="true"
@@ -1334,6 +1335,29 @@
                     android:textColor="@color/ba_text_secondary"
                     android:textSize="10sp"
                     android:textStyle="bold" />
+
+                <ImageButton
+                    android:id="@+id/btnRefreshTopInsights"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/bg_pill_neutral"
+                    android:contentDescription="Refresh top insights"
+                    android:padding="5dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_refresh"
+                    android:tag="pill" />
+
+                <ImageButton
+                    android:id="@+id/btnClearTopInsights"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:background="@drawable/bg_pill_neutral"
+                    android:contentDescription="Clear top insights"
+                    android:padding="5dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_delete"
+                    android:tag="pill" />
             </LinearLayout>
 
             <LinearLayout
@@ -1427,6 +1451,30 @@
                     android:textColor="@color/ba_text_primary"
                     android:textSize="14sp"
                     android:textStyle="bold" />
+
+                <ImageButton
+                    android:id="@+id/btnRefreshRecentBlocked"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/bg_pill_neutral"
+                    android:contentDescription="Refresh recent blocked"
+                    android:padding="5dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_refresh"
+                    android:tag="pill" />
+
+                <ImageButton
+                    android:id="@+id/btnClearRecentBlocked"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_pill_neutral"
+                    android:contentDescription="Clear recent blocked"
+                    android:padding="5dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_delete"
+                    android:tag="pill" />
 
                 <TextView
                     android:id="@+id/btnViewAllLogs"

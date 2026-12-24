@@ -497,6 +497,67 @@ class ConfigStore(private val context: Context) {
         update { it.copy(scheduleAppPackages = pkgs) }
     }
 
+    fun clearWhitelist() {
+        update { cur -> cur.copy(userWhitelist = emptyList()) }
+    }
+
+    fun clearBlacklist() {
+        update { cur -> cur.copy(userBlacklist = emptyList()) }
+    }
+
+    fun clearRewrites() {
+        update { cur -> cur.copy(dnsRewrites = emptyList()) }
+    }
+
+    fun resetAllAppPolicies() {
+        update { cur ->
+            cur.copy(
+                excludedPackages = emptySet(),
+                blockedPackages = emptySet(),
+                lightPackages = emptySet(),
+                appCustomDnsMap = emptyMap()
+            )
+        }
+    }
+
+    fun clearQuickBlocks() {
+        update { cur -> cur.copy(quickBlockIds = emptySet()) }
+    }
+
+    fun clearPrivacyPacks() {
+        update { cur -> cur.copy(privacyPackIds = emptySet()) }
+    }
+
+    fun removeAllCustomSources(): Int {
+        var removed = 0
+        update { cur ->
+            val kept = cur.sources.filter { it.isBuiltIn && it.category != SourceCategory.CUSTOM }
+            removed = (cur.sources.size - kept.size).coerceAtLeast(0)
+            cur.copy(sources = kept, profile = detectProfile(kept))
+        }
+        return removed
+    }
+
+    fun clearWatchlist() {
+        update { cur -> cur.copy(watchlistDomains = emptySet(), watchlistApps = emptySet()) }
+    }
+
+    fun clearTrustedWifis() {
+        update { cur -> cur.copy(trustedWifiSsids = emptySet()) }
+    }
+
+    fun clearCustomDnsProfiles() {
+        update { cur ->
+            val resetPrimary = cur.customDnsProfiles.any { it.id == cur.upstreamId }
+            val resetFallback = cur.customDnsProfiles.any { it.id == cur.fallbackUpstreamId }
+            cur.copy(
+                customDnsProfiles = emptyList(),
+                upstreamId = if (resetPrimary) UpstreamPresets.DEFAULT_ID else cur.upstreamId,
+                fallbackUpstreamId = if (resetFallback) UpstreamPresets.NONE_ID else cur.fallbackUpstreamId
+            )
+        }
+    }
+
     fun removeCustomSource(sourceId: String) {
         update { cfg ->
             val updated = cfg.sources.filterNot { it.id == sourceId && !it.isBuiltIn }

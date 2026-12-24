@@ -9,6 +9,7 @@ import android.widget.CheckBox
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -46,6 +47,7 @@ class FiltersFragment : Fragment() {
     private val numFmt = NumberFormat.getIntegerInstance(Locale.US)
     private var suppressUiListeners = false
     private var selectedSourceFilter = SourceFilter.ALL
+    private var sourceSearchQuery = ""
     private var lastThemeId: String = ""
 
     private val localListLauncher = registerForActivityResult(
@@ -86,9 +88,118 @@ class FiltersFragment : Fragment() {
         binding.btnRefreshFilters.setOnClickListener {
             val cur = app.configStore.current
             val t = AppThemeCatalog.resolveEffective(requireContext(), cur)
+            renderQuickBlockServices(cur, t)
             renderPrivacyPacks(cur, t)
             renderSourcesList(cur, t)
-            Toast.makeText(requireContext(), "Filter list stats refreshed", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), "Filters refreshed", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnRefreshQuickBlock.setOnClickListener {
+            val cur = app.configStore.current
+            renderQuickBlockServices(cur, AppThemeCatalog.resolveEffective(requireContext(), cur))
+            Toast.makeText(requireContext(), "Quick Block list refreshed", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnClearQuickBlock.setOnClickListener {
+            val count = app.configStore.current.quickBlockIds.size
+            if (count == 0) {
+                Toast.makeText(requireContext(), "All Quick Block services are already OFF", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            NullShieldDialogBuilder(requireContext())
+                .setTitle("Clear Quick Block Services?")
+                .setMessage("Disable all $count active Quick Block service(s)?")
+                .setPositiveButton("Clear") { _, _ ->
+                    app.configStore.clearQuickBlocks()
+                    Toast.makeText(requireContext(), "Quick Block services cleared", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+
+        binding.btnRefreshPrivacyPacks.setOnClickListener {
+            val cur = app.configStore.current
+            renderPrivacyPacks(cur, AppThemeCatalog.resolveEffective(requireContext(), cur))
+            Toast.makeText(requireContext(), "Privacy Packs refreshed", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnClearPrivacyPacks.setOnClickListener {
+            val count = app.configStore.current.privacyPackIds.size
+            if (count == 0) {
+                Toast.makeText(requireContext(), "All Privacy Packs are already OFF", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            NullShieldDialogBuilder(requireContext())
+                .setTitle("Clear Privacy Packs?")
+                .setMessage("Disable all $count active Privacy Pack(s)?")
+                .setPositiveButton("Clear") { _, _ ->
+                    app.configStore.clearPrivacyPacks()
+                    Toast.makeText(requireContext(), "Privacy Packs cleared", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+
+        binding.btnRefreshSources.setOnClickListener {
+            val cur = app.configStore.current
+            renderSourcesList(cur, AppThemeCatalog.resolveEffective(requireContext(), cur))
+            app.appScope.launch { app.listSyncManager.syncAll(forceRecompile = false) }
+            Toast.makeText(requireContext(), "Refreshing filter sources…", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnClearSources.setOnClickListener {
+            val cfg = app.configStore.current
+            val customCount = cfg.sources.count { !it.isBuiltIn || it.category == SourceCategory.CUSTOM }
+            val opts = mutableListOf(
+                StyledOptionItem(
+                    id = "reset_balanced",
+                    title = "Reset to Balanced Default",
+                    description = "Restores standard Balanced blocklists and syncs",
+                    topBadge = "DEFAULT",
+                    topBadgeHighlight = true
+                )
+            )
+            if (customCount > 0) {
+                opts.add(
+                    StyledOptionItem(
+                        id = "remove_custom",
+                        title = "Remove Custom & Local Lists ($customCount)",
+                        description = "Deletes all user-added URLs and imported local files",
+                        topBadge = "CLEAR"
+                    )
+                )
+            }
+            StyledDialogHelper.showSingleChoice(
+                context = requireContext(),
+                theme = AppThemeCatalog.resolveEffective(requireContext(), cfg),
+                title = "Clear / Reset Filter Sources",
+                subtitle = "${cfg.sources.count { it.enabled }} ACTIVE · ${cfg.sources.size} TOTAL",
+                iconRes = R.drawable.ic_delete,
+                options = opts,
+                selectedId = "",
+                instantSelect = true,
+                cancelButtonText = "Cancel",
+                onApply = { chosen ->
+                    when (chosen.id) {
+                        "reset_balanced" -> {
+                            app.configStore.applyProfile(FilterProfile.BALANCED)
+                            app.appScope.launch { app.listSyncManager.syncAll(forceRecompile = false) }
+                            Toast.makeText(requireContext(), "Reset to Balanced profile", Toast.LENGTH_SHORT).show()
+                        }
+                        "remove_custom" -> {
+                            val removed = app.configStore.removeAllCustomSources()
+                            app.appScope.launch { app.listSyncManager.syncAll(forceRecompile = true) }
+                            Toast.makeText(requireContext(), "Removed $removed custom source(s)", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            )
+        }
+
+        binding.etSearchSources.doAfterTextChanged { txt ->
+            sourceSearchQuery = txt?.toString()?.trim()?.lowercase(Locale.ROOT) ?: ""
+            val cur = app.configStore.current
+            renderSourcesList(cur, AppThemeCatalog.resolveEffective(requireContext(), cur))
         }
 
         binding.helpPrivacyPacks.setOnClickListener { HelpDialog.show(requireContext(), HelpDialog.PRIVACY_PACKS_TITLE, HelpDialog.PRIVACY_PACKS_MSG) }
@@ -204,6 +315,7 @@ class FiltersFragment : Fragment() {
         if (theme.id != lastThemeId) {
             lastThemeId = theme.id
             ThemeStyler.applyToHierarchy(binding.root, theme, applyRootBackground = true)
+            ThemeStyler.attachSearchClearButton(binding.etSearchSources, theme)
         }
 
         val chipId = when (cfg.profile) {
@@ -366,7 +478,7 @@ class FiltersFragment : Fragment() {
         binding.containerSources.removeAllViews()
 
         val filtered = cfg.sources.filter { src ->
-            when (selectedSourceFilter) {
+            val catOk = when (selectedSourceFilter) {
                 SourceFilter.ALL -> true
                 SourceFilter.ACTIVE -> src.enabled
                 SourceFilter.ADS -> src.category == SourceCategory.ADS
@@ -375,6 +487,11 @@ class FiltersFragment : Fragment() {
                 SourceFilter.SPECIALTY -> src.category == SourceCategory.SPECIALTY
                 SourceFilter.CUSTOM -> !src.isBuiltIn || src.category == SourceCategory.CUSTOM
             }
+            val queryOk = sourceSearchQuery.isEmpty() ||
+                src.name.contains(sourceSearchQuery, true) ||
+                src.url.contains(sourceSearchQuery, true) ||
+                src.description.contains(sourceSearchQuery, true)
+            catOk && queryOk
         }
 
         if (filtered.isEmpty()) {
