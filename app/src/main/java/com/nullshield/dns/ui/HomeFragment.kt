@@ -1229,6 +1229,86 @@ class HomeFragment : Fragment() {
         }
     }
 
+    private fun formatCountdownLabel(prefix: String, targetMs: Long): String {
+        val remMs = (targetMs - System.currentTimeMillis()).coerceAtLeast(0L)
+        val totalSec = (remMs + 999L) / 1000L
+        val mins = totalSec / 60L
+        val secs = totalSec % 60L
+        val timeStr = String.format(Locale.US, "%02d:%02d", mins, secs)
+        return "$prefix $timeStr"
+    }
+
+    private fun updateCountdownUi(rt: RuntimeSnapshot, theme: AppThemeSpec) {
+        val nowMs = System.currentTimeMillis()
+        val ctx = requireContext()
+
+        fun formatBig(remMs: Long): String {
+            val totalSec = (remMs + 999L) / 1000L
+            val mins = totalSec / 60L
+            val secs = totalSec % 60L
+            return String.format(Locale.US, "%02d:%02d", mins, secs)
+        }
+
+        when {
+            rt.vpnStatus == VpnStatus.PAUSED && rt.pauseUntilMs > nowMs -> {
+                val remMs = (rt.pauseUntilMs - nowMs).coerceAtLeast(0L)
+                val totalMs = (rt.pauseUntilMs - rt.pauseStartedAtMs).coerceAtLeast(1000L)
+                val frac = (remMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                val bigStr = formatBig(remMs)
+                binding.tvCountdownBig.visibility = View.VISIBLE
+                binding.tvCountdownBig.text = "PAUSED · $bigStr"
+                binding.tvCountdownBig.setTextColor(theme.warning)
+                binding.tvCountdownBig.background = ThemeStyler.pillDrawable(
+                    ctx, theme, ColorUtils.blendARGB(theme.surface, theme.warning, 0.14f), theme.warning
+                )
+                val sub = formatCountdownLabel("Pass-through · Auto-resumes in", rt.pauseUntilMs)
+                binding.tvStatusSubtitle.text = sub
+                binding.tvBentoStatusSubtitle.text = sub
+                binding.powerShieldView.setCountdownProgress(frac, theme.warning)
+                binding.powerShieldBento.setCountdownProgress(frac, theme.warning)
+            }
+            rt.isSafeModeActive(nowMs) -> {
+                val remMs = (rt.safeModeUntilMs - nowMs).coerceAtLeast(0L)
+                val totalMs = (rt.safeModeUntilMs - rt.safeModeStartedAtMs).coerceAtLeast(1000L)
+                val frac = (remMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                val bigStr = formatBig(remMs)
+                binding.tvCountdownBig.visibility = View.VISIBLE
+                binding.tvCountdownBig.text = "SAFE MODE · $bigStr"
+                binding.tvCountdownBig.setTextColor(theme.info)
+                binding.tvCountdownBig.background = ThemeStyler.pillDrawable(
+                    ctx, theme, ColorUtils.blendARGB(theme.surface, theme.info, 0.14f), theme.info
+                )
+                val sub = formatCountdownLabel("Full protection resumes in", rt.safeModeUntilMs)
+                binding.tvStatusSubtitle.text = sub
+                binding.tvBentoStatusSubtitle.text = sub
+                binding.powerShieldView.setCountdownProgress(frac, theme.info)
+                binding.powerShieldBento.setCountdownProgress(frac, theme.info)
+            }
+            rt.vpnStatus == VpnStatus.INACTIVE && rt.unprotectedAutoProtectUntilMs > nowMs -> {
+                val remMs = (rt.unprotectedAutoProtectUntilMs - nowMs).coerceAtLeast(0L)
+                val totalMs = (rt.unprotectedAutoProtectUntilMs - rt.unprotectedTimerStartedAtMs).coerceAtLeast(1000L)
+                val frac = (remMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                val bigStr = formatBig(remMs)
+                binding.tvCountdownBig.visibility = View.VISIBLE
+                binding.tvCountdownBig.text = "AUTO-PROTECT · $bigStr"
+                binding.tvCountdownBig.setTextColor(theme.danger)
+                binding.tvCountdownBig.background = ThemeStyler.pillDrawable(
+                    ctx, theme, ColorUtils.blendARGB(theme.surface, theme.danger, 0.14f), theme.danger
+                )
+                val sub = formatCountdownLabel("Unprotected · Auto-protect in", rt.unprotectedAutoProtectUntilMs)
+                binding.tvStatusSubtitle.text = sub
+                binding.tvBentoStatusSubtitle.text = sub
+                binding.powerShieldView.setCountdownProgress(frac, theme.danger)
+                binding.powerShieldBento.setCountdownProgress(frac, theme.danger)
+            }
+            else -> {
+                binding.tvCountdownBig.visibility = View.GONE
+                binding.powerShieldView.setCountdownProgress(null)
+                binding.powerShieldBento.setCountdownProgress(null)
+            }
+        }
+    }
+
     private fun showCustomPauseDialog() {
         val ctx = requireContext()
         val options = listOf(
