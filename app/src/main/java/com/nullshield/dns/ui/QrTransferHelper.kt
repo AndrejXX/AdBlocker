@@ -22,6 +22,7 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.ui.theme.AppThemeSpec
+import com.nullshield.dns.ui.widget.ZoomableFrameLayout
 
 object QrTransferHelper {
 
@@ -79,7 +80,9 @@ object QrTransferHelper {
             gravity = Gravity.END
             setPadding(0, (14 * dp).toInt(), 0, 0)
         }
-        val dialog = MaterialAlertDialogBuilder(context).setView(root).create()
+        val zoomRoot = ZoomableFrameLayout.wrapDialogContent(context, root)
+        val dialog = MaterialAlertDialogBuilder(context).setView(zoomRoot).create()
+        zoomRoot.attachBackReset(dialog)
 
         val btnCopy = TextView(context).apply {
             text = "COPY CODE"

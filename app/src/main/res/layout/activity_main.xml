@@ -207,7 +207,7 @@
         </LinearLayout>
     </FrameLayout>
 
-    <LinearLayout
+    <com.nullshield.dns.ui.widget.ZoomableFrameLayout
         android:id="@+id/lockOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -215,17 +215,21 @@
         android:clickable="true"
         android:elevation="24dp"
         android:focusable="true"
-        android:gravity="center"
-        android:orientation="vertical"
-        android:padding="32dp"
         android:visibility="gone">
 
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="32dp">
+
         <ImageView
-            android:layout_width="56dp"
-            android:layout_height="56dp"
+            android:id="@+id/ivLockShield"
+            android:layout_width="76dp"
+            android:layout_height="76dp"
             android:contentDescription="NullShield Locked"
-            android:src="@drawable/ic_shield_filled"
-            app:tint="@color/ba_green" />
+            android:src="@drawable/ic_shield_hud_dark" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -261,5 +265,6 @@
                     android:paddingVertical="0dp"
                     android:gravity="center"
                     android:includeFontPadding="false" />
-    </LinearLayout>
+        </LinearLayout>
+    </com.nullshield.dns.ui.widget.ZoomableFrameLayout>
 </FrameLayout>

@@ -15,6 +15,7 @@ import com.nullshield.dns.R
 import com.nullshield.dns.databinding.DialogStyledSheetBinding
 import com.nullshield.dns.databinding.ItemStyledOptionBinding
 import com.nullshield.dns.ui.theme.AppThemeSpec
+import com.nullshield.dns.ui.widget.ZoomableFrameLayout
 import com.nullshield.dns.ui.theme.ThemeStyler
 
 data class StyledOptionItem(
@@ -57,9 +58,11 @@ object StyledDialogHelper {
         var currentSelectedId = selectedId
         val rowBindings = mutableListOf<Pair<StyledOptionItem, ItemStyledOptionBinding>>()
 
+        val zoomRoot = ZoomableFrameLayout.wrapDialogContent(context, b.root)
         val dialog = MaterialAlertDialogBuilder(context)
-            .setView(b.root)
+            .setView(zoomRoot)
             .create()
+        zoomRoot.attachBackReset(dialog)
 
         fun refreshRowStyles() {
             for ((item, rb) in rowBindings) {
@@ -136,9 +139,11 @@ object StyledDialogHelper {
         val selected = initialSelectedIds.toMutableSet()
         val rowBindings = mutableListOf<Pair<StyledOptionItem, ItemStyledOptionBinding>>()
 
+        val zoomRoot = ZoomableFrameLayout.wrapDialogContent(context, b.root)
         val dialog = MaterialAlertDialogBuilder(context)
-            .setView(b.root)
+            .setView(zoomRoot)
             .create()
+        zoomRoot.attachBackReset(dialog)
 
         fun refreshRowStyles() {
             for ((item, rb) in rowBindings) {
@@ -213,7 +218,19 @@ object StyledDialogHelper {
             }
         }
 
-        if (theme.isEditorial) {
+        val isHudShield = (iconRes == R.drawable.ic_shield_filled)
+        if (isHudShield) {
+            b.badgeDialogIcon.background = null
+            b.ivDialogIcon.clearColorFilter()
+            b.ivDialogIcon.setImageResource(
+                if (theme.isLight) R.drawable.ic_shield_hud_light else R.drawable.ic_shield_hud_dark
+            )
+            val iconSize = (36 * dp).toInt()
+            b.ivDialogIcon.layoutParams = b.ivDialogIcon.layoutParams.apply {
+                width = iconSize
+                height = iconSize
+            }
+        } else if (theme.isEditorial) {
             b.badgeDialogIcon.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 4f * dp

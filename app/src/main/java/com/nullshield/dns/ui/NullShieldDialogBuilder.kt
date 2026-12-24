@@ -22,6 +22,7 @@ import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.ui.theme.AppThemeCatalog
 import com.nullshield.dns.ui.theme.AppThemeSpec
 import com.nullshield.dns.ui.theme.ThemeStyler
+import com.nullshield.dns.ui.widget.ZoomableFrameLayout
 
 class NullShieldDialogBuilder(private val context: Context) {
 
@@ -183,7 +184,9 @@ class NullShieldDialogBuilder(private val context: Context) {
         })
         root.addView(headerRow)
 
-        val dialog = MaterialAlertDialogBuilder(context).setView(root).create()
+        val zoomRoot = ZoomableFrameLayout.wrapDialogContent(context, root)
+        val dialog = MaterialAlertDialogBuilder(context).setView(zoomRoot).create()
+        zoomRoot.attachBackReset(dialog)
 
         // Message body inside a sleek rounded surface card
         messageText?.let { msg ->

@@ -785,10 +785,10 @@
 
                 <ImageView
                     android:id="@+id/ivBlockRateShield"
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
                     android:contentDescription="@string/card_block_rate"
-                    android:src="@drawable/ic_shield_filled" />
+                    android:src="@drawable/ic_shield_hud_dark" />
 
                 <LinearLayout
                     android:layout_width="0dp"

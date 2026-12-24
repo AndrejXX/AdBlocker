@@ -18,6 +18,7 @@ import com.nullshield.dns.ui.widget.PowerButtonIcon
 import com.nullshield.dns.ui.widget.PowerButtonSpeed
 import com.nullshield.dns.ui.widget.PowerButtonStyle
 import com.nullshield.dns.ui.widget.PowerShieldView
+import com.nullshield.dns.ui.widget.ZoomableFrameLayout
 
 object PowerButtonPickerDialog {
 
@@ -86,9 +87,11 @@ object PowerButtonPickerDialog {
         val previews = mutableListOf<Pair<PowerButtonStyle, PowerShieldView>>()
         val rows = mutableListOf<Pair<PowerButtonStyle, ItemPowerButtonOptionBinding>>()
 
+        val zoomRoot = ZoomableFrameLayout.wrapDialogContent(context, b.root)
         val dialog = MaterialAlertDialogBuilder(context)
-            .setView(b.root)
+            .setView(zoomRoot)
             .create()
+        zoomRoot.attachBackReset(dialog)
 
         fun refreshSelectionUI() {
             for ((st, row) in rows) {

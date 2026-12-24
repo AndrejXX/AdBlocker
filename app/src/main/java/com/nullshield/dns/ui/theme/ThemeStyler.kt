@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
+import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -598,6 +599,13 @@ object ThemeStyler {
             canvas.drawRect(rect.left, rect.top, rect.right, rect.top + topAccentPx, accentPaint)
             canvas.restore()
             canvas.drawRoundRect(rect, cornerPx, cornerPx, strokePaint)
+        }
+
+        override fun getOutline(outline: Outline) {
+            val b = bounds
+            if (b.width() > 0 && b.height() > 0) {
+                outline.setRoundRect(b, cornerPx)
+            }
         }
 
         override fun setAlpha(alpha: Int) {

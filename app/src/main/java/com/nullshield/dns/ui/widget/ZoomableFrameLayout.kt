@@ -1,14 +1,17 @@
 package com.nullshield.dns.ui.widget
 
 import android.animation.ValueAnimator
+import android.app.Dialog
 import android.content.Context
-import android.os.SystemClock
 import android.util.AttributeSet
+import android.os.SystemClock
 import android.view.GestureDetector
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import kotlin.math.abs
@@ -18,6 +21,11 @@ class ZoomableFrameLayout @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : FrameLayout(context, attrs, defStyleAttr) {
+
+    init {
+        clipChildren = true
+        clipToPadding = true
+    }
 
     private var scaleFactor = 1.0f
     private var translateX = 0f
@@ -109,6 +117,17 @@ class ZoomableFrameLayout @JvmOverloads constructor(
         }
     }
 
+    fun attachBackReset(dialog: Dialog) {
+        dialog.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && isZoomed()) {
+                resetZoom(animate = true)
+                true
+            } else {
+                false
+            }
+        }
+    }
+
     private fun zoomTarget(): View? = if (childCount > 0) getChildAt(0) else null
 
     private fun clampTranslation(target: View) {
@@ -174,14 +193,11 @@ class ZoomableFrameLayout @JvmOverloads constructor(
             cancelChildTouches(ev)
             if (action == MotionEvent.ACTION_POINTER_UP) {
                 val upIndex = ev.actionIndex
-                val upId = ev.getPointerId(upIndex)
-                if (upId == activePointerId) {
-                    val newIdx = if (upIndex == 0) 1 else 0
-                    if (newIdx < ev.pointerCount) {
-                        activePointerId = ev.getPointerId(newIdx)
-                        lastTouchX = ev.getX(newIdx)
-                        lastTouchY = ev.getY(newIdx)
-                    }
+                val newIdx = if (upIndex == 0) 1 else 0
+                if (newIdx < ev.pointerCount) {
+                    activePointerId = ev.getPointerId(newIdx)
+                    lastTouchX = ev.getX(newIdx)
+                    lastTouchY = ev.getY(newIdx)
                 }
             }
             return true
@@ -238,7 +254,33 @@ class ZoomableFrameLayout @JvmOverloads constructor(
 
     companion object {
         private const val MIN_SCALE = 1.0f
-        private const val MAX_SCALE = 3.0f
+        private const val MAX_SCALE = 4.0f
         private const val SNAP_RESET_THRESHOLD = 1.04f
+
+        fun wrapDialogContent(context: Context, content: View): ZoomableFrameLayout {
+            (content.parent as? ViewGroup)?.removeView(content)
+            val wrapper = ZoomableFrameLayout(context).apply {
+                clipChildren = true
+                clipToPadding = true
+                val bg = content.background
+                if (bg != null) {
+                    background = bg
+                    content.background = null
+                    clipToOutline = true
+                }
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            }
+            wrapper.addView(
+                content,
+                LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+            return wrapper
+        }
     }
 }

@@ -686,7 +686,10 @@ class HomeFragment : Fragment() {
         binding.cardRecentBlocked.visibility = if (cfg.showHomeRecentBlocked) View.VISIBLE else View.GONE
         updateBatterySetupCard()
 
-        binding.ivBlockRateShield.setColorFilter(theme.accent)
+        binding.ivBlockRateShield.clearColorFilter()
+        binding.ivBlockRateShield.setImageResource(
+            if (theme.isLight) R.drawable.ic_shield_hud_light else R.drawable.ic_shield_hud_dark
+        )
         binding.pbBlockRate.progressTintList = ColorStateList.valueOf(theme.accent)
         binding.btnViewAllLogs.setTextColor(theme.accent)
         binding.btnResumeNow.setTextColor(theme.accent)

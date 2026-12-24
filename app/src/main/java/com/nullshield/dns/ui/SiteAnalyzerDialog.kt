@@ -20,6 +20,7 @@ import com.nullshield.dns.NullShieldApp
 import com.nullshield.dns.engine.SiteForensicsEngine
 import com.nullshield.dns.ui.theme.AppThemeCatalog
 import com.nullshield.dns.ui.theme.ThemeStyler
+import com.nullshield.dns.ui.widget.ZoomableFrameLayout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -143,7 +144,9 @@ object SiteAnalyzerDialog {
             gravity = Gravity.END; topMargin = (10 * dp).toInt()
         })
 
-        val dialog = MaterialAlertDialogBuilder(context).setView(root).create()
+        val zoomRoot = ZoomableFrameLayout.wrapDialogContent(context, root)
+        val dialog = MaterialAlertDialogBuilder(context).setView(zoomRoot).create()
+        zoomRoot.attachBackReset(dialog)
         btnClose.setOnClickListener { dialog.dismiss() }
         dialog.setOnDismissListener { scope.cancel() }
 

@@ -130,6 +130,10 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (binding.lockOverlay.visibility == View.VISIBLE && binding.lockOverlay.isZoomed()) {
+                    binding.lockOverlay.resetZoom(animate = true)
+                    return
+                }
                 if (binding.zoomContainer.isZoomed()) {
                     binding.zoomContainer.resetZoom(animate = true)
                     return
@@ -237,6 +241,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.lockOverlay.setBackgroundColor(theme.bg)
+        binding.ivLockShield.clearColorFilter()
+        binding.ivLockShield.setImageResource(
+            if (theme.isLight) R.drawable.ic_shield_hud_light else R.drawable.ic_shield_hud_dark
+        )
         ThemeStyler.styleOutlinedButton(binding.btnUnlockNow, theme, theme.textPrimary, theme.outline)
 
         @Suppress("DEPRECATION")

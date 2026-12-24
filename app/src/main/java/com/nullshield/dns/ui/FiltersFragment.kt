@@ -1,6 +1,6 @@
 package com.nullshield.dns.ui
 
-import android.app.TimePickerDialog
+import android.widget.TimePicker
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -257,18 +257,35 @@ class FiltersFragment : Fragment() {
         dlg.btnScheduleStart.text = formatMinutes(startMin)
         dlg.btnScheduleEnd.text = formatMinutes(endMin)
 
+        fun showZoomableTimePicker(title: String, initialMin: Int, onPicked: (Int) -> Unit) {
+            val picker = TimePicker(ctx).apply {
+                setIs24HourView(true)
+                hour = initialMin / 60
+                minute = initialMin % 60
+            }
+            NullShieldDialogBuilder(ctx)
+                .setTitle(title)
+                .setBadge("TIME")
+                .setView(picker)
+                .setPositiveButton("OK") { _, _ ->
+                    onPicked(picker.hour * 60 + picker.minute)
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+
         dlg.btnScheduleStart.setOnClickListener {
-            TimePickerDialog(ctx, { _, hour, minute ->
-                startMin = hour * 60 + minute
+            showZoomableTimePicker("Start Time", startMin) { picked ->
+                startMin = picked
                 dlg.btnScheduleStart.text = formatMinutes(startMin)
-            }, startMin / 60, startMin % 60, true).show()
+            }
         }
 
         dlg.btnScheduleEnd.setOnClickListener {
-            TimePickerDialog(ctx, { _, hour, minute ->
-                endMin = hour * 60 + minute
+            showZoomableTimePicker("End Time", endMin) { picked ->
+                endMin = picked
                 dlg.btnScheduleEnd.text = formatMinutes(endMin)
-            }, endMin / 60, endMin % 60, true).show()
+            }
         }
 
         dlg.containerScheduleServices.removeAllViews()
