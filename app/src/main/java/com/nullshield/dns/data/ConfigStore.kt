@@ -552,7 +552,7 @@ class ConfigStore(private val context: Context) {
             val resetFallback = cur.customDnsProfiles.any { it.id == cur.fallbackUpstreamId }
             cur.copy(
                 customDnsProfiles = emptyList(),
-                upstreamId = if (resetPrimary) UpstreamPresets.DEFAULT_ID else cur.upstreamId,
+                upstreamId = if (resetPrimary) "cloudflare_doh" else cur.upstreamId,
                 fallbackUpstreamId = if (resetFallback) UpstreamPresets.NONE_ID else cur.fallbackUpstreamId
             )
         }

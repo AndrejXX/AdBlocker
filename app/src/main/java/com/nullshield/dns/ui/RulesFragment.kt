@@ -693,7 +693,7 @@ class RulesFragment : Fragment() {
                 val filtered = cfg.dnsRewrites.filter {
                     rewriteSearchQuery.isEmpty() ||
                         it.domain.contains(rewriteSearchQuery, true) ||
-                        it.ip.contains(rewriteSearchQuery, true)
+                        it.targetIp.contains(rewriteSearchQuery, true)
                 }
                 rewriteAdapter.submitList(filtered.map { RewriteRowModel(it, tid) })
                 binding.tvEmptyRewrites.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
