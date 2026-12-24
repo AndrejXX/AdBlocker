@@ -46,7 +46,7 @@ class SiteAnalysisFragment : Fragment() {
     private enum class FeedMode(val label: String) {
         RECENT("RECENT"),
         RISKY("HIGH RISK"),
-        NEW_30D("NEW / 30D"),
+        NEW_30D("NEW / 30 d"),
         BLOCKED("BLOCKED"),
         HISTORY("HISTORY")
     }
@@ -74,6 +74,7 @@ class SiteAnalysisFragment : Fragment() {
     private val feedChipViews = ArrayList<TextView>(5)
     private lateinit var feedSubRow: LinearLayout
     private lateinit var tvSubtitle: TextView
+    private lateinit var btnLegendSite: TextView
     private lateinit var btnRefreshSite: ImageButton
     private lateinit var btnClearSite: ImageButton
     private lateinit var feedScroll: ScrollView
@@ -357,7 +358,22 @@ class SiteAnalysisFragment : Fragment() {
                 }
             }
         }
+        btnLegendSite = TextView(ctx).apply {
+            text = "LEGEND"
+            textSize = 9.5f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            isClickable = true
+            isFocusable = true
+            gravity = Gravity.CENTER
+            setPadding((9 * dp).toInt(), (6 * dp).toInt(), (9 * dp).toInt(), (6 * dp).toInt())
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (30 * dp).toInt()).apply {
+                marginEnd = (5 * dp).toInt()
+            }
+            setOnClickListener { BadgeLegendDialog.show(ctx, currentTheme) }
+        }
+        styleLegendButton(ctx, currentTheme)
         feedSubRow.addView(tvSubtitle)
+        feedSubRow.addView(btnLegendSite)
         feedSubRow.addView(btnRefreshSite)
         feedSubRow.addView(btnClearSite)
         rootLayout.addView(feedSubRow)
@@ -386,16 +402,16 @@ class SiteAnalysisFragment : Fragment() {
             }
         }
         btnBackToFeed = TextView(ctx).apply {
-            text = "‹  Feed"
-            textSize = 14f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(currentTheme.textPrimary)
+            text = "←  BACK"
+            textSize = 11.5f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             isClickable = true
             isFocusable = true
-            setPadding((2 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), (6 * dp).toInt())
-            background = if (currentTheme.isEditorial) null else ThemeStyler.pillDrawable(ctx, currentTheme, currentTheme.surfaceVariant, currentTheme.outline)
+            gravity = Gravity.CENTER
+            setPadding((14 * dp).toInt(), (8 * dp).toInt(), (14 * dp).toInt(), (8 * dp).toInt())
             setOnClickListener { showFeedView() }
         }
+        styleBackButton(ctx, currentTheme)
         tvReportModeHint = TextView(ctx).apply {
             text = ""
             textSize = 10.5f
@@ -463,8 +479,8 @@ class SiteAnalysisFragment : Fragment() {
                                 setColor(next.surfaceVariant)
                                 setStroke((1f * dp).toInt().coerceAtLeast(1), next.outline)
                             }
-                            btnBackToFeed.setTextColor(if (next.isEditorial) next.textPrimary else next.accent)
-                            btnBackToFeed.background = if (next.isEditorial) null else ThemeStyler.pillDrawable(requireContext(), next, next.accentContainer, next.accent)
+                            styleBackButton(requireContext(), next)
+                            styleLegendButton(requireContext(), next)
                             updateModeToggleUi()
                             updateFeedChipsUi()
                             activeReport?.let { rep -> renderInlineReport(rep) } ?: renderFeed()
@@ -487,6 +503,24 @@ class SiteAnalysisFragment : Fragment() {
             app.activityLog.forceRefreshFlows()
             savedHistory = app.siteHistoryStore.loadAll()
         }
+    }
+
+    private fun styleBackButton(ctx: android.content.Context, theme: AppThemeSpec) {
+        val dp = ctx.resources.displayMetrics.density
+        val accentBlue = if (theme.isLight) 0xFF0284C7.toInt() else 0xFF38BDF8.toInt()
+        btnBackToFeed.setTextColor(accentBlue)
+        btnBackToFeed.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = if (theme.isEditorial) 5f * dp else 12f * dp
+            setColor(ColorUtils.blendARGB(theme.surface, accentBlue, if (theme.isLight) 0.12f else 0.20f))
+            setStroke((1.5f * dp).toInt().coerceAtLeast(1), accentBlue)
+        }
+    }
+
+    private fun styleLegendButton(ctx: android.content.Context, theme: AppThemeSpec) {
+        val accentBlue = if (theme.isLight) 0xFF0284C7.toInt() else 0xFF38BDF8.toInt()
+        btnLegendSite.setTextColor(accentBlue)
+        btnLegendSite.background = ThemeStyler.pillDrawable(ctx, theme)
     }
 
     private fun updateModeToggleUi() {
@@ -701,7 +735,7 @@ class SiteAnalysisFragment : Fragment() {
                 riskHint != null -> if (currentTheme.isEditorial) "!" else riskHint
                 item.lastAction == DnsAction.BLOCKED -> "BLK"
                 item.isFirstSeen -> "NEW"
-                item.isFirstIn30d -> "30D"
+                item.isFirstIn30d -> "30 d"
                 else -> "×${item.hitCount}"
             }
             val isBlocked = (item.lastAction == DnsAction.BLOCKED)

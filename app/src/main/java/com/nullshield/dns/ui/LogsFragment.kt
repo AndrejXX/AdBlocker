@@ -204,6 +204,7 @@ class LogsFragment : Fragment() {
         }
 
         binding.btnFilterApp.setOnClickListener { showAppFilterDialog() }
+        binding.btnLogLegend.setOnClickListener { BadgeLegendDialog.show(requireContext(), currentTheme) }
 
         binding.helpLogsHeader.setOnClickListener { HelpDialog.show(requireContext(), HelpDialog.LOGS_HEADER_TITLE, HelpDialog.LOGS_HEADER_MSG) }
         binding.helpLogQuickFilter.setOnClickListener { HelpDialog.show(requireContext(), HelpDialog.LOGS_QUICK_FILTER_TITLE, HelpDialog.LOGS_QUICK_FILTER_MSG) }
@@ -307,6 +308,8 @@ class LogsFragment : Fragment() {
         binding.btnExportLogs.setTextColor(theme.info)
         binding.btnFilterApp.background = ThemeStyler.pillDrawable(requireContext(), theme)
         binding.btnFilterApp.setTextColor(theme.info)
+        binding.btnLogLegend.background = ThemeStyler.pillDrawable(requireContext(), theme)
+        binding.btnLogLegend.setTextColor(if (theme.isLight) 0xFF0284C7.toInt() else 0xFF38BDF8.toInt())
         binding.tvLogCount.setTextColor(theme.textSecondary)
         binding.tvEmptyActivity.setTextColor(theme.textSecondary)
     }
@@ -757,7 +760,7 @@ class LogsFragment : Fragment() {
                 holder.binding.tvLogNewBadge.background = ThemeStyler.pillDrawable(ctx, theme, newBg, theme.info)
                 holder.binding.tvLogNewBadge.setTextColor(theme.info)
             } else if (entry.isFirstIn30d) {
-                holder.binding.tvLogNewBadge.text = "30D"
+                holder.binding.tvLogNewBadge.text = "30 d"
                 holder.binding.tvLogNewBadge.visibility = View.VISIBLE
                 val col30 = if (theme.isEditorial) theme.info else theme.accentSecondary
                 val bg30 = ColorUtils.blendARGB(theme.surface, col30, if (theme.isLight) 0.12f else 0.18f)

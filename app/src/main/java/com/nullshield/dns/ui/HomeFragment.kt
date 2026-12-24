@@ -17,6 +17,12 @@ import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.DiffUtil
+import android.view.MotionEvent
+import android.annotation.SuppressLint
 import android.view.ViewTreeObserver
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -76,6 +82,7 @@ class HomeFragment : Fragment() {
 
     private var lastThemeId: String = ""
     private var lastRecentSignature: String = ""
+    private lateinit var recentBlockedAdapter: RecentBlockedAdapter
     private var lastInsightsSignature: String = ""
     private var windowFocusListener: ViewTreeObserver.OnWindowFocusChangeListener? = null
 
@@ -282,10 +289,25 @@ class HomeFragment : Fragment() {
                 .show()
         }
 
+        recentBlockedAdapter = RecentBlockedAdapter(
+            themeProvider = { activeTheme() },
+            timeFmt = timeFmt,
+            onAllow = { entry ->
+                app.configStore.addWhitelist(entry.domain, includeSubdomains = false)
+                app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, includeSubdomains = false)
+                Toast.makeText(requireContext(), "Allowed: ${entry.domain}", Toast.LENGTH_SHORT).show()
+            },
+            onRowClick = { entry -> showRecentBlockedEntryDialog(entry) }
+        )
+        binding.rvRecentBlocked.layoutManager = LinearLayoutManager(requireContext())
+        binding.rvRecentBlocked.itemAnimator = null
+        binding.rvRecentBlocked.adapter = recentBlockedAdapter
+        setupRecentBlockedNestedScroll()
+
         binding.btnRefreshRecentBlocked.setOnClickListener {
             app.activityLog.forceRefreshFlows()
             lastRecentSignature = ""
-            renderRecentBlocked(app.activityLog.entries.value, activeTheme())
+            renderRecentBlocked(app.activityLog.todayBlockedEntries.value, activeTheme())
             Toast.makeText(requireContext(), "Recent blocked refreshed", Toast.LENGTH_SHORT).show()
         }
 
@@ -638,7 +660,7 @@ class HomeFragment : Fragment() {
                         renderHeroAndWarnings(RuntimeState.current, cfg)
                         renderChart(app.activityLog.stats.value, theme)
                         renderInsights(app.activityLog.stats.value, theme)
-                        renderRecentBlocked(app.activityLog.entries.value, theme)
+                        renderRecentBlocked(app.activityLog.todayBlockedEntries.value, theme)
                     }
                 }
                 launch {
@@ -667,7 +689,7 @@ class HomeFragment : Fragment() {
                     }
                 }
                 launch {
-                    app.activityLog.entries.collect { entries ->
+                    app.activityLog.todayBlockedEntries.collect { entries ->
                         renderRecentBlocked(entries, activeTheme())
                     }
                 }
@@ -987,7 +1009,7 @@ class HomeFragment : Fragment() {
         for (item in items) {
             val row = ItemTopCounterBinding.inflate(inflater, binding.containerTopInsights, false)
             row.tvTopLabel.text = item.label
-            row.tvTopLabel.setTextColor(if (!showInsightApps) theme.danger else theme.textPrimary)
+            row.tvTopLabel.setTextColor(theme.textPrimary)
             val insightBlue = if (theme.isLight) 0xFF0284C7.toInt() else 0xFF38BDF8.toInt()
             row.tvTopCount.text = numFmt.format(item.count)
             row.tvTopCount.setTextColor(insightBlue)
@@ -1005,33 +1027,163 @@ class HomeFragment : Fragment() {
         }
     }
 
-    private fun renderRecentBlocked(entries: List<DnsLogEntry>, theme: AppThemeSpec) {
-        val recent = entries.asSequence()
-            .filter { it.action == DnsAction.BLOCKED }
-            .take(5)
-            .toList()
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupRecentBlockedNestedScroll() {
+        var lastY = 0f
+        binding.rvRecentBlocked.setOnTouchListener { v, ev ->
+            val rv = v as RecyclerView
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastY = ev.y
+                    val canScroll = rv.canScrollVertically(1) || rv.canScrollVertically(-1)
+                    v.parent?.requestDisallowInterceptTouchEvent(canScroll)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = ev.y - lastY
+                    lastY = ev.y
+                    val dir = if (dy < 0f) 1 else -1
+                    v.parent?.requestDisallowInterceptTouchEvent(rv.canScrollVertically(dir))
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+            }
+            false
+        }
+    }
 
-        val sig = "${theme.id}|" + recent.joinToString(",") { "${it.id}" }
+    private fun renderRecentBlocked(entries: List<DnsLogEntry>, theme: AppThemeSpec) {
+        val recent = entries.filter { it.action == DnsAction.BLOCKED }
+        val headId = recent.firstOrNull()?.id ?: 0L
+        val tailId = recent.lastOrNull()?.id ?: 0L
+        val sig = "${theme.id}|${recent.size}|$headId|$tailId"
         if (sig == lastRecentSignature) return
         lastRecentSignature = sig
 
-        binding.containerRecentBlocked.removeAllViews()
+        binding.tvRecentBlockedCount.text = if (recent.isEmpty()) "" else "(${numFmt.format(recent.size)} today)"
+        binding.tvRecentBlockedCount.setTextColor(theme.textSecondary)
+
         if (recent.isEmpty()) {
+            binding.rvRecentBlocked.visibility = View.GONE
             binding.tvEmptyRecentBlocked.visibility = View.VISIBLE
+            recentBlockedAdapter.submitList(emptyList())
             return
         }
         binding.tvEmptyRecentBlocked.visibility = View.GONE
+        binding.rvRecentBlocked.visibility = View.VISIBLE
 
-        val inflater = LayoutInflater.from(requireContext())
+        val dp = resources.displayMetrics.density
+        val targetHeight = if (recent.size > 20) {
+            (20 * 52f * dp).toInt()
+        } else {
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        }
+        val lp = binding.rvRecentBlocked.layoutParams
+        if (lp.height != targetHeight) {
+            lp.height = targetHeight
+            binding.rvRecentBlocked.layoutParams = lp
+        }
+
         val nowMs = System.currentTimeMillis()
-        recent.forEachIndexed { idx, entry ->
-            val row = ItemRecentBlockedBinding.inflate(inflater, binding.containerRecentBlocked, false)
+        val tid = theme.id
+        val rows = recent.mapIndexed { idx, entry ->
+            RecentBlockedRowModel(
+                entry = entry,
+                themeId = tid,
+                isFirst = (idx == 0),
+                isLast = (idx == recent.lastIndex),
+                nowBucketSec = nowMs / 30_000L
+            )
+        }
+        recentBlockedAdapter.submitList(rows)
+    }
+
+    private fun showRecentBlockedEntryDialog(entry: DnsLogEntry) {
+        val options = listOf(
+            StyledOptionItem("t5", "Temporary allow 5 min", description = "Auto-expires after 5 minutes", topBadge = "TEMP"),
+            StyledOptionItem("t15", "Temporary allow 15 min", description = "Auto-expires after 15 minutes", topBadge = "TEMP"),
+            StyledOptionItem("t60", "Temporary allow 60 min", description = "Auto-expires after 1 hour", topBadge = "TEMP"),
+            StyledOptionItem("wl", "Allow permanently (Whitelist)", description = "Always bypass blocklists for this domain", topBadge = "EXACT", topBadgeHighlight = true),
+            StyledOptionItem("test", "Test rule", description = "Inspect which list or rule matched", isActionRow = true, actionIconRes = R.drawable.ic_dns)
+        )
+        StyledDialogHelper.showSingleChoice(
+            context = requireContext(),
+            theme = activeTheme(),
+            title = entry.domain,
+            subtitle = "BLOCKED · ${entry.reason.name}",
+            iconRes = R.drawable.ic_shield_filled,
+            options = options,
+            selectedId = "",
+            cancelButtonText = "Close",
+            instantSelect = true,
+            onActionRowClick = { DomainTesterDialog.show(requireContext(), app, entry.domain) },
+            onApply = { chosen ->
+                when (chosen.id) {
+                    "t5" -> {
+                        app.domainEngine.addTemporaryAllow(entry.domain, 5)
+                        app.dnsCache.clear()
+                        app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
+                        Toast.makeText(requireContext(), "Allowed for 5 min: ${entry.domain}", Toast.LENGTH_SHORT).show()
+                    }
+                    "t15" -> {
+                        app.domainEngine.addTemporaryAllow(entry.domain, 15)
+                        app.dnsCache.clear()
+                        app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
+                        Toast.makeText(requireContext(), "Allowed for 15 min: ${entry.domain}", Toast.LENGTH_SHORT).show()
+                    }
+                    "t60" -> {
+                        app.domainEngine.addTemporaryAllow(entry.domain, 60)
+                        app.dnsCache.clear()
+                        app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
+                        Toast.makeText(requireContext(), "Allowed for 60 min: ${entry.domain}", Toast.LENGTH_SHORT).show()
+                    }
+                    "wl" -> {
+                        app.configStore.addWhitelist(entry.domain, includeSubdomains = false)
+                        app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, includeSubdomains = false)
+                        Toast.makeText(requireContext(), "Whitelisted: ${entry.domain}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        )
+    }
+
+    private data class RecentBlockedRowModel(
+        val entry: DnsLogEntry,
+        val themeId: String,
+        val isFirst: Boolean,
+        val isLast: Boolean,
+        val nowBucketSec: Long
+    )
+
+    private class RecentBlockedAdapter(
+        private val themeProvider: () -> AppThemeSpec,
+        private val timeFmt: SimpleDateFormat,
+        private val onAllow: (DnsLogEntry) -> Unit,
+        private val onRowClick: (DnsLogEntry) -> Unit
+    ) : ListAdapter<RecentBlockedRowModel, RecentBlockedAdapter.VH>(DIFF) {
+
+        class VH(val binding: ItemRecentBlockedBinding) : RecyclerView.ViewHolder(binding.root)
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            val b = ItemRecentBlockedBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+            return VH(b)
+        }
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val item = getItem(position)
+            val entry = item.entry
+            val row = holder.binding
+            val ctx = row.root.context
+            val theme = themeProvider()
+            val nowMs = System.currentTimeMillis()
+
             row.tvRecentDomain.text = entry.domain
             row.tvRecentDomain.setTextColor(theme.danger)
             val ts = timeFmt.format(Date(entry.timestampMs))
             val appPart = if (entry.appLabel.isNotBlank()) " · ${entry.appLabel}" else ""
             row.tvRecentMeta.text = "$ts$appPart · ${entry.queryType} · ${entry.reason.name}"
             row.tvRecentMeta.setTextColor(theme.textSecondary)
+
             if (theme.isEditorial) {
                 val sec = ((nowMs - entry.timestampMs) / 1000L).coerceAtLeast(0L)
                 val ageTxt = when {
@@ -1046,12 +1198,12 @@ class HomeFragment : Fragment() {
                 row.recentTimelineSpine.configure(
                     spineColor = theme.outline,
                     dotColor = theme.danger,
-                    hideTop = (idx == 0),
-                    hideBottom = (idx == recent.lastIndex),
+                    hideTop = item.isFirst,
+                    hideBottom = item.isLast,
                     highlightRing = sec < 3600L
                 )
                 row.viewRecentDot.visibility = View.GONE
-                row.root.background = if (idx < recent.lastIndex) ThemeStyler.editorialRowDividerDrawable(requireContext(), theme) else null
+                row.root.background = if (!item.isLast) ThemeStyler.editorialRowDividerDrawable(ctx, theme) else null
                 row.btnRecentAllow.background = null
                 row.btnRecentAllow.setTextColor(theme.accent)
             } else {
@@ -1059,125 +1211,20 @@ class HomeFragment : Fragment() {
                 row.recentTimelineSpine.visibility = View.GONE
                 row.viewRecentDot.visibility = View.VISIBLE
                 row.btnRecentAllow.setTextColor(theme.accent)
-                row.btnRecentAllow.background = ThemeStyler.pillDrawable(requireContext(), theme, theme.accentContainer, theme.accent)
+                row.btnRecentAllow.background = ThemeStyler.pillDrawable(ctx, theme, theme.accentContainer, theme.accent)
             }
-            row.btnRecentAllow.setOnClickListener {
-                app.configStore.addWhitelist(entry.domain, includeSubdomains = false)
-                app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, includeSubdomains = false)
-                Toast.makeText(requireContext(), "Allowed: ${entry.domain}", Toast.LENGTH_SHORT).show()
-            }
-            row.root.setOnClickListener {
-                val options = listOf(
-                    StyledOptionItem("t5", "Temporary allow 5 min", description = "Auto-expires after 5 minutes", topBadge = "TEMP"),
-                    StyledOptionItem("t15", "Temporary allow 15 min", description = "Auto-expires after 15 minutes", topBadge = "TEMP"),
-                    StyledOptionItem("t60", "Temporary allow 60 min", description = "Auto-expires after 1 hour", topBadge = "TEMP"),
-                    StyledOptionItem("wl", "Allow permanently (Whitelist)", description = "Always bypass blocklists for this domain", topBadge = "EXACT", topBadgeHighlight = true),
-                    StyledOptionItem("test", "Test rule", description = "Inspect which list or rule matched", isActionRow = true, actionIconRes = R.drawable.ic_dns)
-                )
-                StyledDialogHelper.showSingleChoice(
-                    context = requireContext(),
-                    theme = activeTheme(),
-                    title = entry.domain,
-                    subtitle = "BLOCKED · ${entry.reason.name}",
-                    iconRes = R.drawable.ic_shield_filled,
-                    options = options,
-                    selectedId = "",
-                    cancelButtonText = "Close",
-                    instantSelect = true,
-                    onActionRowClick = { DomainTesterDialog.show(requireContext(), app, entry.domain) },
-                    onApply = { chosen ->
-                        when (chosen.id) {
-                            "t5" -> {
-                                app.domainEngine.addTemporaryAllow(entry.domain, 5)
-                                app.dnsCache.clear()
-                                app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
-                                Toast.makeText(requireContext(), "Allowed for 5m: ${entry.domain}", Toast.LENGTH_SHORT).show()
-                            }
-                            "t15" -> {
-                                app.domainEngine.addTemporaryAllow(entry.domain, 15)
-                                app.dnsCache.clear()
-                                app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
-                                Toast.makeText(requireContext(), "Allowed for 15m: ${entry.domain}", Toast.LENGTH_SHORT).show()
-                            }
-                            "t60" -> {
-                                app.domainEngine.addTemporaryAllow(entry.domain, 60)
-                                app.dnsCache.clear()
-                                app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.TEMP_ALLOW, includeSubdomains = false)
-                                Toast.makeText(requireContext(), "Allowed for 60m: ${entry.domain}", Toast.LENGTH_SHORT).show()
-                            }
-                            "wl" -> {
-                                app.configStore.addWhitelist(entry.domain, includeSubdomains = false)
-                                app.activityLog.reclassifyDomain(entry.domain, DnsAction.ALLOWED, DnsReason.USER_WHITELIST, includeSubdomains = false)
-                                Toast.makeText(requireContext(), "Whitelisted: ${entry.domain}", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                )
-            }
-            binding.containerRecentBlocked.addView(row.root)
+
+            row.btnRecentAllow.setOnClickListener { onAllow(entry) }
+            row.root.setOnClickListener { onRowClick(entry) }
         }
-    }
 
-    private fun formatCountdownLabel(prefix: String, untilMs: Long): String {
-        val remSec = ((untilMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
-        return String.format(Locale.US, "%s %02d:%02d", prefix, remSec / 60L, remSec % 60L)
-    }
+        companion object {
+            private val DIFF = object : DiffUtil.ItemCallback<RecentBlockedRowModel>() {
+                override fun areItemsTheSame(a: RecentBlockedRowModel, b: RecentBlockedRowModel): Boolean =
+                    a.entry.id == b.entry.id
 
-    private fun updateCountdownUi(rt: RuntimeSnapshot, theme: AppThemeSpec) {
-        val now = System.currentTimeMillis()
-        when {
-            rt.vpnStatus == VpnStatus.PAUSED && rt.pauseUntilMs > now -> {
-                val remMs = (rt.pauseUntilMs - now).coerceAtLeast(0L)
-                val totalMs = (rt.pauseUntilMs - rt.pauseStartedAtMs).coerceAtLeast(1000L)
-                val frac = (remMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
-                val sec = remMs / 1000L
-                val bigStr = String.format(Locale.US, "%02d:%02d", sec / 60L, sec % 60L)
-                binding.tvCountdownBig.visibility = View.VISIBLE
-                binding.tvCountdownBig.text = "PAUSED · $bigStr"
-                binding.tvCountdownBig.setTextColor(theme.warning)
-                binding.tvCountdownBig.background = ThemeStyler.pillDrawable(requireContext(), theme, ColorUtils.blendARGB(theme.surface, theme.warning, 0.16f), theme.warning)
-                val sub = "Pass-through · Auto-resumes in $bigStr"
-                binding.tvStatusSubtitle.text = sub
-                binding.tvBentoStatusSubtitle.text = sub
-                binding.powerShieldView.setCountdownProgress(frac, theme.warning)
-                binding.powerShieldBento.setCountdownProgress(frac, theme.warning)
-            }
-            rt.isSafeModeActive(now) -> {
-                val remMs = (rt.safeModeUntilMs - now).coerceAtLeast(0L)
-                val totalMs = (rt.safeModeUntilMs - rt.safeModeStartedAtMs).coerceAtLeast(1000L)
-                val frac = (remMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
-                val sec = remMs / 1000L
-                val bigStr = String.format(Locale.US, "%02d:%02d", sec / 60L, sec % 60L)
-                binding.tvCountdownBig.visibility = View.VISIBLE
-                binding.tvCountdownBig.text = "SAFE MODE · $bigStr"
-                binding.tvCountdownBig.setTextColor(theme.info)
-                binding.tvCountdownBig.background = ThemeStyler.pillDrawable(requireContext(), theme, ColorUtils.blendARGB(theme.surface, theme.info, 0.16f), theme.info)
-                val sub = "Light filtering · Full resumes in $bigStr"
-                binding.tvStatusSubtitle.text = sub
-                binding.tvBentoStatusSubtitle.text = sub
-                binding.powerShieldView.setCountdownProgress(frac, theme.info)
-                binding.powerShieldBento.setCountdownProgress(frac, theme.info)
-            }
-            rt.vpnStatus == VpnStatus.INACTIVE && rt.unprotectedAutoProtectUntilMs > now -> {
-                val remMs = (rt.unprotectedAutoProtectUntilMs - now).coerceAtLeast(0L)
-                val totalMs = (rt.unprotectedAutoProtectUntilMs - rt.unprotectedTimerStartedAtMs).coerceAtLeast(1000L)
-                val frac = (remMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
-                val sec = remMs / 1000L
-                val bigStr = String.format(Locale.US, "%02d:%02d", sec / 60L, sec % 60L)
-                binding.tvCountdownBig.visibility = View.VISIBLE
-                binding.tvCountdownBig.text = "UNPROTECTED · $bigStr"
-                binding.tvCountdownBig.setTextColor(theme.danger)
-                binding.tvCountdownBig.background = ThemeStyler.pillDrawable(requireContext(), theme, ColorUtils.blendARGB(theme.surface, theme.danger, 0.16f), theme.danger)
-                val sub = "Unprotected · Auto-protect in $bigStr"
-                binding.tvStatusSubtitle.text = sub
-                binding.tvBentoStatusSubtitle.text = sub
-                binding.powerShieldView.setCountdownProgress(frac, theme.danger)
-                binding.powerShieldBento.setCountdownProgress(frac, theme.danger)
-            }
-            else -> {
-                binding.tvCountdownBig.visibility = View.GONE
-                binding.powerShieldView.setCountdownProgress(null)
-                binding.powerShieldBento.setCountdownProgress(null)
+                override fun areContentsTheSame(a: RecentBlockedRowModel, b: RecentBlockedRowModel): Boolean =
+                    a == b
             }
         }
     }

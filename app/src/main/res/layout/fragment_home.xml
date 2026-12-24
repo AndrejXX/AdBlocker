@@ -733,16 +733,17 @@
                     style="@style/BaMonoCounter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
+                    android:layout_marginEnd="6dp"
                     android:background="@drawable/bg_pill_neutral"
                     android:clickable="true"
                     android:focusable="true"
-                    android:paddingHorizontal="10dp"
+                    android:maxLines="1"
+                    android:paddingHorizontal="9dp"
                     android:paddingVertical="5dp"
                     android:tag="pill"
-                    android:text="SAFE MODE 10M"
+                    android:text="Safe mode 10 minutes"
                     android:textColor="@color/ba_blue"
-                    android:textSize="10sp"
+                    android:textSize="9.5sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -753,12 +754,13 @@
                     android:background="@drawable/bg_pill_neutral"
                     android:clickable="true"
                     android:focusable="true"
-                    android:paddingHorizontal="10dp"
+                    android:maxLines="1"
+                    android:paddingHorizontal="9dp"
                     android:paddingVertical="5dp"
                     android:tag="pill"
                     android:text="WHAT BROKE? (300s)"
                     android:textColor="@color/ba_blue"
-                    android:textSize="10sp"
+                    android:textSize="9.5sp"
                     android:textStyle="bold" />
                 <ImageView android:id="@+id/helpHomeAssist" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginStart="4dp" android:background="?attr/selectableItemBackgroundBorderless" android:clickable="true" android:contentDescription="Safe mode and what broke help" android:focusable="true" android:padding="5dp" android:src="@drawable/ic_help_circle" />
             </LinearLayout>
@@ -1443,14 +1445,26 @@
                 android:paddingBottom="8dp">
 
                 <TextView
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:tag="title"
                     android:text="@string/card_recent_blocked"
                     android:textColor="@color/ba_text_primary"
                     android:textSize="14sp"
                     android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvRecentBlockedCount"
+                    style="@style/BaMonoCounter"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:maxLines="1"
+                    android:tag="secondary"
+                    android:text=""
+                    android:textColor="@color/ba_text_secondary"
+                    android:textSize="10.5sp" />
 
                 <ImageButton
                     android:id="@+id/btnRefreshRecentBlocked"
@@ -1491,11 +1505,14 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <LinearLayout
-                android:id="@+id/containerRecentBlocked"
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvRecentBlocked"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical" />
+                android:fadeScrollbars="false"
+                android:nestedScrollingEnabled="true"
+                android:overScrollMode="ifContentScrolls"
+                android:scrollbars="vertical" />
 
             <TextView
                 android:id="@+id/tvEmptyRecentBlocked"

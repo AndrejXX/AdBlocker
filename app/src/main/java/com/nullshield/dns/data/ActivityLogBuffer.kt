@@ -69,8 +69,13 @@ class ActivityLogBuffer(
     private val dismissedStormApps = HashMap<String, Long>()
     private var activeStormAlert: RetryStormAlert? = null
 
+    private val todayBlockedRing = ArrayDeque<DnsLogEntry>()
+
     private val _entries = MutableStateFlow<List<DnsLogEntry>>(emptyList())
     val entries: StateFlow<List<DnsLogEntry>> = _entries.asStateFlow()
+
+    private val _todayBlockedEntries = MutableStateFlow<List<DnsLogEntry>>(emptyList())
+    val todayBlockedEntries: StateFlow<List<DnsLogEntry>> = _todayBlockedEntries.asStateFlow()
 
     private val _stats = MutableStateFlow(StatsSnapshot())
     val stats: StateFlow<StatsSnapshot> = _stats.asStateFlow()
@@ -100,6 +105,7 @@ class ActivityLogBuffer(
     ) {
         val nowMs = System.currentTimeMillis()
         var snapshotList: List<DnsLogEntry>? = null
+        var todayBlockedSnap: List<DnsLogEntry>? = null
         var statsSnap: StatsSnapshot? = null
         var jsonToPersist: String? = null
 
@@ -162,6 +168,8 @@ class ActivityLogBuffer(
             dayEntry.total = totalQueriesToday
 
             if (action == DnsAction.BLOCKED) {
+                if (todayBlockedRing.size >= 5000) todayBlockedRing.removeFirst()
+                todayBlockedRing.addLast(entry)
                 blockedToday++
                 dayEntry.blocked = blockedToday
                 hourlyBlocked[hour]++
@@ -197,6 +205,7 @@ class ActivityLogBuffer(
                 pruneStormAlertLocked(nowMs)
                 val ordered = buildOrderedListLocked()
                 snapshotList = ordered
+                todayBlockedSnap = buildTodayBlockedLocked()
                 statsSnap = buildStatsLocked(ordered)
             }
 
@@ -207,6 +216,7 @@ class ActivityLogBuffer(
         }
 
         if (snapshotList != null) _entries.value = snapshotList!!
+        if (todayBlockedSnap != null) _todayBlockedEntries.value = todayBlockedSnap!!
         if (statsSnap != null) _stats.value = statsSnap!!
         if (jsonToPersist != null) {
             val payload = jsonToPersist!!
@@ -223,6 +233,7 @@ class ActivityLogBuffer(
         val target = rawDomain.trim().trimEnd('.').lowercase(Locale.ROOT)
         if (target.isEmpty()) return
         val suffix = ".$target"
+        var updatedTodayBlocked: List<DnsLogEntry>? = null
         val updatedList: List<DnsLogEntry>? = synchronized(lock) {
             var changed = false
             for (i in 0 until capacity) {
@@ -234,10 +245,32 @@ class ActivityLogBuffer(
                     changed = true
                 }
             }
+            var tbChanged = false
+            val rebuilt = ArrayDeque<DnsLogEntry>(todayBlockedRing.size)
+            for (e in todayBlockedRing) {
+                val d = e.domain.trimEnd('.').lowercase(Locale.ROOT)
+                val matches = d == target || (includeSubdomains && d.endsWith(suffix))
+                if (matches) {
+                    tbChanged = true
+                    if (newAction == DnsAction.BLOCKED) {
+                        rebuilt.addLast(e.copy(action = newAction, reason = newReason))
+                    }
+                } else {
+                    rebuilt.addLast(e)
+                }
+            }
+            if (tbChanged) {
+                todayBlockedRing.clear()
+                todayBlockedRing.addAll(rebuilt)
+                updatedTodayBlocked = buildTodayBlockedLocked()
+            }
             if (changed) buildOrderedListLocked() else null
         }
         if (updatedList != null) {
             _entries.value = updatedList
+        }
+        if (updatedTodayBlocked != null) {
+            _todayBlockedEntries.value = updatedTodayBlocked!!
         }
     }
 
@@ -331,6 +364,7 @@ class ActivityLogBuffer(
 
     fun forceRefreshFlows() {
         val list: List<DnsLogEntry>
+        val tbList: List<DnsLogEntry>
         val st: StatsSnapshot
         synchronized(lock) {
             val nowMs = System.currentTimeMillis()
@@ -341,9 +375,11 @@ class ActivityLogBuffer(
             }
             pruneStormAlertLocked(nowMs)
             list = buildOrderedListLocked()
+            tbList = buildTodayBlockedLocked()
             st = buildStatsLocked(list)
         }
         _entries.value = list
+        _todayBlockedEntries.value = tbList
         _stats.value = st
     }
 
@@ -352,8 +388,10 @@ class ActivityLogBuffer(
             ring.fill(null)
             head = 0
             size = 0
+            todayBlockedRing.clear()
         }
         _entries.value = emptyList()
+        _todayBlockedEntries.value = emptyList()
     }
 
     fun resetStats() {
@@ -367,6 +405,7 @@ class ActivityLogBuffer(
             lastLatencyMs = 0L
             hourlyBlocked.fill(0L)
             hourlyAllowed.fill(0L)
+            todayBlockedRing.clear()
             dailyHistory.clear()
             dailyHistory[currentDay] = DailyTotals()
             domainBlockCounts.clear()
@@ -476,6 +515,7 @@ class ActivityLogBuffer(
         newDomainsToday = 0
         hourlyBlocked.fill(0L)
         hourlyAllowed.fill(0L)
+        todayBlockedRing.clear()
         pruneOldDaysLocked()
         dailyHistory.getOrPut(currentDay) { DailyTotals() }
     }
@@ -527,6 +567,14 @@ class ActivityLogBuffer(
         for (e in sorted) {
             map[e.key] = e.value
         }
+    }
+
+    private fun buildTodayBlockedLocked(): List<DnsLogEntry> {
+        if (todayBlockedRing.isEmpty()) return emptyList()
+        val out = ArrayList<DnsLogEntry>(todayBlockedRing.size)
+        val it = todayBlockedRing.descendingIterator()
+        while (it.hasNext()) out.add(it.next())
+        return out
     }
 
     private fun buildOrderedListLocked(): List<DnsLogEntry> {
