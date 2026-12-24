@@ -660,6 +660,7 @@ class SiteAnalysisFragment : Fragment() {
                     timestampMs = rep.scannedAtMs,
                     isFirst = (idx == 0),
                     isLast = (idx == list.lastIndex),
+                    isBlocked = (rep.localAction == "BLOCKED"),
                     onClick = { activeReport = rep; renderInlineReport(rep) }
                 ))
             }
@@ -703,12 +704,13 @@ class SiteAnalysisFragment : Fragment() {
                 item.isFirstIn30d -> "30D"
                 else -> "×${item.hitCount}"
             }
+            val isBlocked = (item.lastAction == DnsAction.BLOCKED)
             val statusCol = when {
+                isBlocked || riskHint != null -> currentTheme.danger
                 savedRep != null && savedRep.safetyScore < 40 -> currentTheme.danger
                 savedRep != null && savedRep.safetyScore < 75 -> currentTheme.warning
-                riskHint != null || item.lastAction == DnsAction.BLOCKED -> currentTheme.danger
-                item.isFirstSeen -> currentTheme.info
-                item.isFirstIn30d -> currentTheme.warning
+                savedRep != null -> currentTheme.accent
+                item.isFirstSeen || item.isFirstIn30d -> currentTheme.info
                 else -> currentTheme.accent
             }
             val relTime = DateUtils.getRelativeTimeSpanString(item.lastSeenMs, now, DateUtils.MINUTE_IN_MILLIS)
@@ -721,6 +723,7 @@ class SiteAnalysisFragment : Fragment() {
                 timestampMs = item.lastSeenMs,
                 isFirst = (idx == 0),
                 isLast = (idx == filtered.lastIndex),
+                isBlocked = isBlocked,
                 onClick = { startForensicsScan(item.domain, activeProbeMode) }
             ))
         }
@@ -746,8 +749,10 @@ class SiteAnalysisFragment : Fragment() {
         timestampMs: Long = System.currentTimeMillis(),
         isFirst: Boolean = false,
         isLast: Boolean = false,
+        isBlocked: Boolean = false,
         onClick: () -> Unit
     ): LinearLayout {
+        val domainTextColor = if (isBlocked) currentTheme.danger else currentTheme.textPrimary
         if (currentTheme.isEditorial) {
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -795,7 +800,7 @@ class SiteAnalysisFragment : Fragment() {
                 setPadding((10 * dp).toInt(), 0, (6 * dp).toInt(), 0)
             }
             textCol.addView(TextView(ctx).apply {
-                text = domain; textSize = 13.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(currentTheme.textPrimary)
+                text = domain; textSize = 13.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(domainTextColor)
                 maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE
             })
             textCol.addView(TextView(ctx).apply {
@@ -840,7 +845,7 @@ class SiteAnalysisFragment : Fragment() {
         }
         val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(TextView(ctx).apply {
-            text = domain; textSize = 13f; setTypeface(typeface, Typeface.BOLD); setTextColor(currentTheme.textPrimary)
+            text = domain; textSize = 13f; setTypeface(typeface, Typeface.BOLD); setTextColor(domainTextColor)
             maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })

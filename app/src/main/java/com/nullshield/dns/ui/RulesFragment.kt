@@ -65,7 +65,7 @@ class RulesFragment : Fragment() {
         val rule: DomainRule,
         val themeId: String,
         val isSelected: Boolean = false
-    )
+    , val isBlacklist: Boolean = false)
 
     private data class RewriteRowModel(
         val rule: DnsRewriteRule,
@@ -686,7 +686,7 @@ class RulesFragment : Fragment() {
             }
             RulesTab.BLACKLIST -> {
                 val filtered = cfg.userBlacklist.filter { ruleSearchQuery.isEmpty() || it.domain.contains(ruleSearchQuery, true) || it.note.contains(ruleSearchQuery, true) }
-                domainAdapter.submitList(filtered.map { DomainRowModel(it, tid, it.domain in selectedBulkRules) })
+                domainAdapter.submitList(filtered.map { DomainRowModel(it, tid, it.domain in selectedBulkRules, isBlacklist = true) })
                 binding.tvEmptyRules.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
             }
             RulesTab.REWRITES -> {
@@ -803,7 +803,7 @@ class RulesFragment : Fragment() {
             } else {
                 if (theme.isEditorial) ThemeStyler.editorialRowDividerDrawable(ctx, theme) else ThemeStyler.cardDrawable(ctx, theme)
             }
-            holder.binding.tvRuleDomain.setTextColor(theme.textPrimary)
+            holder.binding.tvRuleDomain.setTextColor(if (row.isBlacklist) theme.danger else theme.textPrimary)
             holder.binding.tvRuleScope.setTextColor(theme.textSecondary)
             holder.binding.btnDeleteRule.setColorFilter(theme.textSecondary)
 
@@ -911,7 +911,9 @@ class RulesFragment : Fragment() {
             holder.binding.root.background = if (theme.isEditorial) ThemeStyler.editorialRowDividerDrawable(ctx, theme) else ThemeStyler.cardDrawable(ctx, theme)
             holder.binding.ivAppIcon.setImageDrawable(entry.icon)
             holder.binding.tvAppName.text = entry.label
-            holder.binding.tvAppName.setTextColor(theme.textPrimary)
+            holder.binding.tvAppName.setTextColor(
+                if (policy == AppDnsPolicy.BLOCK_ALL) theme.danger else theme.textPrimary
+            )
             holder.binding.tvAppPackage.text = entry.packageName
             holder.binding.tvAppPackage.setTextColor(theme.textSecondary)
 

@@ -987,7 +987,7 @@ class HomeFragment : Fragment() {
         for (item in items) {
             val row = ItemTopCounterBinding.inflate(inflater, binding.containerTopInsights, false)
             row.tvTopLabel.text = item.label
-            row.tvTopLabel.setTextColor(theme.textPrimary)
+            row.tvTopLabel.setTextColor(if (!showInsightApps) theme.danger else theme.textPrimary)
             val insightBlue = if (theme.isLight) 0xFF0284C7.toInt() else 0xFF38BDF8.toInt()
             row.tvTopCount.text = numFmt.format(item.count)
             row.tvTopCount.setTextColor(insightBlue)
@@ -1027,7 +1027,7 @@ class HomeFragment : Fragment() {
         recent.forEachIndexed { idx, entry ->
             val row = ItemRecentBlockedBinding.inflate(inflater, binding.containerRecentBlocked, false)
             row.tvRecentDomain.text = entry.domain
-            row.tvRecentDomain.setTextColor(theme.textPrimary)
+            row.tvRecentDomain.setTextColor(theme.danger)
             val ts = timeFmt.format(Date(entry.timestampMs))
             val appPart = if (entry.appLabel.isNotBlank()) " · ${entry.appLabel}" else ""
             row.tvRecentMeta.text = "$ts$appPart · ${entry.queryType} · ${entry.reason.name}"

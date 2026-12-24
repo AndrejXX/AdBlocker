@@ -739,7 +739,9 @@ class LogsFragment : Fragment() {
                 holder.binding.viewStatusIndicator.visibility = View.VISIBLE
             }
             holder.binding.tvLogDomain.text = row.displayDomain
-            holder.binding.tvLogDomain.setTextColor(theme.textPrimary)
+            holder.binding.tvLogDomain.setTextColor(
+                if (entry.action == DnsAction.BLOCKED) theme.danger else theme.textPrimary
+            )
 
             val ts = timeFmt.format(Date(entry.timestampMs))
             val appPart = if (entry.appLabel.isNotBlank()) " · ${entry.appLabel}" else ""

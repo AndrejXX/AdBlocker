@@ -82,7 +82,7 @@ object SiteReportViewRenderer {
             text = report.domain
             textSize = 15.5f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(theme.textPrimary)
+            setTextColor(if (report.localAction == "BLOCKED") theme.danger else theme.textPrimary)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.MIDDLE
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
