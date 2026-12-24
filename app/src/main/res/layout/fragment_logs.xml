@@ -231,7 +231,7 @@
             android:paddingHorizontal="9dp"
             android:paddingVertical="5dp"
             android:tag="pill"
-            android:text="LEGEND"
+            android:text="@string/btn_legend"
             android:textColor="@color/ba_blue"
             android:textSize="10sp"
             android:textStyle="bold" />

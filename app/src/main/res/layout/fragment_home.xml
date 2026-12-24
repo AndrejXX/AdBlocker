@@ -741,7 +741,7 @@
                     android:paddingHorizontal="9dp"
                     android:paddingVertical="5dp"
                     android:tag="pill"
-                    android:text="Safe mode 10 minutes"
+                    android:text="Safe mode (10 min)"
                     android:textColor="@color/ba_blue"
                     android:textSize="9.5sp"
                     android:textStyle="bold" />

@@ -359,7 +359,7 @@ class SiteAnalysisFragment : Fragment() {
             }
         }
         btnLegendSite = TextView(ctx).apply {
-            text = "LEGEND"
+            text = getString(R.string.btn_legend)
             textSize = 9.5f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             isClickable = true

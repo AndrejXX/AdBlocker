@@ -61,4 +61,5 @@
     <string name="site_analysis_title">Analiza sitea</string>
     <string name="site_mode_stealth">STEALTH</string>
     <string name="site_mode_active">AKTIVNO</string>
+    <string name="btn_legend">LEGENDA</string>
 </resources>

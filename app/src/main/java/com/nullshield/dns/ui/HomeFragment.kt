@@ -1338,7 +1338,7 @@ class HomeFragment : Fragment() {
             NullShieldDialogBuilder(ctx)
                 .setTitle("What Broke? (Last 300s)")
                 .setMessage("No domains were blocked in the last 300 seconds (5 min).\n\nIf a site or app is failing right now, try Safe Mode 10m to temporarily switch to Light filtering.")
-                .setPositiveButton("Safe Mode 10m") { _, _ -> if (RuntimeState.current.vpnStatus == VpnStatus.ACTIVE) NullShieldVpnService.startSafeMode(ctx, 10) }
+                .setPositiveButton("Safe mode (10 min)") { _, _ -> if (RuntimeState.current.vpnStatus == VpnStatus.ACTIVE) NullShieldVpnService.startSafeMode(ctx, 10) }
                 .setNegativeButton("Close", null).show()
             return
         }
