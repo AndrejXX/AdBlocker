@@ -1,6 +1,44 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Clean up stray files accidentally introduced by browser-update.zip
+rm -f \
+      "MainActivity.java" \
+      "app/build.gradle" \
+      "app/src/main/res/drawable/ic_launcher_background.png" \
+      "app/src/main/res/drawable/ic_launcher_background_light.png" \
+      "app/src/main/res/drawable/ic_launcher_foreground.png" \
+      "app/src/main/res/drawable/ic_launcher_foreground_light.png" \
+      "app/src/main/res/drawable/ic_launcher_monochrome.png" \
+      "app/src/main/res/drawable/ic_launcher_monochrome_light.png" \
+      "app/src/main/res/mipmap-anydpi-v26/ic_launcher_light.xml" \
+      "app/src/main/res/mipmap-anydpi-v26/ic_launcher_light_round.xml" \
+      "app/src/main/res/mipmap-hdpi/ic_launcher.png" \
+      "app/src/main/res/mipmap-hdpi/ic_launcher_light.png" \
+      "app/src/main/res/mipmap-hdpi/ic_launcher_light_round.png" \
+      "app/src/main/res/mipmap-hdpi/ic_launcher_round.png" \
+      "app/src/main/res/mipmap-mdpi/ic_launcher.png" \
+      "app/src/main/res/mipmap-mdpi/ic_launcher_light.png" \
+      "app/src/main/res/mipmap-mdpi/ic_launcher_light_round.png" \
+      "app/src/main/res/mipmap-mdpi/ic_launcher_round.png" \
+      "app/src/main/res/mipmap-xhdpi/ic_launcher.png" \
+      "app/src/main/res/mipmap-xhdpi/ic_launcher_light.png" \
+      "app/src/main/res/mipmap-xhdpi/ic_launcher_light_round.png" \
+      "app/src/main/res/mipmap-xhdpi/ic_launcher_round.png" \
+      "app/src/main/res/mipmap-xxhdpi/ic_launcher.png" \
+      "app/src/main/res/mipmap-xxhdpi/ic_launcher_light.png" \
+      "app/src/main/res/mipmap-xxhdpi/ic_launcher_light_round.png" \
+      "app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png" \
+      "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" \
+      "app/src/main/res/mipmap-xxxhdpi/ic_launcher_light.png" \
+      "app/src/main/res/mipmap-xxxhdpi/ic_launcher_light_round.png" \
+      "app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png" \
+      "hud_consent.js" \
+      "hud_dark.js" \
+      "hud_inject.js" \
+      "hud_tools.js" \
+      "hud_translate.js"
+
 # Clean up removed legacy files and unused drawables from earlier versions
 rm -rf app/src/main/java/com/nullshield/dns/shizuku \
        app/src/main/aidl \
