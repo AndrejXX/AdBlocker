@@ -112,7 +112,8 @@ class SiteAnalysisFragment : Fragment() {
         rootLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             val padH = (15 * dp).toInt()
-            setPadding(padH, (12 * dp).toInt(), padH, (92 * dp).toInt())
+            val embedded = arguments?.getBoolean(ARG_EMBEDDED, false) == true
+            setPadding(padH, ((if (embedded) 4 else 12) * dp).toInt(), padH, (92 * dp).toInt())
             setBackgroundColor(currentTheme.bg)
         }
 
@@ -123,11 +124,12 @@ class SiteAnalysisFragment : Fragment() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        val isEmbedded = arguments?.getBoolean(ARG_EMBEDDED, false) == true
         tvTitle = TextView(ctx).apply {
-            text = getString(R.string.site_analysis_title)
-            textSize = 19f
+            text = if (isEmbedded) "URL & Risk Forensics" else getString(R.string.site_analysis_title)
+            textSize = if (isEmbedded) 13f else 19f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(currentTheme.textPrimary)
+            setTextColor(if (isEmbedded) currentTheme.textSecondary else currentTheme.textPrimary)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val btnHelp = ImageView(ctx).apply {
@@ -898,5 +900,12 @@ class SiteAnalysisFragment : Fragment() {
         card.addView(leftStrip, LinearLayout.LayoutParams((4 * dp).toInt(), ViewGroup.LayoutParams.MATCH_PARENT))
         card.addView(body, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         return card
+    }
+
+    companion object {
+        private const val ARG_EMBEDDED = "embedded"
+        fun newEmbedded(): SiteAnalysisFragment = SiteAnalysisFragment().apply {
+            arguments = Bundle().apply { putBoolean(ARG_EMBEDDED, true) }
+        }
     }
 }

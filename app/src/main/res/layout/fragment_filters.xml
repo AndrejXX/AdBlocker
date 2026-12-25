@@ -15,6 +15,7 @@
         android:paddingBottom="96dp">
 
         <LinearLayout
+            android:id="@+id/headerFiltersStandalone"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"

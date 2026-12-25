@@ -27,28 +27,28 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checked="true"
-                android:text="All (35)" />
+                android:text="All (12)" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipThemeDark"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Dark (12)" />
+                android:text="Dark (4)" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipThemeWhite"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="White (12)" />
+                android:text="Light (4)" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipThemeGray"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Gray (11)" />
+                android:text="Gray (4)" />
         </com.google.android.material.chip.ChipGroup>
     </HorizontalScrollView>
 

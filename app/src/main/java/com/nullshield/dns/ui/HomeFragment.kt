@@ -82,6 +82,7 @@ class HomeFragment : Fragment() {
 
     private var lastThemeId: String = ""
     private var lastRecentSignature: String = ""
+    private var lastCountdownRenderKey: String = ""
     private lateinit var recentBlockedAdapter: RecentBlockedAdapter
     private var lastInsightsSignature: String = ""
     private var windowFocusListener: ViewTreeObserver.OnWindowFocusChangeListener? = null
@@ -166,10 +167,7 @@ class HomeFragment : Fragment() {
             renderHeroAndWarnings(RuntimeState.current, app.configStore.current)
             Toast.makeText(requireContext(), "Dashboard refreshed", Toast.LENGTH_SHORT).show()
         }
-        binding.btnPause5.setOnClickListener { NullShieldVpnService.pause(requireContext(), 5) }
-        binding.btnPause15.setOnClickListener { NullShieldVpnService.pause(requireContext(), 15) }
-        binding.btnPause60.setOnClickListener { NullShieldVpnService.pause(requireContext(), 60) }
-        binding.btnPauseCustom.setOnClickListener { showCustomPauseDialog() }
+        binding.btnPauseMenu.setOnClickListener { showCustomPauseDialog() }
         binding.btnExtendPause5.setOnClickListener {
             NullShieldVpnService.extendPause(requireContext(), 5)
             Toast.makeText(requireContext(), "Pause extended by +5 minutes", Toast.LENGTH_SHORT).show()
@@ -307,6 +305,7 @@ class HomeFragment : Fragment() {
         binding.btnRefreshRecentBlocked.setOnClickListener {
             app.activityLog.forceRefreshFlows()
             lastRecentSignature = ""
+        lastCountdownRenderKey = ""
             renderRecentBlocked(app.activityLog.todayBlockedEntries.value, activeTheme())
             Toast.makeText(requireContext(), "Recent blocked refreshed", Toast.LENGTH_SHORT).show()
         }
@@ -318,6 +317,7 @@ class HomeFragment : Fragment() {
                 .setPositiveButton("Clear") { _, _ ->
                     app.activityLog.clearLog()
                     lastRecentSignature = ""
+        lastCountdownRenderKey = ""
                     Toast.makeText(requireContext(), "DNS log cleared", Toast.LENGTH_SHORT).show()
                 }
                 .setNegativeButton("Cancel", null)
@@ -495,10 +495,10 @@ class HomeFragment : Fragment() {
             .setMessage(body)
             .setPositiveButton("Close", null)
             .setNeutralButton("Open Filters") { _, _ ->
-                (activity as? MainActivity)?.navigateToTab(MainActivity.TAB_FILTERS)
+                (activity as? MainActivity)?.navigateToProtection(ProtectionHubFragment.SEG_SHIELD)
             }
             .setNegativeButton("Open Rules") { _, _ ->
-                (activity as? MainActivity)?.navigateToTab(MainActivity.TAB_RULES)
+                (activity as? MainActivity)?.navigateToProtection(ProtectionHubFragment.SEG_RULES)
             }
             .show()
     }
@@ -613,7 +613,7 @@ class HomeFragment : Fragment() {
             selectedId = cfg.profile.name,
             applyButtonText = "APPLY PROFILE",
             onActionRowClick = {
-                (activity as? MainActivity)?.navigateToTab(MainActivity.TAB_FILTERS)
+                (activity as? MainActivity)?.navigateToProtection(ProtectionHubFragment.SEG_SHIELD)
             },
             onApply = { chosen ->
                 val target = runCatching { FilterProfile.valueOf(chosen.id) }.getOrNull()
@@ -751,6 +751,7 @@ class HomeFragment : Fragment() {
 
         // Force rebuild of dynamic insight/recent rows in the new theme
         lastRecentSignature = ""
+        lastCountdownRenderKey = ""
         lastInsightsSignature = ""
     }
 
@@ -894,14 +895,14 @@ class HomeFragment : Fragment() {
                     isActiveShield = false
                     statusText = formatStatusLabel("Trusted Wi-Fi", theme)
                     subtitleText = "Auto-paused on ${rt.currentWifiSsid}"
-                    binding.rowPauseControls.visibility = View.GONE
+                    binding.btnPauseMenu.visibility = View.GONE
                     binding.rowCountdownActions.visibility = View.GONE
                 } else if (safeActive) {
                     ringColor = theme.info
                     isActiveShield = true
                     statusText = formatStatusLabel("Safe Mode (Light)", theme)
                     subtitleText = formatCountdownLabel("Full protection resumes in", rt.safeModeUntilMs)
-                    binding.rowPauseControls.visibility = View.GONE
+                    binding.btnPauseMenu.visibility = View.GONE
                     binding.rowCountdownActions.visibility = View.VISIBLE
                     binding.btnExtendPause5.visibility = View.GONE
                     binding.btnResumeNow.visibility = View.GONE
@@ -916,7 +917,7 @@ class HomeFragment : Fragment() {
                     } else {
                         getString(R.string.subtitle_vpn_active)
                     }
-                    binding.rowPauseControls.visibility = View.VISIBLE
+                    binding.btnPauseMenu.visibility = View.VISIBLE
                     binding.rowCountdownActions.visibility = View.GONE
                 }
             }
@@ -925,7 +926,7 @@ class HomeFragment : Fragment() {
                 isActiveShield = false
                 statusText = formatStatusLabel(getString(R.string.status_paused), theme)
                 subtitleText = formatCountdownLabel("Pass-through · Auto-resumes in", rt.pauseUntilMs)
-                binding.rowPauseControls.visibility = View.GONE
+                binding.btnPauseMenu.visibility = View.GONE
                 binding.rowCountdownActions.visibility = View.VISIBLE
                 binding.btnExtendPause5.visibility = View.VISIBLE
                 binding.btnResumeNow.visibility = View.VISIBLE
@@ -942,7 +943,7 @@ class HomeFragment : Fragment() {
                 } else {
                     getString(R.string.subtitle_inactive)
                 }
-                binding.rowPauseControls.visibility = View.GONE
+                binding.btnPauseMenu.visibility = View.GONE
                 binding.rowCountdownActions.visibility = if (hasAutoProtect) View.VISIBLE else View.GONE
                 binding.btnExtendPause5.visibility = View.GONE
                 binding.btnResumeNow.visibility = View.GONE
@@ -1018,7 +1019,7 @@ class HomeFragment : Fragment() {
             row.pbTopShare.progressBackgroundTintList = ColorStateList.valueOf(theme.surfaceVariant)
             row.root.setOnClickListener {
                 if (!showInsightApps) {
-                    DomainTesterDialog.show(ctx, app, item.key)
+                    SiteAnalyzerDialog.show(ctx, app, item.key)
                 } else {
                     showAppInspectorDialog(item.key, item.label)
                 }
@@ -1116,7 +1117,7 @@ class HomeFragment : Fragment() {
             selectedId = "",
             cancelButtonText = "Close",
             instantSelect = true,
-            onActionRowClick = { DomainTesterDialog.show(requireContext(), app, entry.domain) },
+            onActionRowClick = { SiteAnalyzerDialog.show(requireContext(), app, entry.domain) },
             onApply = { chosen ->
                 when (chosen.id) {
                     "t5" -> {
@@ -1240,6 +1241,14 @@ class HomeFragment : Fragment() {
 
     private fun updateCountdownUi(rt: RuntimeSnapshot, theme: AppThemeSpec) {
         val nowMs = System.currentTimeMillis()
+        val activeBucket = when {
+            rt.vpnStatus == VpnStatus.PAUSED && rt.pauseUntilMs > nowMs -> "P:${(rt.pauseUntilMs - nowMs) / 1000L}:${theme.id}"
+            rt.isSafeModeActive(nowMs) -> "S:${(rt.safeModeUntilMs - nowMs) / 1000L}:${theme.id}"
+            rt.vpnStatus == VpnStatus.INACTIVE && rt.unprotectedAutoProtectUntilMs > nowMs -> "U:${(rt.unprotectedAutoProtectUntilMs - nowMs) / 1000L}:${theme.id}"
+            else -> "NONE:${theme.id}"
+        }
+        if (activeBucket == lastCountdownRenderKey) return
+        lastCountdownRenderKey = activeBucket
         val ctx = requireContext()
 
         fun formatBig(remMs: Long): String {
@@ -1511,6 +1520,7 @@ class HomeFragment : Fragment() {
         _binding?.powerShieldBento?.stopAnim()
         lastThemeId = ""
         lastRecentSignature = ""
+        lastCountdownRenderKey = ""
         lastInsightsSignature = ""
         super.onDestroyView()
         _binding = null

@@ -34,3 +34,10 @@
 
 # Keep engine class/member names readable in crash reports without disabling R8 optimization
 -keepnames class com.nullshield.dns.engine.** { *; }
+
+# Strip verbose/debug/info logs from release bytecode
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

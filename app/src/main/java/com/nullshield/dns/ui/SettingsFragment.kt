@@ -447,7 +447,7 @@ class SettingsFragment : Fragment() {
         }
         binding.rowTrustedWifi.setOnClickListener { showTrustedWifiDialog() }
         binding.rowSelfTest.setOnClickListener { runSelfTest() }
-        binding.rowDomainTester.setOnClickListener { DomainTesterDialog.show(requireContext(), app) }
+        binding.rowDomainTester.setOnClickListener { SiteAnalyzerDialog.show(requireContext(), app) }
 
         binding.rowClearCache.setOnClickListener {
             app.dnsCache.clear()
@@ -706,8 +706,8 @@ class SettingsFragment : Fragment() {
         dlgBinding.chipThemeAll.isChecked = true
 
         val dialog = NullShieldDialogBuilder(ctx)
-            .setTitle("Choose Layout & Theme (35)")
-            .setBadge("EDITORIAL TOP")
+            .setTitle("Choose Layout & Theme (${AppThemeCatalog.ALL.size})")
+            .setBadge("BENTO MODERN")
             .setView(dlgBinding.root)
             .setNegativeButton("Close", null)
             .create()

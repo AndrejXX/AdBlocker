@@ -11,8 +11,9 @@ android {
         applicationId = "com.nullshield.dns"
         minSdk = 26
         targetSdk = 35
-        versionCode = 56
-        versionName = "3.11.3"
+        versionCode = 57
+        versionName = "4.0.0"
+        resourceConfigurations += listOf("en", "hr")
     }
 
     signingConfigs {
@@ -38,6 +39,18 @@ android {
         }
         debug {
             isMinifyEnabled = false
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/DEPENDENCIES",
+                "META-INF/*.kotlin_module",
+                "DebugProbesKt.bin"
+            )
         }
     }
 

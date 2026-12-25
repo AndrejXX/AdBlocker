@@ -113,6 +113,12 @@ class LogsFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         currentTheme = AppThemeCatalog.resolveEffective(requireContext(), app.configStore.current)
+        if (arguments?.getBoolean(ARG_EMBEDDED, false) == true) {
+            binding.tvLogsTitle.text = "Live Stream"
+            binding.tvLogsTitle.textSize = 13f
+            val dp = resources.displayMetrics.density
+            binding.root.setPadding((16 * dp).toInt(), (4 * dp).toInt(), (16 * dp).toInt(), 0)
+        }
 
         adapter = LogAdapter(
             themeProvider = { currentTheme },
@@ -503,6 +509,7 @@ class LogsFragment : Fragment() {
         val appLabel = entry.appLabel.ifBlank { entry.appPackage }
 
         val options = mutableListOf(
+            StyledOptionItem("site_scan", "Site Analysis · Risk & Phishing", description = "Run full security, WHOIS & reputation scan for $domain", topBadge = "SCAN", topBadgeHighlight = true, isActionRow = true, actionIconRes = R.drawable.ic_shield_filled),
             StyledOptionItem("t5", "Temporary allow 5 min", description = "Unblock $domain for 5 minutes", topBadge = "TEMP"),
             StyledOptionItem("t15", "Temporary allow 15 min", description = "Unblock $domain for 15 minutes", topBadge = "TEMP"),
             StyledOptionItem("t60", "Temporary allow 60 min", description = "Unblock $domain for 1 hour", topBadge = "TEMP"),
@@ -535,7 +542,8 @@ class LogsFragment : Fragment() {
             cancelButtonText = "Close",
             onActionRowClick = { chosen ->
                 when (chosen.id) {
-                    "test" -> DomainTesterDialog.show(requireContext(), app, domain)
+                    "site_scan" -> (activity as? MainActivity)?.navigateToSiteAnalysis(domain)
+                    "test" -> SiteAnalyzerDialog.show(requireContext(), app, domain)
                     "copy" -> {
                         val cm = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("domain", domain))
@@ -749,31 +757,15 @@ class LogsFragment : Fragment() {
             val ts = timeFmt.format(Date(entry.timestampMs))
             val appPart = if (entry.appLabel.isNotBlank()) " · ${entry.appLabel}" else ""
             val subPart = if (row.isRootGroup) " · ${row.subdomainCount} host${if (row.subdomainCount == 1) "" else "s"}" else ""
-            val flagsPart = (if (entry.isWatchlisted) " · ★PIN" else "") + (if (entry.isScreenOff) " · SLEEP" else "")
-            holder.binding.tvLogMeta.text = "$ts$appPart$subPart$flagsPart · ${entry.queryType} · ${entry.latencyMs}ms · ${entry.reason.name}"
-            holder.binding.tvLogMeta.setTextColor(theme.textSecondary)
-
-            if (row.isFirstSeen) {
-                holder.binding.tvLogNewBadge.text = "NEW"
-                holder.binding.tvLogNewBadge.visibility = View.VISIBLE
-                val newBg = ColorUtils.blendARGB(theme.surface, theme.info, if (theme.isLight) 0.14f else 0.22f)
-                holder.binding.tvLogNewBadge.background = ThemeStyler.pillDrawable(ctx, theme, newBg, theme.info)
-                holder.binding.tvLogNewBadge.setTextColor(theme.info)
-            } else if (entry.isFirstIn30d) {
-                holder.binding.tvLogNewBadge.text = "30 d"
-                holder.binding.tvLogNewBadge.visibility = View.VISIBLE
-                val col30 = if (theme.isEditorial) theme.info else theme.accentSecondary
-                val bg30 = ColorUtils.blendARGB(theme.surface, col30, if (theme.isLight) 0.12f else 0.18f)
-                holder.binding.tvLogNewBadge.background = ThemeStyler.pillDrawable(ctx, theme, bg30, col30)
-                holder.binding.tvLogNewBadge.setTextColor(col30)
-            } else if (false) {
-                holder.binding.tvLogNewBadge.visibility = View.VISIBLE
-                val newBg = ColorUtils.blendARGB(theme.surface, theme.info, if (theme.isLight) 0.14f else 0.22f)
-                holder.binding.tvLogNewBadge.background = ThemeStyler.pillDrawable(ctx, theme, newBg, theme.info)
-                holder.binding.tvLogNewBadge.setTextColor(theme.info)
-            } else {
-                holder.binding.tvLogNewBadge.visibility = View.GONE
+            val noveltyPart = when {
+                row.isFirstSeen -> " · NEW"
+                entry.isFirstIn30d -> " · 30 d"
+                else -> ""
             }
+            val flagsPart = (if (entry.isWatchlisted) " · ★PIN" else "") + (if (entry.isScreenOff) " · SLEEP" else "")
+            holder.binding.tvLogMeta.text = "$ts$appPart$subPart$noveltyPart$flagsPart · ${entry.latencyMs}ms"
+            holder.binding.tvLogMeta.setTextColor(theme.textSecondary)
+            holder.binding.tvLogNewBadge.visibility = View.GONE
 
             if (row.groupCount > 1) {
                 holder.binding.tvLogGroupCount.text = "×${row.groupCount}"
@@ -827,6 +819,13 @@ class LogsFragment : Fragment() {
                 override fun areItemsTheSame(a: DisplayRow, b: DisplayRow): Boolean = a.key == b.key
                 override fun areContentsTheSame(a: DisplayRow, b: DisplayRow): Boolean = a == b
             }
+        }
+    }
+
+    companion object {
+        private const val ARG_EMBEDDED = "embedded"
+        fun newEmbedded(): LogsFragment = LogsFragment().apply {
+            arguments = Bundle().apply { putBoolean(ARG_EMBEDDED, true) }
         }
     }
 }

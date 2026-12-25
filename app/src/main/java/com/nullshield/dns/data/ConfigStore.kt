@@ -721,6 +721,7 @@ class ConfigStore(private val context: Context) {
         obj.put("hiddenSettingsSections", hidSecArr)
         val colSecArr = JSONArray(); cfg.collapsedSettingsSections.sorted().forEach { colSecArr.put(it) }
         obj.put("collapsedSettingsSections", colSecArr)
+        obj.put("uiSchemaVersion", cfg.uiSchemaVersion)
         val hidRowArr = JSONArray(); cfg.hiddenSettingsRows.sorted().forEach { hidRowArr.put(it) }
         obj.put("hiddenSettingsRows", hidRowArr)
         val rowOrdObj = JSONObject()
@@ -996,7 +997,15 @@ class ConfigStore(private val context: Context) {
 
         return AppConfig(
             profile = runCatching { FilterProfile.valueOf(obj.optString("profile", "BALANCED")) }.getOrDefault(FilterProfile.BALANCED),
-            themeId = obj.optString("themeId", "dark_cyber_hud").ifBlank { "dark_cyber_hud" },
+            themeId = run {
+                val rawSchema = obj.optInt("uiSchemaVersion", 3)
+                val rawTheme = obj.optString("themeId", "bento_modern_dark").ifBlank { "bento_modern_dark" }
+                if (rawSchema < 4) {
+                    if (rawTheme.startsWith("white_")) "bento_modern_light" else "bento_modern_dark"
+                } else {
+                    rawTheme
+                }
+            },
             powerButtonStyleId = obj.optString("powerButtonStyleId", "titan_core").ifBlank { "cyber_radar" },
             powerButtonSpeed = obj.optString("powerButtonSpeed", "normal").ifBlank { "normal" },
             powerButtonIcon = obj.optString("powerButtonIcon", "power").ifBlank { "power" },
@@ -1027,13 +1036,18 @@ class ConfigStore(private val context: Context) {
             activeNamedProfileId = obj.optString("activeNamedProfileId", ""),
             appLanguage = obj.optString("appLanguage", "en").let { if (it == "hr") "hr" else "en" },
             autoDayNightThemeEnabled = obj.optBoolean("autoDayNightThemeEnabled", false),
-            dayThemeId = obj.optString("dayThemeId", "white_pure_porcelain").ifBlank { "white_pure_porcelain" },
-            nightThemeId = obj.optString("nightThemeId", "dark_cyber_hud").ifBlank { "dark_cyber_hud" },
+            dayThemeId = if (obj.optInt("uiSchemaVersion", 3) < 4) "bento_modern_light" else obj.optString("dayThemeId", "bento_modern_light").ifBlank { "bento_modern_light" },
+            nightThemeId = if (obj.optInt("uiSchemaVersion", 3) < 4) "bento_modern_dark" else obj.optString("nightThemeId", "bento_modern_dark").ifBlank { "bento_modern_dark" },
             retryStormAutoThrottleEnabled = obj.optBoolean("retryStormAutoThrottleEnabled", true),
             scheduleAppPackages = readStringSet(obj.optJSONArray("scheduleAppPackages")),
             settingsSectionOrder = readStringList(obj.optJSONArray("settingsSectionOrder")),
             hiddenSettingsSections = readStringSet(obj.optJSONArray("hiddenSettingsSections")),
-            collapsedSettingsSections = readStringSet(obj.optJSONArray("collapsedSettingsSections")),
+            collapsedSettingsSections = if (obj.optInt("uiSchemaVersion", 3) < 4) {
+                setOf("always_on", "oem_guide", "dns", "diagnostics", "backup", "updates")
+            } else {
+                readStringSet(obj.optJSONArray("collapsedSettingsSections"))
+            },
+            uiSchemaVersion = 4,
             hiddenSettingsRows = readStringSet(obj.optJSONArray("hiddenSettingsRows")),
             settingsRowOrder = readStringListMap(obj.optJSONObject("settingsRowOrder")),
             alwaysOnEnabled = obj.optBoolean("alwaysOnEnabled", true),

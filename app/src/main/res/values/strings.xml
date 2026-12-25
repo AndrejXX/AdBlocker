@@ -175,4 +175,7 @@
     <string name="site_mode_stealth">STEALTH</string>
     <string name="site_mode_active">ACTIVE</string>
     <string name="btn_legend">LEGEND</string>
+    <string name="nav_shield">Shield</string>
+    <string name="nav_activity">Activity</string>
+    <string name="nav_protection">Protection</string>
 </resources>

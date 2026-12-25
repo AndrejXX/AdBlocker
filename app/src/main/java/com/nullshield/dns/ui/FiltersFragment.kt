@@ -85,6 +85,10 @@ class FiltersFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        if (arguments?.getBoolean(ARG_EMBEDDED, false) == true) {
+            binding.headerFiltersStandalone.visibility = View.GONE
+        }
+
         binding.btnRefreshFilters.setOnClickListener {
             val cur = app.configStore.current
             val t = AppThemeCatalog.resolveEffective(requireContext(), cur)
@@ -734,5 +738,12 @@ class FiltersFragment : Fragment() {
         lastThemeId = ""
         super.onDestroyView()
         _binding = null
+    }
+
+    companion object {
+        private const val ARG_EMBEDDED = "embedded"
+        fun newEmbedded(): FiltersFragment = FiltersFragment().apply {
+            arguments = Bundle().apply { putBoolean(ARG_EMBEDDED, true) }
+        }
     }
 }

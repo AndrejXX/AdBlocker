@@ -62,4 +62,7 @@
     <string name="site_mode_stealth">STEALTH</string>
     <string name="site_mode_active">AKTIVNO</string>
     <string name="btn_legend">LEGENDA</string>
+    <string name="nav_shield">Štit</string>
+    <string name="nav_activity">Promet</string>
+    <string name="nav_protection">Zaštita</string>
 </resources>

@@ -246,7 +246,7 @@ class RulesFragment : Fragment() {
             Toast.makeText(requireContext(), "Temporary allows refreshed", Toast.LENGTH_SHORT).show()
         }
 
-        binding.btnOpenRuleTester.setOnClickListener { DomainTesterDialog.show(requireContext(), app) }
+        binding.btnOpenRuleTester.setOnClickListener { SiteAnalyzerDialog.show(requireContext(), app) }
 
         binding.helpRuleExpiry.setOnClickListener { HelpDialog.show(requireContext(), HelpDialog.RULE_EXPIRY_TITLE, HelpDialog.RULE_EXPIRY_MSG) }
 
@@ -401,7 +401,28 @@ class RulesFragment : Fragment() {
             }
         }
 
-        if (pendingOpenApps) {
+        val embeddedMode = arguments?.getString(ARG_MODE)
+        if (embeddedMode == MODE_APPS) {
+            val dp = resources.displayMetrics.density
+            binding.root.setPadding((16 * dp).toInt(), (4 * dp).toInt(), (16 * dp).toInt(), 0)
+            binding.tvRulesTitle.text = "Per-App Control"
+            binding.tvRulesTitle.textSize = 13f
+            binding.scrollRulesTabs.visibility = View.GONE
+            currentTab = RulesTab.APPS
+            binding.chipGroupRulesTab.check(R.id.chipTabApps)
+            renderTabVisibility()
+            renderCurrentData()
+        } else if (embeddedMode == MODE_RULES) {
+            val dp = resources.displayMetrics.density
+            binding.root.setPadding((16 * dp).toInt(), (4 * dp).toInt(), (16 * dp).toInt(), 0)
+            binding.tvRulesTitle.text = "Custom Domain Rules"
+            binding.tvRulesTitle.textSize = 13f
+            binding.chipTabApps.visibility = View.GONE
+            currentTab = RulesTab.WHITELIST
+            binding.chipGroupRulesTab.check(R.id.chipTabWhitelist)
+            renderTabVisibility()
+            renderCurrentData()
+        } else if (pendingOpenApps) {
             pendingOpenApps = false
             binding.chipGroupRulesTab.check(R.id.chipTabApps)
         } else {
@@ -962,6 +983,20 @@ class RulesFragment : Fragment() {
                 override fun areContentsTheSame(a: AppRowModel, b: AppRowModel): Boolean =
                     a.policy == b.policy && a.entry.label == b.entry.label && a.themeId == b.themeId
             }
+        }
+    }
+
+    companion object {
+        private const val ARG_MODE = "embedded_mode"
+        private const val MODE_APPS = "apps"
+        private const val MODE_RULES = "rules"
+
+        fun newEmbeddedApps(): RulesFragment = RulesFragment().apply {
+            arguments = Bundle().apply { putString(ARG_MODE, MODE_APPS) }
+        }
+
+        fun newEmbeddedRules(): RulesFragment = RulesFragment().apply {
+            arguments = Bundle().apply { putString(ARG_MODE, MODE_RULES) }
         }
     }
 }

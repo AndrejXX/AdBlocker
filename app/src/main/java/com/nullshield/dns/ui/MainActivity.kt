@@ -84,26 +84,20 @@ class MainActivity : AppCompatActivity() {
 
         tabContainers = listOf(
             binding.tabHome,
-            binding.tabLogs,
-            binding.tabSite,
-            binding.tabRules,
-            binding.tabFilters,
+            binding.tabActivity,
+            binding.tabProtection,
             binding.tabSettings
         )
         tabIcons = listOf(
             binding.ivTabHome,
-            binding.ivTabLogs,
-            binding.ivTabSite,
-            binding.ivTabRules,
-            binding.ivTabFilters,
+            binding.ivTabActivity,
+            binding.ivTabProtection,
             binding.ivTabSettings
         )
         tabLabels = listOf(
             binding.tvTabHome,
-            binding.tvTabLogs,
-            binding.tvTabSite,
-            binding.tvTabRules,
-            binding.tvTabFilters,
+            binding.tvTabActivity,
+            binding.tvTabProtection,
             binding.tvTabSettings
         )
 
@@ -112,7 +106,7 @@ class MainActivity : AppCompatActivity() {
                 .add(R.id.fragmentContainer, HomeFragment(), tagForIndex(TAB_HOME))
                 .commit()
         } else {
-            activeTabIndex = savedInstanceState.getInt(STATE_ACTIVE_TAB, TAB_HOME).coerceIn(0, 5)
+            activeTabIndex = savedInstanceState.getInt(STATE_ACTIVE_TAB, TAB_HOME).coerceIn(0, 3)
             isUnlockedThisSession = savedInstanceState.getBoolean(STATE_UNLOCKED, false)
             if (supportFragmentManager.findFragmentByTag(tagForIndex(TAB_HOME)) == null) {
                 supportFragmentManager.beginTransaction()
@@ -138,9 +132,9 @@ class MainActivity : AppCompatActivity() {
                     binding.zoomContainer.resetZoom(animate = true)
                     return
                 }
-                if (activeTabIndex == TAB_SITE) {
-                    val siteFrag = supportFragmentManager.findFragmentByTag(tagForIndex(TAB_SITE)) as? SiteAnalysisFragment
-                    if (siteFrag?.handleBackPress() == true) {
+                if (activeTabIndex == TAB_ACTIVITY) {
+                    val actFrag = supportFragmentManager.findFragmentByTag(tagForIndex(TAB_ACTIVITY)) as? ActivityHubFragment
+                    if (actFrag?.handleBackPress() == true) {
                         return
                     }
                 }
@@ -322,10 +316,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun navigateToSiteAnalysis(sharedUrlOrText: String) {
-        navigateToTab(TAB_SITE)
+        navigateToTab(TAB_ACTIVITY)
         supportFragmentManager.executePendingTransactions()
-        (supportFragmentManager.findFragmentByTag(tagForIndex(TAB_SITE)) as? SiteAnalysisFragment)
-            ?.analyzeExternalUrl(sharedUrlOrText)
+        (supportFragmentManager.findFragmentByTag(tagForIndex(TAB_ACTIVITY)) as? ActivityHubFragment)
+            ?.openSiteScan(sharedUrlOrText)
     }
 
     fun navigateToTab(index: Int, recordHistory: Boolean = true) {
@@ -366,22 +360,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun navigateToLogs(blockedOnly: Boolean) {
-        navigateToTab(TAB_LOGS)
+        navigateToTab(TAB_ACTIVITY)
         supportFragmentManager.executePendingTransactions()
-        (supportFragmentManager.findFragmentByTag(tagForIndex(TAB_LOGS)) as? LogsFragment)
-            ?.applyExternalFilter(blockedOnly)
+        (supportFragmentManager.findFragmentByTag(tagForIndex(TAB_ACTIVITY)) as? ActivityHubFragment)
+            ?.openTraffic(blockedOnly)
     }
 
     fun navigateToRulesApps() {
-        navigateToTab(TAB_RULES)
+        navigateToTab(TAB_PROTECTION)
         supportFragmentManager.executePendingTransactions()
-        (supportFragmentManager.findFragmentByTag(tagForIndex(TAB_RULES)) as? RulesFragment)?.openAppsTab()
+        (supportFragmentManager.findFragmentByTag(tagForIndex(TAB_PROTECTION)) as? ProtectionHubFragment)
+            ?.openApps()
+    }
+
+    fun navigateToProtection(segment: Int) {
+        navigateToTab(TAB_PROTECTION)
+        supportFragmentManager.executePendingTransactions()
+        (supportFragmentManager.findFragmentByTag(tagForIndex(TAB_PROTECTION)) as? ProtectionHubFragment)
+            ?.selectSegment(segment)
     }
 
     private fun positionCapsuleIndicator(index: Int, animate: Boolean) {
         val rowWidth = binding.capsuleTabsRow.width
         if (rowWidth <= 0) return
-        val tabWidth = rowWidth / 6f
+        val tabWidth = rowWidth / 4f
         val lp = binding.capsuleIndicator.layoutParams
         val targetWidth = tabWidth.toInt()
         if (lp.width != targetWidth) {
@@ -431,7 +433,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        for (i in 0..5) {
+        for (i in 0..3) {
             val selected = (i == activeTabIndex)
             val tint = if (selected) activeColor else inactiveColor
             tabIcons[i].setColorFilter(tint)
@@ -441,19 +443,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun createFragment(index: Int): Fragment = when (index) {
-        TAB_FILTERS -> FiltersFragment()
-        TAB_RULES -> RulesFragment()
-        TAB_SITE -> SiteAnalysisFragment()
-        TAB_LOGS -> LogsFragment()
+        TAB_ACTIVITY -> ActivityHubFragment()
+        TAB_PROTECTION -> ProtectionHubFragment()
         TAB_SETTINGS -> SettingsFragment()
         else -> HomeFragment()
     }
 
     private fun tagForIndex(index: Int): String = when (index) {
-        TAB_FILTERS -> "tab_filters"
-        TAB_RULES -> "tab_rules"
-        TAB_SITE -> "tab_site"
-        TAB_LOGS -> "tab_logs"
+        TAB_ACTIVITY -> "tab_activity"
+        TAB_PROTECTION -> "tab_protection"
         TAB_SETTINGS -> "tab_settings"
         else -> "tab_home"
     }
@@ -501,11 +499,15 @@ class MainActivity : AppCompatActivity() {
         private const val LOCK_GRACE_MS = 30_000L
 
         const val TAB_HOME = 0
-        const val TAB_LOGS = 1
-        const val TAB_SITE = 2
-        const val TAB_RULES = 3
-        const val TAB_FILTERS = 4
-        const val TAB_SETTINGS = 5
+        const val TAB_ACTIVITY = 1
+        const val TAB_PROTECTION = 2
+        const val TAB_SETTINGS = 3
+
+        // Legacy tab aliases mapped to unified v4.0 hubs
+        const val TAB_LOGS = TAB_ACTIVITY
+        const val TAB_SITE = TAB_ACTIVITY
+        const val TAB_RULES = TAB_PROTECTION
+        const val TAB_FILTERS = TAB_PROTECTION
     }
 
     private fun handleShortcutIntent(intent: Intent?) {
@@ -519,7 +521,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Safe Mode ON (Light 10m)", Toast.LENGTH_SHORT).show()
             }
             "com.nullshield.dns.SHORTCUT_ANALYZER" -> {
-                navigateToTab(TAB_SITE)
+                navigateToSiteAnalysis("")
             }
         }
     }
